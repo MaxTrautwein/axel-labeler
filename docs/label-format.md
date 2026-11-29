@@ -19,8 +19,7 @@ fractional seconds). Lengths are metres. Unknown keys are not allowed (the schem
 
 ## 1. Coordinate frame `side_view`
 
-Labels are given in the coordinate frame of the labeled PCD file (`pcd.file`), which is the output
-of an upstream transform step:
+Labels are given in the side-view frame `side_view`:
 
 | Axis | Meaning |
 |---|---|
@@ -28,7 +27,19 @@ of an upstream transform step:
 | y | longitudinal (along the vehicle); **vehicle front at larger y** |
 | z | up; **ground at z = 0** |
 
-Nothing else about the transform is assumed: in particular neither snapping of y to a grid nor a
+The labeled PCD file (`pcd.file`) is the output of an upstream transform step and has different
+axes: x along the vehicle (front towards +x), y across it (sensor side at the smaller y), z up with
+the ground at 0. The labeler turns the points by 90° about z (a rotation, not a mirror):
+
+| Label frame → PCD | PCD → label frame |
+|---|---|
+| `pcd_x = y` | `x = −pcd_y` |
+| `pcd_y = −x` | `y = pcd_x` |
+| `pcd_z = z` | `z = pcd_z` |
+
+As the PCD's y usually starts at 0 on the sensor side, `x_min`/`x_max` are usually ≤ 0.
+
+Nothing else about the transform is assumed: in particular neither snapping to a grid nor a
 particular origin is required. If the PCD came with a `<vehicle_id>.transform.json`, it is copied
 verbatim into `frame.transform`, so the labels can be mapped back to the original sensor frame with
 the transform step's own definition of that file. The labeler does not interpret it.
@@ -85,7 +96,8 @@ parallel to x:
 | `prelabel_index` | int \| null | Index into `prelabel.document.axles` of the prelabel axle this axle was derived from; null if the axle was added manually. |
 
 Geometry is rounded to 0.1 mm. The cylinder is centred at `((x_min + x_max) / 2, y, z)` with length
-`x_max - x_min`. Only the sensor side is labeled; the far-side wheels are not represented.
+`x_max - x_min`; in the PCD that is `(y, −(x_min + x_max) / 2, z)` with the axis parallel to
+PCD y. Only the sensor side is labeled; the far-side wheels are not represented.
 
 Whether an axle was **edited** is not stored; compare it with its prelabel axle
 (`prelabel.document.axles[prelabel_index]`) instead.

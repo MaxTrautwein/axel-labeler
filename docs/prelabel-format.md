@@ -59,9 +59,9 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
 | `ground_truth.weighing_data_id` | no | int \| null | Id of the database row, for traceability. |
 | `axles` | yes | array | Proposed axles, any order (may be empty). |
 | `axles[].type` | yes | `"axle"` \| `"lift_axle"` | `lift_axle` only for a raised lift axle. |
-| `axles[].y`, `axles[].z` | yes | number | Wheel centre, metres, in the frame of the PCD (see [label-format.md §1](label-format.md#1-coordinate-frame-side_view)); `z > 0`. |
+| `axles[].y`, `axles[].z` | yes | number | Wheel centre, metres, in the label frame (see [label-format.md §1](label-format.md#1-coordinate-frame-side_view)): `y` = PCD x (along the vehicle), `z` = PCD z; `z > 0`. |
 | `axles[].radius` | yes | number | Wheel radius, metres, `> 0`. |
-| `axles[].x_min`, `axles[].x_max` | no | number \| null | Lateral extent of the visible wheel set. If missing, the labeler fits it from the points. |
+| `axles[].x_min`, `axles[].x_max` | no | number \| null | Lateral extent of the visible wheel set in the label frame (`x` = −PCD y). If missing, the labeler fits it from the points. |
 | `axles[].score` | no | number \| null | Tool-specific confidence. |
 | `tool_meta` | no | object | Free-form tool data (fit parameters, debug values); stored but not interpreted. |
 

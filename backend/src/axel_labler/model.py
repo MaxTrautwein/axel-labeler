@@ -78,11 +78,15 @@ class PrelabelTool(Strict):
 
 class PrelabelAxle(Strict):
     type: AxleType
-    y: Finite = Field(description="Wheel centre along the vehicle (m).")
-    z: PositiveFinite = Field(description="Wheel centre height above ground (m).")
+    y: Finite = Field(description="Wheel centre along the vehicle (m), = pcd x.")
+    z: PositiveFinite = Field(description="Wheel centre height above ground (m), = pcd z.")
     radius: PositiveFinite = Field(description="Wheel radius (m).")
-    x_min: Finite | None = Field(default=None, description="Lateral start of the wheel set (m).")
-    x_max: Finite | None = Field(default=None, description="Lateral end of the wheel set (m).")
+    x_min: Finite | None = Field(
+        default=None, description="Lateral start of the wheel set (m), = -pcd y."
+    )
+    x_max: Finite | None = Field(
+        default=None, description="Lateral end of the wheel set (m), = -pcd y."
+    )
     score: Finite | None = Field(default=None, description="Tool-specific confidence score.")
 
     @model_validator(mode="after")
@@ -124,7 +128,8 @@ class Frame(Strict):
     name: Literal["side_view"] = Field(
         default="side_view",
         description="x lateral (sensor side positive), y longitudinal (vehicle front positive), "
-        "z up (ground at 0), metres.",
+        "z up (ground at 0), metres. Relative to the PCD axes: x = -pcd y, y = pcd x, "
+        "z = pcd z.",
     )
     transform: dict[str, Any] | None = Field(
         default=None,

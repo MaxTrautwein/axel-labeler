@@ -7,6 +7,10 @@ Not OK), and the OK ones are exported for downstream use.
 - Each axle is a **"circle with depth"**: a wheel centre `(y, z)`, a radius, and the lateral extent
   `x_min..x_max` of the visible wheel set. There are two types, `axle` and `lift_axle` (a lift axle
   is only labeled as such when it is raised).
+- The PCDs are expected with x along the vehicle (front towards +x), y across it (sensor side at
+  the smaller y) and z up (ground at 0). The labeler turns them into its side-view frame
+  (x lateral, y along the vehicle, z up), so the side view shows PCD x against z. See
+  [label-format.md §1](docs/label-format.md#1-coordinate-frame-side_view).
 - The **ground-truth axle spacing** from the weighing station is always drawn as a guide. It is
   stored 1:1 in every label file.
 - File formats:

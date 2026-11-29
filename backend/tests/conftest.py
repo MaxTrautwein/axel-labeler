@@ -46,8 +46,12 @@ def make_points(seed: int = 0) -> np.ndarray:
 
 
 def write_pcd(path: Path, points: np.ndarray) -> None:
+    """Write label-frame points in the PCD axes: pcd x = y, pcd y = -x, pcd z = z."""
+    x, y, z, refl = points.T
     pc = PointCloud.from_points(
-        points, ("x", "y", "z", "reflectivity"), (np.float32, np.float32, np.float32, np.float32)
+        np.column_stack([y, -x, z, refl]),
+        ("x", "y", "z", "reflectivity"),
+        (np.float32, np.float32, np.float32, np.float32),
     )
     pc.save(str(path))
 

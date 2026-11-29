@@ -8,7 +8,7 @@
         "name": {
           "const": "side_view",
           "default": "side_view",
-          "description": "x lateral (sensor side positive), y longitudinal (vehicle front positive), z up (ground at 0), metres.",
+          "description": "x lateral (sensor side positive), y longitudinal (vehicle front positive), z up (ground at 0), metres. Relative to the PCD axes: x = -pcd y, y = pcd x, z = pcd z.",
           "title": "Name",
           "type": "string"
         },
