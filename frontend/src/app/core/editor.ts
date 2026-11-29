@@ -147,6 +147,10 @@ export class EditorStore {
     const s = this.colorSpec();
     return colorize(this.points(), s.colorBy, s.scale);
   });
+  /** Point size multiplier for the open item: single frames have their own. */
+  readonly pointSize = computed(() =>
+    this.frame() === null ? this.settings.view().pointSize : this.settings.view().framePointSize,
+  );
   readonly selected = computed(() => this.axles().find((a) => a.key === this.selectedKey()) ?? null);
   /** Front to back. */
   readonly sortedAxles = computed(() => [...this.axles()].sort((a, b) => b.y - a.y));

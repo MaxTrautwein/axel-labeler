@@ -40,7 +40,7 @@ export class View3d implements AfterViewInit, OnDestroy {
       this.ed.pointColors();
       this.settings.lut();
       this.settings.palette();
-      this.settings.view().pointSize;
+      this.ed.pointSize();
       untracked(() => this.updateColors());
     });
     effect(() => {
@@ -125,7 +125,7 @@ export class View3d implements AfterViewInit, OnDestroy {
         col[i * 3 + 2] = b / 255;
       }
       attr.needsUpdate = true;
-      (this.cloud.material as THREE.PointsMaterial).size = POINT_SIZE_M * this.settings.view().pointSize;
+      (this.cloud.material as THREE.PointsMaterial).size = POINT_SIZE_M * this.ed.pointSize();
     }
     this.render();
   }

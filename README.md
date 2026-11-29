@@ -126,7 +126,7 @@ nginx proxies `/api`.
    changed since labeling are skipped, and the manifest lists them.
 
 **Settings** (menu ☰, top left) holds the defaults of the view, stored per browser: dark or light
-theme, colormap, point size, and the colour scale for lateral x and reflectivity: *auto* stretches
+theme, colormap, point size (one for the aggregate, one for single frames), and the colour scale for lateral x and reflectivity: *auto* stretches
 over the percentiles of each vehicle (reflectivity: logarithmic by default, so a few retroreflectors
 don't wash out the rest); *fixed* uses one range for all vehicles. Changes made in the toolbar last
 for the session unless you click **Save view as default**. The minimum of points for the frame

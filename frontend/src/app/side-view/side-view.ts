@@ -116,7 +116,7 @@ export class SideView extends CanvasView {
     effect(() => {
       this.settings.lut();
       this.settings.palette();
-      this.settings.view().pointSize;
+      this.ed.pointSize();
       this.layerDirty = true;
       this.requestDraw();
     });
@@ -180,7 +180,7 @@ export class SideView extends CanvasView {
     if (!p) return;
     const pal = this.settings.palette();
     const lut = this.settings.lut().css;
-    const size = Math.max(1.5, Math.min(3.5, this.vp.scale * 0.02)) * this.settings.view().pointSize;
+    const size = Math.max(1.5, Math.min(3.5, this.vp.scale * 0.02)) * this.ed.pointSize();
     const half = size / 2;
     const order = [...this.buckets.keys()].sort((a, b) => (a === OUT ? -1 : b === OUT ? 1 : a - b));
     for (const b of order) {

@@ -13,11 +13,13 @@ describe('parseSettings', () => {
       theme: 'light',
       colormap: 'nope',
       pointSize: 'big',
+      framePointSize: 0.1,
       scales: { reflectivity: { mode: 'fixed', max: 800, lowPct: 250 } },
     });
     expect(s.theme).toBe('light');
     expect(s.colormap).toBe(BUILTIN_SETTINGS.colormap);
     expect(s.pointSize).toBe(BUILTIN_SETTINGS.pointSize);
+    expect(s.framePointSize).toBe(0.25);
     expect(s.scales.reflectivity).toEqual({ ...BUILTIN_SETTINGS.scales.reflectivity, mode: 'fixed', max: 800, lowPct: 100 });
     expect(s.scales.x).toEqual(BUILTIN_SETTINGS.scales.x);
   });

@@ -45,6 +45,7 @@ export class SectionView extends CanvasView {
       this.ed.selected();
       this.ed.points();
       this.ed.pointColors();
+      this.ed.pointSize();
       this.settings.lut();
       this.settings.palette();
       this.requestDraw();
@@ -124,7 +125,7 @@ export class SectionView extends CanvasView {
     // points
     const { index } = this.ed.pointColors();
     const lut = this.settings.lut().css;
-    const size = 3 * this.settings.view().pointSize;
+    const size = 3 * this.ed.pointSize();
     for (const i of idx) {
       ctx.fillStyle = index ? lut[index[i]] : pal.plain;
       const [sx, sy] = vp.toScreen(p.data[i * STRIDE], p.data[i * STRIDE + 2]);

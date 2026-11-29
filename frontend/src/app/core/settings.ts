@@ -8,8 +8,10 @@ export interface ViewSettings {
   reverseColormap: boolean;
   colorBy: ColorBy;
   scales: { x: ChannelScale; reflectivity: ChannelScale };
-  /** Multiplier on the adaptive point size. */
+  /** Multiplier on the adaptive point size, for the aggregate. */
   pointSize: number;
+  /** The same for single frames (they have far more points). */
+  framePointSize: number;
   showPrelabel: boolean;
   leftCollapsed: boolean;
   bottomTab: 'section' | '3d';
@@ -29,6 +31,7 @@ export const BUILTIN_SETTINGS: ViewSettings = {
     reflectivity: { mode: 'auto', log: true, lowPct: 1, highPct: 99, min: 0, max: 500 },
   },
   pointSize: 1,
+  framePointSize: 0.5,
   showPrelabel: false,
   leftCollapsed: false,
   bottomTab: 'section',
@@ -77,6 +80,7 @@ export function parseSettings(raw: unknown): ViewSettings {
       reflectivity: parseScale(scales?.['reflectivity'], d.scales.reflectivity),
     },
     pointSize: num(r['pointSize'], d.pointSize, 0.25, 5),
+    framePointSize: num(r['framePointSize'], d.framePointSize, 0.25, 5),
     showPrelabel: bool(r['showPrelabel'], d.showPrelabel),
     leftCollapsed: bool(r['leftCollapsed'], d.leftCollapsed),
     bottomTab: oneOf(r['bottomTab'], ['section', '3d'] as const, d.bottomTab),
