@@ -10,7 +10,8 @@
           "enum": [
             "unreviewed",
             "ok",
-            "not_ok"
+            "not_ok",
+            "bad_data"
           ],
           "title": "Review Status",
           "type": "string"
@@ -28,6 +29,32 @@
         "vehicle_id": {
           "title": "Vehicle Id",
           "type": "string"
+        },
+        "frame_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`single_frame.frame_index` of the label file; null for the aggregate.",
+          "title": "Frame Index"
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`single_frame.selected` of the label file; null for the aggregate.",
+          "title": "Selected"
         },
         "pcd": {
           "description": "Absolute (host) path of the PCD file.",
@@ -62,6 +89,8 @@
       },
       "required": [
         "vehicle_id",
+        "frame_index",
+        "selected",
         "pcd",
         "labels",
         "axle_count",
@@ -99,6 +128,18 @@
           "title": "Vehicle Id",
           "type": "string"
         },
+        "frame_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Index"
+        },
         "reason": {
           "enum": [
             "stale_pcd",
@@ -111,6 +152,7 @@
       },
       "required": [
         "vehicle_id",
+        "frame_index",
         "reason"
       ],
       "title": "ExportSkipped",

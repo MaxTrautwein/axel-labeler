@@ -1,6 +1,6 @@
 <div class="ws" [class.collapsed]="view().leftCollapsed">
   <aside class="left">
-    <app-vehicle-list [currentId]="ed.id()" (open)="go($event)" (filterChange)="filterChanged($event)" />
+    <app-vehicle-list [currentId]="ed.id()" [currentFrame]="ed.frame()" (open)="go($event.id, $event.frame)" (filterChange)="filterChanged($event)" />
   </aside>
 
   <main class="center">
@@ -8,9 +8,14 @@
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="toggleLeft()" [title]="(view().leftCollapsed ? 'Show' : 'Hide') + ' vehicle list (L)'">
         {{ view().leftCollapsed ? '⟩' : '⟨' }}
       </button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(-1)" title="Previous vehicle (← / ↑ without a selected axle, PgUp)">◀</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(-1)" title="Previous vehicle (↑ without a selected axle, PgUp)">◀</button>
       <span class="vid" [title]="ed.id() ?? ''">{{ ed.id() ?? 'no vehicle selected' }}</span>
-      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(1)" title="Next vehicle (→ / ↓ without a selected axle, PgDn)">▶</button>
+      @if (ed.frame() !== null) {
+        <span class="small frame-label" [class.sel]="ed.summary()?.selected">
+          frame {{ ed.frame() }}{{ ed.summary()?.selected ? ' · selected' : ' · unselected' }}{{ pointCount() }}
+        </span>
+      }
+      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(1)" title="Next vehicle (↓ without a selected axle, PgDn)">▶</button>
       <span class="sep"></span>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="addAtCursor()" [disabled]="!ed.doc()" title="Add axle at cursor (A, or double-click)">+ Axle</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.deleteSelected()" [disabled]="!ed.selected()" title="Delete selected (Del)">Delete</button>
@@ -88,8 +93,8 @@
               (click)="settings.patchView({ bottomTab: '3d' })">3D</button>
           </div>
           <span class="muted small hint">
-            drag circle: move (Shift: keep height) · drag rim/handle: radius · wheel: zoom · drag empty: pan ·
-            1–9 select · arrows: nudge selected, else next/prev vehicle · [ ] radius · L list
+            drag circle: move (Shift: keep height, Ctrl: all axles) · drag rim/handle: radius · wheel: zoom · drag empty: pan ·
+            1–9 select · arrows: nudge selected axle, else ←/→ frame, ↑/↓ vehicle · [ ] radius · L list
           </span>
         </div>
         @if (view().bottomTab === 'section') {

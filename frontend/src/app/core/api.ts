@@ -68,6 +68,11 @@ export class Api {
     return `/api/vehicles/${encodeURIComponent(id)}${suffix}`;
   }
 
+  /** Query parameters selecting a single frame (null = the aggregate). */
+  private params(frame: number | null): Record<string, number> {
+    return frame === null ? {} : { frame };
+  }
+
   config(): Promise<AppConfig> {
     return firstValueFrom(this.http.get<AppConfig>('/api/config'));
   }
@@ -87,49 +92,58 @@ export class Api {
     return firstValueFrom(this.http.get<VehicleSummary[]>('/api/vehicles', { params }));
   }
 
-  async vehicle(id: string): Promise<WithEtag<VehicleResponse>> {
+  /** The single frames of a vehicle. */
+  frames(id: string): Promise<VehicleSummary[]> {
+    return firstValueFrom(this.http.get<VehicleSummary[]>(this.url(id, '/frames')));
+  }
+
+  async vehicle(id: string, frame: number | null): Promise<WithEtag<VehicleResponse>> {
     const r = await firstValueFrom(
-      this.http.get<VehicleResponse>(this.url(id), { observe: 'response' }),
+      this.http.get<VehicleResponse>(this.url(id), { params: this.params(frame), observe: 'response' }),
     );
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
   }
 
-  async save(id: string, edit: LabelEdit, etag: string): Promise<WithEtag<SaveResponse>> {
+  async save(id: string, frame: number | null, edit: LabelEdit, etag: string): Promise<WithEtag<SaveResponse>> {
     const headers = new HttpHeaders({ 'If-Match': etag });
     const r = await firstValueFrom(
-      this.http.put<SaveResponse>(this.url(id), edit, { headers, observe: 'response' }),
+      this.http.put<SaveResponse>(this.url(id), edit, { headers, params: this.params(frame), observe: 'response' }),
     );
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
   }
 
-  async points(id: string): Promise<Points> {
+  async points(id: string, frame: number | null): Promise<Points> {
     const buffer = await firstValueFrom(
-      this.http.get(this.url(id, '/points'), { responseType: 'arraybuffer' }),
+      this.http.get(this.url(id, '/points'), { params: this.params(frame), responseType: 'arraybuffer' }),
     );
     const data = new Float32Array(buffer);
     return { data, count: data.length / STRIDE, bounds: computeBounds(data) };
   }
 
-  autodepth(id: string, y: number, z: number, radius: number): Promise<DepthFit> {
+  autodepth(id: string, frame: number | null, y: number, z: number, radius: number): Promise<DepthFit> {
     return firstValueFrom(
-      this.http.post<DepthFit>(this.url(id, '/autodepth'), { y, z, radius }),
+      this.http.post<DepthFit>(this.url(id, '/autodepth'), { y, z, radius }, { params: this.params(frame) }),
     );
   }
 
-  async reimport(id: string, keepAxles: boolean): Promise<WithEtag<VehicleResponse>> {
+  async reimport(id: string, frame: number | null, keepAxles: boolean): Promise<WithEtag<VehicleResponse>> {
     const r = await firstValueFrom(
       this.http.post<VehicleResponse>(
         this.url(id, '/reimport-prelabel'),
         { keep_axles: keepAxles },
-        { observe: 'response' },
+        { params: this.params(frame), observe: 'response' },
       ),
     );
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
   }
 
-  async acceptPcd(id: string): Promise<WithEtag<VehicleResponse>> {
+  async acceptPcd(id: string, frame: number | null): Promise<WithEtag<VehicleResponse>> {
     const r = await firstValueFrom(
-      this.http.post<VehicleResponse>(this.url(id, '/accept-pcd'), {}, { observe: 'response' }),
+      this.http.post<VehicleResponse>(
+        this.url(id, '/accept-pcd'),
+        {},
+        { params: this.params(frame), observe: 'response' },
+      ),
     );
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
   }

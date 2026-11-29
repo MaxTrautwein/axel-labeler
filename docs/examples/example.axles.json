@@ -2,6 +2,7 @@
   "format": "axel-labels",
   "format_version": 1,
   "vehicle_id": "UUID",
+  "single_frame": null,
   "pcd": {
     "file": "UUID.pcd",
     "sha256": "5526f67a7a5d30e11b7e1f36d347d8c59810cd5e4aaece1a305ad63f4e8a427e",

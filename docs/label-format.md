@@ -5,17 +5,18 @@ export. It is the contract for every application that consumes the labels.
 
 | Artifact | File | JSON Schema |
 |---|---|---|
-| Label file, one per vehicle | `<vehicle_id>.axles.json` | [`schema/axel-labels.v1.schema.json`](schema/axel-labels.v1.schema.json) |
+| Label file, one per vehicle (aggregate) and per labeled single frame | `<vehicle_id>.axles.json`, `<vehicle_id>/frame_<n>.axles.json` | [`schema/axel-labels.v1.schema.json`](schema/axel-labels.v1.schema.json) |
 | Export manifest | `manifest.json` | [`schema/axel-labels-export.v1.schema.json`](schema/axel-labels-export.v1.schema.json) |
 | Prelabel input (embedded copy) | see [prelabel-format.md](prelabel-format.md) | [`schema/axel-prelabel.v1.schema.json`](schema/axel-prelabel.v1.schema.json) |
 
-Examples: [`examples/example.axles.json`](examples/example.axles.json),
+Examples: [`examples/example.axles.json`](examples/example.axles.json) (aggregate),
+[`examples/example.frame.axles.json`](examples/example.frame.axles.json) (single frame),
 [`examples/example.manifest.json`](examples/example.manifest.json).
 
 All files are UTF-8 JSON. Timestamps are ISO 8601 in UTC (`2000-01-01T10:00:00Z`, optionally with
 fractional seconds). Lengths are metres. Unknown keys are not allowed (the schemas use
-`additionalProperties: false`), except inside the verbatim copies `frame.transform` and
-`prelabel.document.tool_meta`.
+`additionalProperties: false`), except inside the verbatim copies `frame.transform`,
+`single_frame.metadata` and `prelabel.document.tool_meta`.
 
 ## 1. Coordinate frame `side_view`
 
@@ -44,6 +45,11 @@ particular origin is required. If the PCD came with a `<vehicle_id>.transform.js
 verbatim into `frame.transform`, so the labels can be mapped back to the original sensor frame with
 the transform step's own definition of that file. The labeler does not interpret it.
 
+Single frames (section 2.1) have the same PCD axes. A **selected** frame is registered to the
+aggregate's coordinates, so the aggregate's axles fit it; in an **unselected** frame the vehicle is
+usually at another position along y. Their `frame.transform` is a verbatim copy of
+`<vehicle_id>/transform.json`.
+
 ## 2. Label file
 
 ```json
@@ -51,6 +57,7 @@ the transform step's own definition of that file. The labeler does not interpret
   "format": "axel-labels",
   "format_version": 1,
   "vehicle_id": "UUID",
+  "single_frame": null,
   "pcd": {"file": "UUID.pcd", "sha256": "5526f6…", "point_count": 8101},
   "frame": {"name": "side_view", "transform": {"params": {…}, "config": {…}}},
   "ground_truth": {"axle_space": "0;411;133", "source": "DB.Table", "weighing_data_id": 4711},
@@ -69,8 +76,9 @@ the transform step's own definition of that file. The labeler does not interpret
 | Field | Type | Meaning |
 |---|---|---|
 | `format`, `format_version` | `"axel-labels"`, `1` | Format identification. |
-| `vehicle_id` | string | Vehicle id = PCD file stem (the lidar vehicle uuid). |
-| `pcd.file` | string | File name of the labeled PCD. |
+| `vehicle_id` | string | Vehicle id = PCD file stem (the lidar vehicle uuid); for a single frame the id of its aggregate. |
+| `single_frame` | object \| null | The single frame these labels are for (section 2.1); null for the aggregate. |
+| `pcd.file` | string | Path of the labeled PCD relative to the PCD directory: `<vehicle_id>.pcd` or `<vehicle_id>/frame_<n>.pcd`. |
 | `pcd.sha256` | string | SHA-256 of the PCD **the labels refer to**. If the PCD on disk has a different hash, the labels are stale (the PCD was regenerated) and must not be used. |
 | `pcd.point_count` | int | Number of points used by the labeler. |
 | `frame.name` | `"side_view"` | See section 1. |
@@ -81,6 +89,33 @@ the transform step's own definition of that file. The labeler does not interpret
 | `review` | object | Review result (section 6). |
 | `created_at`, `updated_at` | timestamp | File creation / last change. |
 | `labeler_version` | string | axel-labler version that wrote the file. |
+
+### 2.1 Single frames
+
+The aggregate `<vehicle_id>.pcd` is fused from single frames of the vehicle. They are read from the
+PCD directory, if present:
+
+```
+<vehicle_id>.pcd                    the aggregate
+<vehicle_id>/frame_<n>.pcd          single frame n (an integer without leading zeros)
+<vehicle_id>/frame_<n>.json         optional per-frame metadata, copied verbatim
+<vehicle_id>/transform.json         optional, copied verbatim into frame.transform
+<vehicle_id>/vehicle.json           optional; "selected_frame_ids": [n, …] = the frames fused into the aggregate
+```
+
+Other files are ignored. Each single frame is labeled and reviewed on its own, in
+`<labels_dir>/<vehicle_id>/frame_<n>.axles.json`, with the same content as an aggregate's label file
+plus the fields below. Unlike an aggregate's, a frame's label file is only written once something
+was saved for it (axles or a review); merely viewing a frame leaves no file.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `single_frame.frame_index` | int | n of `<vehicle_id>/frame_<n>.pcd`. |
+| `single_frame.selected` | bool | The frame is one of the frames fused into the aggregate. |
+| `single_frame.metadata` | object \| null | Verbatim copy of `<vehicle_id>/frame_<n>.json`, or null. |
+
+Without a prelabel of its own, a frame's `ground_truth` is the aggregate's (it is the same vehicle).
+Axles copied from the aggregate have `prelabel_index: null`.
 
 ## 3. Axles: "circle with depth"
 
@@ -136,20 +171,25 @@ reference copy still contains `null`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `status` | `"unreviewed"` \| `"ok"` \| `"not_ok"` | Review result for the whole vehicle. |
+| `status` | `"unreviewed"` \| `"ok"` \| `"not_ok"` \| `"bad_data"` | Review result for the whole file (the aggregate, or one single frame). `not_ok`: the labels are wrong. `bad_data`: the input data (the PCD) is bad, whatever the labels are. |
 | `comment` | string | Free text. |
 | `reviewed_at` | timestamp \| null | When the status was last set (null while unreviewed). |
 
-Any change of the axles after a review resets the status to `unreviewed`, so `ok` always refers to
-the axles as they are in the file. **Consumers should only use vehicles with `status: "ok"`**, which
-is exactly what the export contains.
+Any change of the axles after a review resets `ok` and `not_ok` to `unreviewed`, so `ok` always
+refers to the axles as they are in the file. `bad_data` refers to the input and stays; accepting a
+regenerated PCD resets every status. The aggregate and each single frame are reviewed independently:
+a single frame can be `ok` while its aggregate is `bad_data`, and vice versa.
+**Consumers should only use label files with `status: "ok"`**, which is exactly what the default
+export contains.
 
 ## 7. Export
 
 An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
 
-- `labels/<vehicle_id>.axles.json` — byte-identical copies of the label files (a frozen snapshot)
-- `manifest.json` — the list of exported vehicles
+- `labels/<vehicle_id>.axles.json`, `labels/<vehicle_id>/frame_<n>.axles.json` — byte-identical
+  copies of the label files with the chosen review status, aggregates and single frames alike (a
+  frozen snapshot)
+- `manifest.json` — the list of exported label files
 
 ```json
 {
@@ -159,30 +199,49 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
   "labeler_version": "0.1.0",
   "filter": {"review_status": "ok"},
   "roots": {"pcd": "/mnt/share/pcd", "export": "/mnt/share/export/20000101-120000"},
-  "count": 1,
+  "count": 2,
   "items": [
     {
       "vehicle_id": "UUID",
+      "frame_index": null,
+      "selected": null,
       "pcd": "/mnt/share/pcd/UUID.pcd",
       "labels": "/mnt/share/export/20000101-120000/labels/UUID.axles.json",
       "axle_count": 3,
       "lift_axle_count": 1,
       "reviewed_at": "2000-01-01T12:00:00.679280Z"
+    },
+    {
+      "vehicle_id": "UUID",
+      "frame_index": 1001,
+      "selected": true,
+      "pcd": "/mnt/share/pcd/UUID/frame_1001.pcd",
+      "labels": "/mnt/share/export/20000101-120000/labels/UUID/frame_1001.axles.json",
+      "axle_count": 3,
+      "lift_axle_count": 1,
+      "reviewed_at": "2000-01-01T12:10:00.512000Z"
     }
   ],
-  "skipped": [{"vehicle_id": "…", "reason": "stale_pcd"}]
+  "skipped": [{"vehicle_id": "…", "frame_index": null, "reason": "stale_pcd"}]
 }
 ```
 
+- `items[].frame_index` / `items[].selected` are `single_frame.frame_index` / `.selected` of the
+  label file, null for an aggregate.
 - `items[].pcd` / `items[].labels` are absolute paths **as seen on the host** (not inside the
   container). `roots` gives the two base directories so a consumer with a different mount point can
   replace the prefix.
 - The PCDs are not copied; `items[].pcd` points to the original file whose hash was verified against
   `pcd.sha256` at export time.
-- `skipped` lists vehicles matching the filter that were left out: `stale_pcd` (PCD changed since
-  labeling), `missing_pcd`, `invalid` (label file does not validate).
+- `skipped` lists label files matching the filter that were left out (`frame_index` null for an
+  aggregate): `stale_pcd` (PCD changed since labeling), `missing_pcd`, `invalid` (label file does not
+  validate).
 
 ## 8. Versioning
 
 Any incompatible change increments `format_version` (and the schema file name). Consumers must
 check `format` and `format_version` and reject unknown versions.
+
+Version 1 was extended compatibly with single frames (`single_frame`, the export's `frame_index` /
+`selected`) and the review status `bad_data`. Files written before stay valid; a consumer that
+only uses `status: "ok"` is not affected.

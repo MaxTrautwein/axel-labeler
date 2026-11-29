@@ -10,16 +10,34 @@
     "pcd": "/mnt/share/pcd",
     "export": "/mnt/share/export/20000101-120000"
   },
-  "count": 1,
+  "count": 2,
   "items": [
     {
       "vehicle_id": "UUID",
+      "frame_index": null,
+      "selected": null,
       "pcd": "/mnt/share/pcd/UUID.pcd",
       "labels": "/mnt/share/export/20000101-120000/labels/UUID.axles.json",
       "axle_count": 3,
       "lift_axle_count": 1,
       "reviewed_at": "2000-01-01T12:00:00.679280Z"
+    },
+    {
+      "vehicle_id": "UUID",
+      "frame_index": 1001,
+      "selected": true,
+      "pcd": "/mnt/share/pcd/UUID/frame_1001.pcd",
+      "labels": "/mnt/share/export/20000101-120000/labels/UUID/frame_1001.axles.json",
+      "axle_count": 3,
+      "lift_axle_count": 1,
+      "reviewed_at": "2000-01-01T12:10:00.512000Z"
     }
   ],
-  "skipped": []
+  "skipped": [
+    {
+      "vehicle_id": "UUID",
+      "frame_index": 1002,
+      "reason": "stale_pcd"
+    }
+  ]
 }

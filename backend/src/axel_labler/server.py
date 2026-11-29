@@ -14,12 +14,13 @@ from axel_labler.model import (
     ReviewStatus,
     VehicleSummary,
 )
-from axel_labler.store import OpenResult, Store, StoreError, etag
+from axel_labler.store import NEW_ETAG, OpenResult, Store, StoreError, etag
 
 
 class VehicleResponse(BaseModel):
     doc: LabelDoc
-    summary: VehicleSummary | None
+    summary: VehicleSummary | None = Field(description="The opened item (aggregate or frame).")
+    vehicle: VehicleSummary | None = Field(description="The aggregate, for the vehicle list.")
     stale: bool
     prelabel_updated: bool
     warnings: list[str]
@@ -28,6 +29,7 @@ class VehicleResponse(BaseModel):
 class SaveResponse(BaseModel):
     doc: LabelDoc
     summary: VehicleSummary | None
+    vehicle: VehicleSummary | None
 
 
 class AutodepthRequest(BaseModel):
@@ -63,11 +65,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     def _store_error(_request: Request, exc: StoreError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
-    def vehicle_response(vid: str, result: OpenResult, response: Response) -> VehicleResponse:
-        response.headers["ETag"] = f'"{etag(result.doc)}"'
+    def vehicle_response(
+        vid: str, frame: int | None, result: OpenResult, response: Response
+    ) -> VehicleResponse:
+        tag = etag(result.doc) if result.exists else NEW_ETAG
+        response.headers["ETag"] = f'"{tag}"'
         return VehicleResponse(
             doc=result.doc,
-            summary=store.summary(vid),
+            summary=store.summary(vid, frame),
+            vehicle=store.summary(vid),
             stale=result.stale,
             prelabel_updated=result.prelabel_updated,
             warnings=result.warnings,
@@ -96,21 +102,31 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             store.rescan()
         return store.summaries()
 
+    # `frame` (query parameter) selects a single frame of the vehicle; omitted = the aggregate.
+
     @app.get("/api/vehicles/{vid}")
-    def get_vehicle(vid: str, response: Response) -> VehicleResponse:
-        return vehicle_response(vid, store.open(vid), response)
+    def get_vehicle(vid: str, response: Response, frame: int | None = None) -> VehicleResponse:
+        return vehicle_response(vid, frame, store.open(vid, frame), response)
 
     @app.put("/api/vehicles/{vid}")
     def put_vehicle(
-        vid: str, edit: LabelEdit, response: Response, if_match: str | None = Header(None)
+        vid: str,
+        edit: LabelEdit,
+        response: Response,
+        frame: int | None = None,
+        if_match: str | None = Header(None),
     ) -> SaveResponse:
-        doc = store.save(vid, edit, if_match)
+        doc = store.save(vid, edit, if_match, frame)
         response.headers["ETag"] = f'"{etag(doc)}"'
-        return SaveResponse(doc=doc, summary=store.summary(vid))
+        return SaveResponse(doc=doc, summary=store.summary(vid, frame), vehicle=store.summary(vid))
+
+    @app.get("/api/vehicles/{vid}/frames")
+    def frames(vid: str) -> list[VehicleSummary]:
+        return store.frames(vid)
 
     @app.get("/api/vehicles/{vid}/points")
-    def points(vid: str) -> Response:
-        pts = store.points(vid)
+    def points(vid: str, frame: int | None = None) -> Response:
+        pts = store.points(vid, frame)
         return Response(
             content=pts.astype("<f4").tobytes(),
             media_type="application/octet-stream",
@@ -118,21 +134,25 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         )
 
     @app.post("/api/vehicles/{vid}/autodepth")
-    def autodepth(vid: str, req: AutodepthRequest) -> AutodepthResponse:
-        fit = store.autodepth(vid, req.y, req.z, req.radius)
+    def autodepth(vid: str, req: AutodepthRequest, frame: int | None = None) -> AutodepthResponse:
+        fit = store.autodepth(vid, req.y, req.z, req.radius, frame)
         return AutodepthResponse(
             x_min=fit.x_min, x_max=fit.x_max, n_points=fit.n_points, warning=fit.warning
         )
 
     @app.post("/api/vehicles/{vid}/reimport-prelabel")
     def reimport(
-        vid: str, response: Response, keep_axles: bool = Body(False, embed=True)
+        vid: str,
+        response: Response,
+        frame: int | None = None,
+        keep_axles: bool = Body(False, embed=True),
     ) -> VehicleResponse:
-        return vehicle_response(vid, store.reimport_prelabel(vid, keep_axles), response)
+        result = store.reimport_prelabel(vid, keep_axles, frame)
+        return vehicle_response(vid, frame, result, response)
 
     @app.post("/api/vehicles/{vid}/accept-pcd")
-    def accept_pcd(vid: str, response: Response) -> VehicleResponse:
-        return vehicle_response(vid, store.accept_pcd(vid), response)
+    def accept_pcd(vid: str, response: Response, frame: int | None = None) -> VehicleResponse:
+        return vehicle_response(vid, frame, store.accept_pcd(vid, frame), response)
 
     @app.post("/api/prelabels/import")
     def import_prelabels() -> dict:

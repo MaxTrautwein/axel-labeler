@@ -3,7 +3,6 @@ import { Component, computed, inject } from '@angular/core';
 
 import { EditorStore } from '../core/editor';
 import { SettingsStore } from '../core/settings';
-import { VehicleStore } from '../core/vehicles';
 
 @Component({
   selector: 'app-prelabel-panel',
@@ -62,13 +61,10 @@ import { VehicleStore } from '../core/vehicles';
 export class PrelabelPanel {
   readonly ed = inject(EditorStore);
   readonly settings = inject(SettingsStore);
-  private readonly vehicles = inject(VehicleStore);
 
   readonly offerImport = computed(() => {
     if (this.ed.prelabelUpdated()) return true;
-    const id = this.ed.id();
-    const summary = this.vehicles.all().find((v) => v.id === id);
-    return !!summary?.has_prelabel && !this.ed.doc()?.prelabel;
+    return !!this.ed.summary()?.has_prelabel && !this.ed.doc()?.prelabel;
   });
 
   readonly stats = computed(() => {

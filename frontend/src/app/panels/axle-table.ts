@@ -11,10 +11,19 @@ type Field = 'y' | 'z' | 'radius' | 'x_min' | 'x_max';
     <section class="card card-body p-2">
       <header class="panel-head">
         <h3>Axles</h3>
+        @if (ed.frame() !== null) {
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.copyFromAggregate()" [disabled]="!ed.doc()"
+            title="Replace this frame's axles by the aggregate's axles (Ctrl+Z undoes it)">Copy from aggregate</button>
+        }
         <span class="muted">{{ counts().regular }} regular · {{ counts().lift }} lift</span>
       </header>
+      @if (ed.summary()?.selected === false) {
+        <p class="muted small">Unselected frame: the vehicle is at another position than in the aggregate.
+          <kbd>Ctrl</kbd>+drag an axle to move all axles together.</p>
+      }
       @if (ed.sortedAxles().length === 0) {
-        <p class="muted">No axles. Double-click in the side view, press <kbd>A</kbd> or use "Fill from GT".</p>
+        <p class="muted">No axles. {{ ed.frame() !== null ? 'Copy them from the aggregate, double-click' : 'Double-click' }} in
+          the side view, press <kbd>A</kbd> or use "Fill from GT".</p>
       } @else {
         <div class="scroll"><table class="table table-sm table-hover axles">
           <thead>

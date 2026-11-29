@@ -3,9 +3,10 @@
 import argparse
 import json
 from pathlib import Path
+from typing import get_args
 
 from axel_labler.config import Config
-from axel_labler.model import json_schemas
+from axel_labler.model import ReviewStatus, json_schemas
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_SCHEMA_DIR = Path(__file__).resolve().parents[3] / "docs" / "schema"
@@ -50,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
 
     exp = sub.add_parser("export", help="export labels with the given review status")
     _add_dirs(exp)
-    exp.add_argument("--status", choices=["ok", "not_ok", "unreviewed"], default="ok")
+    exp.add_argument("--status", choices=get_args(ReviewStatus), default="ok")
 
     schema = sub.add_parser("schema", help="regenerate the JSON Schema files")
     schema.add_argument("--out", type=Path, default=DEFAULT_SCHEMA_DIR)
@@ -81,11 +82,13 @@ def main(argv: list[str] | None = None) -> None:
         result = store.import_all()
         print(f"imported {result['imported']} prelabel(s)")
         for f in result["failed"]:
-            print(f"  failed {f['vehicle_id']}: {f['error']}")
+            frame = "" if f["frame_index"] is None else f" frame {f['frame_index']}"
+            print(f"  failed {f['vehicle_id']}{frame}: {f['error']}")
     elif args.cmd == "export":
         from axel_labler.export import run_export
 
         manifest, _folder = run_export(store, args.status)
-        print(f"exported {manifest.count} vehicle(s) to {manifest.roots.export}")
+        print(f"exported {manifest.count} label file(s) to {manifest.roots.export}")
         for s in manifest.skipped:
-            print(f"  skipped {s.vehicle_id}: {s.reason}")
+            frame = "" if s.frame_index is None else f" frame {s.frame_index}"
+            print(f"  skipped {s.vehicle_id}{frame}: {s.reason}")

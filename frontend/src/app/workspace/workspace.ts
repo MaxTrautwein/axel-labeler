@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, untracked } from '@angular/
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { EditorStore } from '../core/editor';
+import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, filterToParams } from '../core/vehicles';
 import { AxleTable } from '../panels/axle-table';
@@ -28,8 +29,19 @@ export class Workspace {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
-  /** Route parameter (`/v/:id`). */
+  /** Route parameters (`/v/:id`, `/v/:id/f/:frame`). */
   readonly id = input<string | undefined>();
+  readonly frame = input<string | undefined>();
+  private readonly frameIndex = computed(() => {
+    const f = this.frame();
+    return f !== undefined && /^\d+$/.test(f) ? Number(f) : null;
+  });
+
+  /** ` · 16,828 pts` of the loaded point cloud, for the frame label. */
+  readonly pointCount = computed(() => {
+    const p = this.ed.points();
+    return p ? ` · ${p.count.toLocaleString('en-US')} pts` : '';
+  });
 
   readonly xRange = computed(() => {
     const b = this.ed.points()?.bounds;
@@ -43,25 +55,41 @@ export class Workspace {
 
     effect(() => {
       const id = this.id();
+      const frame = this.frameIndex();
       untracked(() => {
-        if (id) void this.open(id);
+        if (id) void this.open(id, frame);
       });
     });
   }
 
-  /** Navigate to a vehicle; pending changes are saved first. */
-  async go(id: string | null): Promise<void> {
-    if (!id || id === this.ed.id()) return;
-    if (this.ed.dirty() && !(await this.ed.save())) return;
-    await this.router.navigate(['/v', id], { queryParamsHandling: 'preserve' });
+  private commands(id: string, frame: number | null): (string | number)[] {
+    return frame === null ? ['/v', id] : ['/v', id, 'f', frame];
   }
 
-  /** Load the routed vehicle; if its unsaved predecessor must not be left, go back to it. */
-  private async open(id: string): Promise<void> {
+  /** Navigate to a vehicle (frame null) or one of its frames; pending changes are saved first. */
+  async go(id: string | null, frame: number | null = null): Promise<void> {
+    if (!id || (id === this.ed.id() && frame === this.ed.frame())) return;
+    if (this.ed.dirty() && !(await this.ed.save())) return;
+    await this.router.navigate(this.commands(id, frame), { queryParamsHandling: 'preserve' });
+  }
+
+  /** Load the routed item; if its unsaved predecessor must not be left, go back to it. */
+  private async open(id: string, frame: number | null): Promise<void> {
     const previous = this.ed.id();
-    if (!(await this.ed.load(id)) && previous) {
-      await this.router.navigate(['/v', previous], { queryParamsHandling: 'preserve', replaceUrl: true });
+    const previousFrame = this.ed.frame();
+    if (!(await this.ed.load(id, frame)) && previous) {
+      await this.router.navigate(this.commands(previous, previousFrame), { queryParamsHandling: 'preserve', replaceUrl: true });
     }
+  }
+
+  /** Previous / next item of the open vehicle in the list (the aggregate, then the listed frames with a PCD). */
+  stepFrame(delta: number): void {
+    const id = this.ed.id();
+    if (!id || this.vehicles.framesOf() !== id) return;
+    const items = this.vehicles.frameOrder();
+    const i = items.indexOf(this.ed.frame());
+    const j = i + delta;
+    if (i >= 0 && j >= 0 && j < items.length) void this.go(id, items[j]);
   }
 
   filterChanged(f: VehicleFilter): void {
@@ -86,10 +114,10 @@ export class Workspace {
     this.ed.addAxle(c ? c[0] : b ? (b.yMin + b.yMax) / 2 : 0);
   }
 
-  async review(status: 'ok' | 'not_ok'): Promise<void> {
+  async review(status: Exclude<ReviewStatus, 'unreviewed'>): Promise<void> {
     this.ed.setReviewStatus(status);
-    if (status === 'not_ok') this.ed.focusComment.update((n) => n + 1);
-    else await this.ed.save();
+    if (status === 'ok') await this.ed.save();
+    else this.ed.focusComment.update((n) => n + 1); // say what is wrong
   }
 
   toggleLeft(): void {
@@ -120,11 +148,17 @@ export class Workspace {
     else if (k === 'f') this.ed.fitRequest.update((n) => n + 1);
     else if (k === 'o') void this.review('ok');
     else if (k === 'n') void this.review('not_ok');
+    else if (k === 'b') void this.review('bad_data');
+    else if (k === ',') this.stepFrame(-1);
+    else if (k === '.') this.stepFrame(1);
     else if (k === 'Escape') this.ed.select(null);
-    // arrows nudge the selected axle; without a selection they switch vehicles (no auto-repeat:
-    // every switch reads the whole PCD from the share)
+    // arrows nudge the selected axle; without a selection ←/→ step through the vehicle's frames
+    // and ↑/↓ switch vehicles (no auto-repeat: every switch reads a PCD from the share)
     else if (k.startsWith('Arrow') && !this.ed.selected()) {
-      if (!e.repeat) this.next(k === 'ArrowDown' || k === 'ArrowRight' ? 1 : -1);
+      const horizontal = k === 'ArrowLeft' || k === 'ArrowRight';
+      if (e.repeat) handled = true; // swallowed
+      else if (horizontal) this.stepFrame(k === 'ArrowRight' ? 1 : -1);
+      else this.next(k === 'ArrowDown' ? 1 : -1);
     } else if (k === 'ArrowLeft') this.ed.nudge(-0.01 * big, 0);
     else if (k === 'ArrowRight') this.ed.nudge(0.01 * big, 0);
     else if (k === 'ArrowUp') this.ed.nudge(0, 0.01 * big);

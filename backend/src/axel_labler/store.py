@@ -1,15 +1,23 @@
 """Label documents on disk and the in-memory index of vehicle summaries.
 
 Directory layout (each may be a CIFS share):
-    pcd_dir/       <id>.pcd (+ optional <id>.transform.json)      read-only
-    prelabel_dir/  <id>.prelabel.json                             read-only
-    labels_dir/    <id>.axles.json                                written by us
+    pcd_dir/       <id>.pcd (+ optional <id>.transform.json)                   read-only
+                   <id>/frame_<n>.pcd (+ optional frame_<n>.json)              read-only
+                   <id>/transform.json, <id>/vehicle.json (optional)           read-only
+    prelabel_dir/  <id>.prelabel.json, <id>/frame_<n>.prelabel.json            read-only
+    labels_dir/    <id>.axles.json, <id>/frame_<n>.axles.json                  written by us
+
+An item is the aggregate `<id>.pcd` (frame None) or one of its single frames (frame n). Single
+frames are only listed per vehicle (`frames`); the PCD subfolders are not scanned by `rescan`.
 """
 
+import contextlib
 import json
 import os
 import re
 import threading
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -41,20 +49,29 @@ from axel_labler.model import (
     PrelabelDoc,
     PrelabelRef,
     Review,
+    ReviewStatus,
+    SingleFrame,
     VehicleSummary,
     sort_axles,
     utc_now,
 )
-from axel_labler.pcd import load_points
+from axel_labler.pcd import load_points, read_point_count
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
+FRAME_RE = re.compile(r"^frame_(0|[1-9][0-9]*)$")
 PCD_SUFFIX = ".pcd"
 RAW_PCD_SUFFIX = "_raw.pcd"
 LABEL_SUFFIX = ".axles.json"
 PRELABEL_SUFFIX = ".prelabel.json"
 TRANSFORM_SUFFIX = ".transform.json"
+FRAME_META_SUFFIX = ".json"
+FRAMES_TRANSFORM = "transform.json"
+VEHICLE_META = "vehicle.json"
 EPS_M = 0.001  # geometry closer than 1 mm counts as unchanged
 FALLBACK_DEPTH_M = 0.3
+
+Key = tuple[str, int | None]
+"""(vehicle id, frame index); frame None = the aggregate."""
 
 
 class StoreError(Exception):
@@ -79,6 +96,12 @@ class OpenResult:
     stale: bool
     prelabel_updated: bool
     warnings: list[str] = field(default_factory=list)
+    # False: a single frame's doc that is not written yet (written on its first save)
+    exists: bool = True
+
+
+# ETag of a single frame's doc that has no label file yet; saving with it creates the file
+NEW_ETAG = "new"
 
 
 def etag(doc: LabelDoc) -> str:
@@ -94,6 +117,25 @@ def _normalize_etag(value: str) -> str:
 
 def _dump_axles(axles: list[LabelAxle]) -> list[dict[str, Any]]:
     return [a.model_dump(mode="json") for a in axles]
+
+
+def _rel(key: Key, suffix: str) -> str:
+    """Item file relative to its root directory: `<id><suffix>` or `<id>/frame_<n><suffix>`."""
+    vid, frame = key
+    return f"{vid}{suffix}" if frame is None else f"{vid}/frame_{frame}{suffix}"
+
+
+def _describe(key: Key) -> str:
+    vid, frame = key
+    return f"vehicle {vid}" if frame is None else f"frame {frame} of vehicle {vid}"
+
+
+def key_of(doc: LabelDoc) -> Key:
+    return doc.vehicle_id, doc.single_frame.frame_index if doc.single_frame else None
+
+
+def _sort_key(key: Key) -> tuple[str, bool, int]:
+    return key[0], key[1] is not None, key[1] or 0
 
 
 def unchanged_from_prelabel(doc: LabelDoc) -> bool:
@@ -158,16 +200,19 @@ class _FileCache:
             self.dirty = False
 
 
+def _entries(directory: Path | None) -> list[os.DirEntry]:
+    if directory is None:
+        return []
+    try:
+        return list(os.scandir(directory))
+    except OSError:
+        return []
+
+
 def _scan(directory: Path | None, suffix: str) -> dict[str, os.DirEntry]:
     """id -> entry for regular files `<id><suffix>` (temp files and invalid ids skipped)."""
-    if directory is None:
-        return {}
     out = {}
-    try:
-        entries = list(os.scandir(directory))
-    except OSError:
-        return {}
-    for e in entries:
+    for e in _entries(directory):
         name = e.name
         if not name.endswith(suffix) or is_tmp(name) or name.endswith(RAW_PCD_SUFFIX):
             continue
@@ -175,6 +220,46 @@ def _scan(directory: Path | None, suffix: str) -> dict[str, os.DirEntry]:
         if ID_RE.match(vid) and e.is_file():
             out[vid] = e
     return out
+
+
+def _subdirs(directory: Path | None) -> list[os.DirEntry]:
+    """Subdirectories named like a vehicle id."""
+    return [e for e in _entries(directory) if ID_RE.match(e.name) and e.is_dir()]
+
+
+def _scan_frame_files(directory: Path | None, suffix: str) -> dict[int, os.DirEntry]:
+    """n -> entry for regular files `frame_<n><suffix>` (n without leading zeros)."""
+    out = {}
+    for e in _entries(directory):
+        if not e.name.endswith(suffix) or is_tmp(e.name):
+            continue
+        m = FRAME_RE.match(e.name[: -len(suffix)])
+        if m and e.is_file():
+            out[int(m.group(1))] = e
+    return out
+
+
+def _scan_frames(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
+    """(id, n) -> entry for files `<id>/frame_<n><suffix>` one level below `directory`."""
+    out = {}
+    for d in _subdirs(directory):
+        for n, e in _scan_frame_files(Path(d.path), suffix).items():
+            out[(d.name, n)] = e
+    return out
+
+
+def _scan_items(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
+    """Aggregate files `<id><suffix>` and frame files `<id>/frame_<n><suffix>`."""
+    out: dict[Key, os.DirEntry] = {(vid, None): e for vid, e in _scan(directory, suffix).items()}
+    return out | _scan_frames(directory, suffix)
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _label_info(doc: LabelDoc) -> dict[str, Any]:
@@ -189,7 +274,8 @@ def _label_info(doc: LabelDoc) -> dict[str, Any]:
     }
 
 
-def _read_prelabel(raw: bytes, vid: str) -> PrelabelDoc:
+def _read_prelabel(raw: bytes, key: Key) -> PrelabelDoc:
+    vid, frame = key
     try:
         pdoc = PrelabelDoc.model_validate_json(raw)
     except ValidationError as exc:
@@ -197,6 +283,10 @@ def _read_prelabel(raw: bytes, vid: str) -> PrelabelDoc:
     if pdoc.vehicle_id != vid:
         raise InvalidError(
             f"prelabel vehicle_id {pdoc.vehicle_id!r} does not match file name {vid!r}"
+        )
+    if pdoc.frame_index != frame:
+        raise InvalidError(
+            f"prelabel frame_index {pdoc.frame_index!r} does not match file name ({frame!r})"
         )
     return pdoc
 
@@ -212,10 +302,14 @@ class Store:
         self.lock = threading.RLock()
         cache_path = cfg.cache_dir / "index-cache.json" if cfg.cache_dir else None
         self._cache = _FileCache(cache_path)
+        # point counts of frame PCDs (`frames()` reads PCD subfolders, which rescans never prune)
+        points_path = cfg.cache_dir / "frame-points-cache.json" if cfg.cache_dir else None
+        self._points_cache = _FileCache(points_path)
         self._pcd_ids: set[str] = set()
-        self._labels: dict[str, dict[str, Any]] = {}
-        self._prelabels: dict[str, dict[str, Any]] = {}
-        self._stale: dict[str, bool] = {}
+        self._labels: dict[Key, dict[str, Any]] = {}
+        self._prelabels: dict[Key, dict[str, Any]] = {}
+        self._frame_labels: dict[str, set[int]] = {}  # vid -> frames with a label file
+        self._stale: dict[Key, bool] = {}
         self._summaries: dict[str, VehicleSummary] = {}
 
     # --- setup / paths ----------------------------------------------------------------------
@@ -223,26 +317,35 @@ class Store:
     def startup(self) -> None:
         self.cfg.labels_dir.mkdir(parents=True, exist_ok=True)
         cleanup_tmp(self.cfg.labels_dir)
+        for d in _subdirs(self.cfg.labels_dir):
+            cleanup_tmp(Path(d.path))
         self.rescan()
 
-    def check_id(self, vid: str) -> str:
+    def check_id(self, vid: str, frame: int | None = None) -> str:
         if not ID_RE.match(vid):
             raise NotFoundError(f"invalid vehicle id {vid!r}")
+        if frame is not None and frame < 0:
+            raise NotFoundError(f"invalid frame index {frame!r}")
         return vid
 
-    def pcd_path(self, vid: str) -> Path:
-        return self.cfg.pcd_dir / f"{vid}{PCD_SUFFIX}"
+    def pcd_path(self, vid: str, frame: int | None = None) -> Path:
+        return self.cfg.pcd_dir / _rel((vid, frame), PCD_SUFFIX)
 
-    def transform_path(self, vid: str) -> Path:
-        return self.cfg.pcd_dir / f"{vid}{TRANSFORM_SUFFIX}"
+    def transform_path(self, vid: str, frame: int | None = None) -> Path:
+        if frame is None:
+            return self.cfg.pcd_dir / f"{vid}{TRANSFORM_SUFFIX}"
+        return self.cfg.pcd_dir / vid / FRAMES_TRANSFORM
 
-    def label_path(self, vid: str) -> Path:
-        return self.cfg.labels_dir / f"{vid}{LABEL_SUFFIX}"
+    def frame_meta_path(self, vid: str, frame: int) -> Path:
+        return self.cfg.pcd_dir / _rel((vid, frame), FRAME_META_SUFFIX)
 
-    def prelabel_path(self, vid: str) -> Path | None:
+    def label_path(self, vid: str, frame: int | None = None) -> Path:
+        return self.cfg.labels_dir / _rel((vid, frame), LABEL_SUFFIX)
+
+    def prelabel_path(self, vid: str, frame: int | None = None) -> Path | None:
         if self.cfg.prelabel_dir is None:
             return None
-        return self.cfg.prelabel_dir / f"{vid}{PRELABEL_SUFFIX}"
+        return self.cfg.prelabel_dir / _rel((vid, frame), PRELABEL_SUFFIX)
 
     def health(self) -> dict[str, Any]:
         cfg = self.cfg
@@ -270,21 +373,27 @@ class Store:
     def rescan(self) -> None:
         with self.lock:
             pcds = _scan(self.cfg.pcd_dir, PCD_SUFFIX)
-            labels: dict[str, dict[str, Any]] = {}
-            prelabels: dict[str, dict[str, Any]] = {}
             seen: set[str] = set()
-            for vid, entry in _scan(self.cfg.labels_dir, LABEL_SUFFIX).items():
-                labels[vid] = self._cached(f"L:{entry.name}", entry, self._read_label_info, seen)
-            for vid, entry in _scan(self.cfg.prelabel_dir, PRELABEL_SUFFIX).items():
-                reader = lambda path, vid=vid: self._read_prelabel_info(path, vid)  # noqa: E731
-                prelabels[vid] = self._cached(f"P:{entry.name}", entry, reader, seen)
+            labels: dict[Key, dict[str, Any]] = {}
+            prelabels: dict[Key, dict[str, Any]] = {}
+            for key, entry in _scan_items(self.cfg.labels_dir, LABEL_SUFFIX).items():
+                cache_key = f"L:{_rel(key, LABEL_SUFFIX)}"
+                labels[key] = self._cached(cache_key, entry, self._read_label_info, seen)
+            for key, entry in _scan_items(self.cfg.prelabel_dir, PRELABEL_SUFFIX).items():
+                reader = lambda path, key=key: self._read_prelabel_info(path, key)  # noqa: E731
+                cache_key = f"P:{_rel(key, PRELABEL_SUFFIX)}"
+                prelabels[key] = self._cached(cache_key, entry, reader, seen)
             self._cache.prune(seen)
             self._cache.save()
             self._pcd_ids = set(pcds)
             self._labels = labels
             self._prelabels = prelabels
-            ids = self._pcd_ids | set(labels)
-            self._summaries = {vid: self._summary(vid) for vid in ids}
+            self._frame_labels = {}
+            for vid, frame in labels:
+                if frame is not None:
+                    self._frame_labels.setdefault(vid, set()).add(frame)
+            ids = self._pcd_ids | {vid for vid, _ in labels}
+            self._summaries = {vid: self._summary((vid, None)) for vid in ids}
 
     def _cached(self, key, entry, reader, seen: set[str]) -> dict[str, Any]:
         seen.add(key)
@@ -304,14 +413,14 @@ class Store:
         except (OSError, ValidationError) as exc:
             return {"valid": False, "error": f"label file invalid: {_short(exc, 200)}"}
 
-    def _read_prelabel_info(self, path: Path, vid: str) -> dict[str, Any]:
+    def _read_prelabel_info(self, path: Path, key: Key) -> dict[str, Any]:
         try:
             raw = path.read_bytes()
         except OSError as exc:
             return {"valid": False, "error": f"prelabel unreadable: {exc}"}
         sha = sha256_bytes(raw)
         try:
-            pdoc = _read_prelabel(raw, vid)
+            pdoc = _read_prelabel(raw, key)
         except InvalidError as exc:
             return {"valid": False, "sha": sha, "error": str(exc)}
         return {
@@ -321,15 +430,22 @@ class Store:
             "gt": pdoc.ground_truth.axle_space if pdoc.ground_truth else None,
         }
 
-    def _summary(self, vid: str) -> VehicleSummary:
-        li = self._labels.get(vid)
-        pi = self._prelabels.get(vid)
+    def _summary(
+        self, key: Key, has_pcd: bool | None = None, selected: bool | None = None
+    ) -> VehicleSummary:
+        vid, frame = key
+        li = self._labels.get(key)
+        pi = self._prelabels.get(key)
         has_prelabel = bool(pi and pi["valid"])
+        if has_pcd is None:
+            has_pcd = vid in self._pcd_ids if frame is None else self.pcd_path(vid, frame).exists()
         s = VehicleSummary(
             id=vid,
-            has_pcd=vid in self._pcd_ids,
+            frame_index=frame,
+            selected=selected,
+            has_pcd=has_pcd,
             has_prelabel=has_prelabel,
-            stale=self._stale.get(vid),
+            stale=self._stale.get(key),
         )
         errors = [i["error"] for i in (li, pi) if i and not i["valid"]]
         if errors:
@@ -354,33 +470,107 @@ class Store:
         ground_truth = GroundTruth(axle_space=gt) if gt is not None else None
         regular = [y for t, y in axles if t == "axle"]
         s.gt_state = compare(ground_truth, regular, self.cfg.gt_tolerance_m)[0]
+        if frame is None:
+            for n in self._frame_labels.get(vid, ()):
+                s.frames_labeled += 1
+                if self._labels[(vid, n)].get("review", "unreviewed") != "unreviewed":
+                    s.frames_reviewed += 1
         return s
 
     def summaries(self) -> list[VehicleSummary]:
         with self.lock:
             return [self._summaries[k] for k in sorted(self._summaries)]
 
-    def summary(self, vid: str) -> VehicleSummary | None:
-        return self._summaries.get(vid)
+    def summary(self, vid: str, frame: int | None = None) -> VehicleSummary | None:
+        if frame is None:
+            return self._summaries.get(vid)
+        points = self._point_counts(vid, [frame]).get(frame)
+        selected = frame in self._selected_frames(vid)
+        with self.lock:
+            s = self._summary((vid, frame), selected=selected)
+            s.point_count = points
+            return s
 
-    def _refresh(self, vid: str, doc: LabelDoc | None = None) -> None:
+    def frames(self, vid: str) -> list[VehicleSummary]:
+        """The single frames of a vehicle: frame PCDs on disk plus frames with a label file."""
+        self.check_id(vid)
+        pcds = _scan_frame_files(self.cfg.pcd_dir / vid, PCD_SUFFIX)
+        points = self._point_counts(vid, pcds)
+        selected = self._selected_frames(vid)
+        with self.lock:
+            out = []
+            for n in sorted(pcds.keys() | self._frame_labels.get(vid, set())):
+                s = self._summary((vid, n), has_pcd=n in pcds, selected=n in selected)
+                s.point_count = points.get(n)
+                out.append(s)
+            return out
+
+    def _point_counts(self, vid: str, frames: Iterable[int]) -> dict[int, int | None]:
+        """Points per frame PCD, from the headers (missing files are left out).
+
+        Cached by (size, mtime); the misses are read in parallel, since every file open costs a
+        round trip to the share.
+        """
+        stats = {}
+        for n in frames:
+            with contextlib.suppress(OSError):
+                stats[n] = self.pcd_path(vid, n).stat()
+        out: dict[int, int | None] = {}
+        with self.lock:
+            for n, st in stats.items():
+                hit = self._points_cache.get(_rel((vid, n), PCD_SUFFIX), st)
+                if hit is not None:
+                    out[n] = hit["points"]
+        missing = [n for n in stats if n not in out]
+        if missing:
+            with ThreadPoolExecutor(max_workers=16) as pool:
+                counts = list(pool.map(read_point_count, [self.pcd_path(vid, n) for n in missing]))
+            with self.lock:
+                for n, count in zip(missing, counts, strict=True):
+                    out[n] = count
+                    if count is not None:
+                        key = _rel((vid, n), PCD_SUFFIX)
+                        self._points_cache.put(key, stats[n], {"points": count})
+                self._points_cache.save()
+        return out
+
+    def _selected_frames(self, vid: str) -> set[int]:
+        """`selected_frame_ids` of `<pcd_dir>/<id>/vehicle.json` (empty if missing)."""
+        meta = _read_json(self.cfg.pcd_dir / vid / VEHICLE_META) or {}
+        ids = meta.get("selected_frame_ids")
+        if not isinstance(ids, list):
+            return set()
+        return {i for i in ids if isinstance(i, int) and not isinstance(i, bool)}
+
+    def label_keys(self, review_status: ReviewStatus) -> list[Key]:
+        """Items with a label file of this review status (invalid files count as unreviewed)."""
+        with self.lock:
+            labels = self._labels.items()
+            keys = [k for k, i in labels if i.get("review", "unreviewed") == review_status]
+            return sorted(keys, key=_sort_key)
+
+    def _refresh(self, key: Key, doc: LabelDoc | None = None) -> None:
+        vid, frame = key
         if doc is not None:
             info = _label_info(doc)
-            self._labels[vid] = info
+            self._labels[key] = info
+            if frame is not None:
+                self._frame_labels.setdefault(vid, set()).add(frame)
             try:
-                path = self.label_path(vid)
-                self._cache.put(f"L:{path.name}", path.stat(), info)
+                path = self.label_path(vid, frame)
+                self._cache.put(f"L:{_rel(key, LABEL_SUFFIX)}", path.stat(), info)
                 self._cache.save()
             except OSError:
                 pass
         if self.pcd_path(vid).exists():
             self._pcd_ids.add(vid)
-        self._summaries[vid] = self._summary(vid)
+        # the aggregate's summary also counts the labeled frames
+        self._summaries[vid] = self._summary((vid, None))
 
     # --- documents ----------------------------------------------------------------------------
 
-    def read_doc(self, vid: str) -> LabelDoc | None:
-        path = self.label_path(vid)
+    def read_doc(self, vid: str, frame: int | None = None) -> LabelDoc | None:
+        path = self.label_path(vid, frame)
         try:
             raw = path.read_bytes()
         except FileNotFoundError:
@@ -391,37 +581,72 @@ class Store:
             raise InvalidError(f"label file invalid: {_short(exc)}") from exc
 
     def _write_doc(self, doc: LabelDoc) -> None:
+        key = key_of(doc)
+        path = self.label_path(*key)
+        if key[1] is not None:
+            path.parent.mkdir(exist_ok=True)
         data = (doc.model_dump_json(indent=2) + "\n").encode()
-        atomic_write_bytes(self.label_path(doc.vehicle_id), data)
-        self._refresh(doc.vehicle_id, doc)
+        atomic_write_bytes(path, data)
+        self._refresh(key, doc)
 
-    def _read_transform(self, vid: str) -> dict[str, Any] | None:
-        try:
-            value = json.loads(self.transform_path(vid).read_bytes())
-        except (OSError, ValueError):
+    def _pcd_info(self, key: Key) -> PcdInfo:
+        pcd = self.pcd_path(*key)
+        return PcdInfo(
+            file=_rel(key, PCD_SUFFIX), sha256=sha256_file(pcd), point_count=len(load_points(pcd))
+        )
+
+    def _single_frame(self, key: Key) -> SingleFrame | None:
+        vid, frame = key
+        if frame is None:
             return None
-        return value if isinstance(value, dict) else None
+        return SingleFrame(
+            frame_index=frame,
+            selected=frame in self._selected_frames(vid),
+            metadata=_read_json(self.frame_meta_path(vid, frame)),
+        )
 
-    def _new_doc(self, vid: str, pcd_sha: str, point_count: int) -> LabelDoc:
+    def _new_doc(self, key: Key) -> LabelDoc:
         now = utc_now()
         return LabelDoc(
-            vehicle_id=vid,
-            pcd=PcdInfo(file=self.pcd_path(vid).name, sha256=pcd_sha, point_count=point_count),
-            frame=Frame(transform=self._read_transform(vid)),
+            vehicle_id=key[0],
+            single_frame=self._single_frame(key),
+            pcd=self._pcd_info(key),
+            frame=Frame(transform=_read_json(self.transform_path(*key))),
             created_at=now,
             updated_at=now,
             labeler_version=__version__,
         )
 
-    def _load_prelabel(self, vid: str) -> tuple[bytes, PrelabelDoc] | None:
-        path = self.prelabel_path(vid)
+    def _load_prelabel(self, key: Key) -> tuple[bytes, PrelabelDoc] | None:
+        path = self.prelabel_path(*key)
         if path is None:
             return None
         try:
             raw = path.read_bytes()
         except FileNotFoundError:
             return None
-        return raw, _read_prelabel(raw, vid)
+        return raw, _read_prelabel(raw, key)
+
+    def _follow_aggregate_gt(self, doc: LabelDoc) -> bool:
+        """A frame without a prelabel of its own takes the aggregate's GT; True if it changed."""
+        if doc.single_frame is None or doc.prelabel is not None:
+            return False
+        gt = self._aggregate_gt(doc.vehicle_id)
+        if gt == doc.ground_truth:
+            return False
+        doc.ground_truth = gt
+        return True
+
+    def _aggregate_gt(self, vid: str) -> GroundTruth | None:
+        """Ground truth of the aggregate: from its label file, else from its prelabel file."""
+        try:
+            doc = self.read_doc(vid)
+            if doc is not None:
+                return doc.ground_truth
+            pre = self._load_prelabel((vid, None))
+        except InvalidError:
+            return None
+        return pre[1].ground_truth if pre else None
 
     def _axle_from_prelabel(self, index: int, p: PrelabelAxle, points: np.ndarray) -> LabelAxle:
         x_min, x_max = p.x_min, p.x_max
@@ -452,61 +677,80 @@ class Store:
         if keep_axles:
             doc.axles = [a.model_copy(update={"prelabel_index": None}) for a in doc.axles]
         else:
-            points = load_points(self.pcd_path(doc.vehicle_id))
+            points = load_points(self.pcd_path(*key_of(doc)))
             doc.axles = sort_axles(
                 [self._axle_from_prelabel(i, p, points) for i, p in enumerate(pdoc.axles)]
             )
 
-    def _prelabel_updated(self, vid: str, doc: LabelDoc) -> bool:
-        path = self.prelabel_path(vid)
+    def _prelabel_updated(self, key: Key, doc: LabelDoc) -> bool:
+        path = self.prelabel_path(*key)
         if doc.prelabel is None or path is None or not path.exists():
             return False
         return sha256_file(path) != doc.prelabel.file_sha256
 
-    def open(self, vid: str) -> OpenResult:
-        """Read (or create) the label doc; auto-import the prelabel into untouched docs."""
-        self.check_id(vid)
+    def open(self, vid: str, frame: int | None = None) -> OpenResult:
+        """Read (or create) the label doc; auto-import the prelabel into untouched docs.
+
+        A single frame without a prelabel of its own follows the aggregate's ground truth. A new
+        frame doc is not written (`exists` False, ETag `NEW_ETAG`) until its first save.
+        """
+        self.check_id(vid, frame)
+        key = (vid, frame)
         with self.lock:
-            pcd = self.pcd_path(vid)
+            pcd = self.pcd_path(vid, frame)
             if not pcd.exists():
-                raise NotFoundError(f"no PCD for vehicle {vid}")
+                raise NotFoundError(f"no PCD for {_describe(key)}")
             pcd_sha = sha256_file(pcd)
             warnings: list[str] = []
-            doc = self.read_doc(vid)
+            doc = self.read_doc(vid, frame)
+            exists = doc is not None
             changed = False
             if doc is None:
-                doc = self._new_doc(vid, pcd_sha, len(load_points(pcd)))
-                changed = True
+                doc = self._new_doc(key)
+                # an aggregate's label file is created on open; a frame's only on its first save
+                changed = frame is None
             untouched = doc.prelabel is None and not doc.axles and doc.review.status == "unreviewed"
             if untouched:
                 try:
-                    pre = self._load_prelabel(vid)
+                    pre = self._load_prelabel(key)
                 except InvalidError as exc:
                     warnings.append(str(exc))
                     pre = None
                 if pre is not None:
                     self._apply_prelabel(doc, *pre)
                     changed = True
+            if self._follow_aggregate_gt(doc) and exists:
+                changed = True
             if changed:
                 doc.updated_at = utc_now()
                 self._write_doc(doc)
+                exists = True
             pre_doc = doc.prelabel.document if doc.prelabel else {}
             pre_sha = (pre_doc.get("pcd") or {}).get("sha256")
             if pre_sha and pre_sha != pcd_sha:
                 warnings.append("the prelabel was computed on a different version of this PCD")
             stale = doc.pcd.sha256 != pcd_sha
-            self._stale[vid] = stale
-            result = OpenResult(doc, stale, self._prelabel_updated(vid, doc), warnings)
-            self._refresh(vid)
+            self._stale[key] = stale
+            result = OpenResult(doc, stale, self._prelabel_updated(key, doc), warnings, exists)
+            self._refresh(key)
             return result
 
-    def save(self, vid: str, edit: LabelEdit, if_match: str | None) -> LabelDoc:
-        self.check_id(vid)
+    def save(
+        self, vid: str, edit: LabelEdit, if_match: str | None, frame: int | None = None
+    ) -> LabelDoc:
+        self.check_id(vid, frame)
         with self.lock:
-            doc = self.read_doc(vid)
+            doc = self.read_doc(vid, frame)
+            new = if_match is not None and _normalize_etag(if_match) == NEW_ETAG
             if doc is None:
-                raise NotFoundError(f"no label file for vehicle {vid}")
-            if if_match is None or _normalize_etag(if_match) != etag(doc):
+                if frame is None or not new:
+                    raise NotFoundError(f"no label file for {_describe((vid, frame))}")
+                if not self.pcd_path(vid, frame).exists():
+                    raise NotFoundError(f"no PCD for {_describe((vid, frame))}")
+                # a frame's first save: start from the doc that `open` showed
+                doc = self._new_doc((vid, frame))
+                self._follow_aggregate_gt(doc)
+            elif new or if_match is None or _normalize_etag(if_match) != etag(doc):
                 raise ConflictError("the label file was changed elsewhere; reload it first")
             n_pre = len(doc.prelabel.document.get("axles", [])) if doc.prelabel else 0
             for a in edit.axles:
@@ -515,14 +759,15 @@ class Store:
             axles = sort_axles(edit.axles)
             axles_changed = _dump_axles(axles) != _dump_axles(doc.axles)
             status, comment = edit.review.status, edit.review.comment
-            if axles_changed and status == doc.review.status:
-                status = "unreviewed"  # an OK must always refer to the current axles
+            # an OK / not OK must always refer to the current axles; bad data is about the input
+            if axles_changed and status == doc.review.status and status != "bad_data":
+                status = "unreviewed"
             if status == doc.review.status:
                 reviewed_at = doc.review.reviewed_at
             else:
                 reviewed_at = None if status == "unreviewed" else utc_now()
             review = Review(status=status, comment=comment, reviewed_at=reviewed_at)
-            if not axles_changed and review == doc.review:
+            if not axles_changed and review == doc.review and not new:
                 return doc
             doc.axles = axles
             doc.review = review
@@ -530,48 +775,51 @@ class Store:
             self._write_doc(doc)
             return doc
 
-    def reimport_prelabel(self, vid: str, keep_axles: bool) -> OpenResult:
-        self.check_id(vid)
+    def reimport_prelabel(self, vid: str, keep_axles: bool, frame: int | None = None) -> OpenResult:
+        self.check_id(vid, frame)
+        key = (vid, frame)
         with self.lock:
-            doc = self.read_doc(vid)
+            doc = self.read_doc(vid, frame)
             if doc is None:
-                raise NotFoundError(f"no label file for vehicle {vid}")
-            pre = self._load_prelabel(vid)
+                raise NotFoundError(f"no label file for {_describe(key)}")
+            pre = self._load_prelabel(key)
             if pre is None:
-                raise NotFoundError(f"no prelabel file for vehicle {vid}")
+                raise NotFoundError(f"no prelabel file for {_describe(key)}")
             before = _dump_axles(doc.axles)
             self._apply_prelabel(doc, *pre, keep_axles=keep_axles)
             if _dump_axles(doc.axles) != before:
                 doc.review = Review(comment=doc.review.comment)
             doc.updated_at = utc_now()
             self._write_doc(doc)
-            return self.open(vid)
+            return self.open(vid, frame)
 
-    def accept_pcd(self, vid: str) -> OpenResult:
-        self.check_id(vid)
+    def accept_pcd(self, vid: str, frame: int | None = None) -> OpenResult:
+        """Accept a regenerated PCD: refresh the PCD info and reset the review (also bad data)."""
+        self.check_id(vid, frame)
+        key = (vid, frame)
         with self.lock:
-            doc = self.read_doc(vid)
-            pcd = self.pcd_path(vid)
-            if doc is None or not pcd.exists():
-                raise NotFoundError(f"no label file or PCD for vehicle {vid}")
-            doc.pcd = PcdInfo(
-                file=pcd.name, sha256=sha256_file(pcd), point_count=len(load_points(pcd))
-            )
-            doc.frame = Frame(transform=self._read_transform(vid))
+            doc = self.read_doc(vid, frame)
+            if doc is None or not self.pcd_path(vid, frame).exists():
+                raise NotFoundError(f"no label file or PCD for {_describe(key)}")
+            doc.pcd = self._pcd_info(key)
+            doc.frame = Frame(transform=_read_json(self.transform_path(vid, frame)))
+            doc.single_frame = self._single_frame(key)
             doc.review = Review(comment=doc.review.comment)
             doc.updated_at = utc_now()
             self._write_doc(doc)
-            return self.open(vid)
+            return self.open(vid, frame)
 
-    def points(self, vid: str) -> np.ndarray:
-        self.check_id(vid)
-        pcd = self.pcd_path(vid)
+    def points(self, vid: str, frame: int | None = None) -> np.ndarray:
+        self.check_id(vid, frame)
+        pcd = self.pcd_path(vid, frame)
         if not pcd.exists():
-            raise NotFoundError(f"no PCD for vehicle {vid}")
+            raise NotFoundError(f"no PCD for {_describe((vid, frame))}")
         return load_points(pcd)
 
-    def autodepth(self, vid: str, y: float, z: float, radius: float) -> DepthFit:
-        fit = fit_depth(self.points(vid), y, z, radius, self.cfg.max_depth_m)
+    def autodepth(
+        self, vid: str, y: float, z: float, radius: float, frame: int | None = None
+    ) -> DepthFit:
+        fit = fit_depth(self.points(vid, frame), y, z, radius, self.cfg.max_depth_m)
         if fit is None:
             raise InvalidError("too few points inside the circle to fit the depth")
         return fit
@@ -579,17 +827,21 @@ class Store:
     def import_all(self) -> dict[str, Any]:
         """Import every prelabel that has not been imported into an untouched label doc yet."""
         self.rescan()
+        keys: list[Key] = [(s.id, None) for s in self.summaries()]
+        keys += sorted((k for k in self._prelabels if k[1] is not None), key=_sort_key)
         imported, failed = 0, []
-        for s in self.summaries():
+        for vid, frame in keys:
+            s = self._summaries[vid] if frame is None else self._summary((vid, frame))
             if s.label_state != "prelabel_available" or not s.has_pcd:
                 continue
             try:
-                result = self.open(s.id)
+                result = self.open(vid, frame)
             except StoreError as exc:
-                failed.append({"vehicle_id": s.id, "error": str(exc)})
+                failed.append({"vehicle_id": vid, "frame_index": frame, "error": str(exc)})
                 continue
             if result.doc.prelabel is not None:
                 imported += 1
             else:
-                failed.append({"vehicle_id": s.id, "error": "; ".join(result.warnings)})
+                error = "; ".join(result.warnings)
+                failed.append({"vehicle_id": vid, "frame_index": frame, "error": error})
         return {"imported": imported, "failed": failed}

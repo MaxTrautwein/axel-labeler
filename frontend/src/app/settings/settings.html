@@ -98,6 +98,17 @@
     }
 
     <section class="card card-body p-2">
+      <h3>Single frames</h3>
+      <label class="field">
+        <span class="name">Minimum points</span>
+        <input type="number" class="form-control form-control-sm w-auto" min="0" step="100" [value]="d().minFramePoints"
+          (change)="minPoints($event)" />
+      </label>
+      <p class="muted small">Frames with fewer points are folded away in the vehicle list and skipped by
+        <kbd>←</kbd> <kbd>→</kbd>. Selected frames (fused into the aggregate) are always listed.</p>
+    </section>
+
+    <section class="card card-body p-2">
       <h3>Layout</h3>
       <label class="field">
         <input type="checkbox" class="form-check-input m-0" [checked]="d().leftCollapsed" (change)="set('leftCollapsed', checked($event))" />

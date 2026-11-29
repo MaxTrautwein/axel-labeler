@@ -31,6 +31,7 @@ def test_schema_files_in_sync():
     ("name", "model"),
     [
         ("example.axles.json", LabelDoc),
+        ("example.frame.axles.json", LabelDoc),
         ("example.prelabel.json", PrelabelDoc),
         ("example.manifest.json", ExportManifest),
     ],

@@ -1,4 +1,4 @@
-import { normalizeAxle, round4, snapToGt } from './editor';
+import { normalizeAxle, round4, shiftAxles, snapToGt } from './editor';
 import { EditAxle } from './models';
 
 describe('normalizeAxle', () => {
@@ -44,5 +44,20 @@ describe('snapToGt', () => {
     const before = [axle(1, 10), axle(2, 6), axle(3, 4.7)];
     const dragged = [axle(1, 10), axle(2, 11), axle(3, 4.7)];
     expect(ys(snapToGt(dragged, 2, gt, before)!)).toEqual({ 1: 15, 2: 11, 3: 9.7 });
+  });
+});
+
+describe('shiftAxles', () => {
+  it('moves every axle along y only, keeping the rest', () => {
+    const axles: EditAxle[] = [
+      { key: 1, type: 'axle', y: 9.12, z: 0.5, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null },
+      { key: 2, type: 'lift_axle', y: 5.0, z: 0.7, radius: 0.45, x_min: 1.6, x_max: 2.0, prelabel_index: null },
+    ];
+    const out = shiftAxles(axles, -3.00004);
+    expect(out.map((a) => a.y)).toEqual([6.12, 2]);
+    expect(out.map((a) => [a.key, a.type, a.z, a.radius, a.x_min])).toEqual([
+      [1, 'axle', 0.5, 0.5, 1.6],
+      [2, 'lift_axle', 0.7, 0.45, 1.6],
+    ]);
   });
 });

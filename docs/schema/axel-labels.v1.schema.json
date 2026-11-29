@@ -156,7 +156,7 @@
       "additionalProperties": false,
       "properties": {
         "file": {
-          "description": "File name of the labeled PCD (`<vehicle_id>.pcd`).",
+          "description": "Path of the labeled PCD relative to the PCD directory: `<vehicle_id>.pcd` for the aggregate, `<vehicle_id>/frame_<n>.pcd` for a single frame.",
           "title": "File",
           "type": "string"
         },
@@ -216,7 +216,8 @@
           "enum": [
             "unreviewed",
             "ok",
-            "not_ok"
+            "not_ok",
+            "bad_data"
           ],
           "title": "Status",
           "type": "string"
@@ -247,10 +248,48 @@
       ],
       "title": "Review",
       "type": "object"
+    },
+    "SingleFrame": {
+      "additionalProperties": false,
+      "description": "Identifies a single frame of the aggregate `<vehicle_id>.pcd`.",
+      "properties": {
+        "frame_index": {
+          "description": "n of the PCD file `<vehicle_id>/frame_<n>.pcd`.",
+          "minimum": 0,
+          "title": "Frame Index",
+          "type": "integer"
+        },
+        "selected": {
+          "description": "True if the frame is one of the frames fused into the aggregate (it is then registered to the aggregate's coordinates).",
+          "title": "Selected",
+          "type": "boolean"
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Verbatim copy of `<vehicle_id>/frame_<n>.json` next to the frame PCD, or null if there was none.",
+          "title": "Metadata"
+        }
+      },
+      "required": [
+        "frame_index",
+        "selected",
+        "metadata"
+      ],
+      "title": "SingleFrame",
+      "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "One label file `<vehicle_id>.axles.json`.",
+  "description": "One label file `<vehicle_id>.axles.json` (aggregate) or `<vehicle_id>/frame_<n>.axles.json`\n(single frame).",
   "properties": {
     "format": {
       "const": "axel-labels",
@@ -267,6 +306,18 @@
     "vehicle_id": {
       "title": "Vehicle Id",
       "type": "string"
+    },
+    "single_frame": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SingleFrame"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set if the labels are for a single frame of the vehicle; null for the aggregate."
     },
     "pcd": {
       "$ref": "#/$defs/PcdInfo"
@@ -328,6 +379,7 @@
     "format",
     "format_version",
     "vehicle_id",
+    "single_frame",
     "pcd",
     "frame",
     "ground_truth",

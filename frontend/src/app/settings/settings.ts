@@ -43,7 +43,12 @@ export class Settings {
     return parseFloat((e.target as HTMLInputElement).value);
   }
 
-  checked(e: Event): boolean {
+  minPoints(e: Event): void {
+    const v = this.num(e);
+    if (Number.isFinite(v) && v >= 0) this.set('minFramePoints', Math.round(v));
+  }
+
+    checked(e: Event): boolean {
     return (e.target as HTMLInputElement).checked;
   }
 

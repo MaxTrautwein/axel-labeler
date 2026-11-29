@@ -14,7 +14,7 @@ EXPORT_FORMAT = "axel-labels-export"
 FORMAT_VERSION = 1
 
 AxleType = Literal["axle", "lift_axle"]
-ReviewStatus = Literal["unreviewed", "ok", "not_ok"]
+ReviewStatus = Literal["unreviewed", "ok", "not_ok", "bad_data"]
 LabelState = Literal["none", "prelabel_available", "prelabeled", "edited"]
 GtState = Literal["missing", "invalid", "count_mismatch", "gap_mismatch", "match"]
 
@@ -96,13 +96,20 @@ class PrelabelAxle(Strict):
 
 
 class PrelabelDoc(Strict):
-    """One prelabel file `<vehicle_id>.prelabel.json`, written by the prelabeler."""
+    """One prelabel file `<vehicle_id>.prelabel.json` (aggregate) or
+    `<vehicle_id>/frame_<n>.prelabel.json` (single frame), written by the prelabeler."""
 
     model_config = ConfigDict(title="AxelPrelabel")
 
     format: Literal["axel-prelabel"] = PRELABEL_FORMAT
     format_version: Literal[1] = FORMAT_VERSION
     vehicle_id: str
+    frame_index: int | None = Field(
+        default=None,
+        ge=0,
+        description="Index n of the single frame `<vehicle_id>/frame_<n>.pcd` the prelabel is for; "
+        "null for the aggregate `<vehicle_id>.pcd`.",
+    )
     pcd: PrelabelPcd
     tool: PrelabelTool
     created_at: datetime
@@ -119,7 +126,10 @@ class PrelabelDoc(Strict):
 
 
 class PcdInfo(Strict):
-    file: str = Field(description="File name of the labeled PCD (`<vehicle_id>.pcd`).")
+    file: str = Field(
+        description="Path of the labeled PCD relative to the PCD directory: `<vehicle_id>.pcd` for "
+        "the aggregate, `<vehicle_id>/frame_<n>.pcd` for a single frame."
+    )
     sha256: str = Field(description="SHA-256 of the PCD file the labels refer to.")
     point_count: int = Field(ge=0)
 
@@ -135,6 +145,21 @@ class Frame(Strict):
         default=None,
         description="Verbatim copy of `<vehicle_id>.transform.json` written by the transform step, "
         "or null if there was none.",
+    )
+
+
+class SingleFrame(Strict):
+    """Identifies a single frame of the aggregate `<vehicle_id>.pcd`."""
+
+    frame_index: int = Field(ge=0, description="n of the PCD file `<vehicle_id>/frame_<n>.pcd`.")
+    selected: bool = Field(
+        description="True if the frame is one of the frames fused into the aggregate (it is then "
+        "registered to the aggregate's coordinates)."
+    )
+    metadata: dict[str, Any] | None = Field(
+        default=None,
+        description="Verbatim copy of `<vehicle_id>/frame_<n>.json` next to the frame PCD, or null "
+        "if there was none.",
     )
 
 
@@ -180,13 +205,19 @@ class Review(Strict):
 
 
 class LabelDoc(Strict):
-    """One label file `<vehicle_id>.axles.json`."""
+    """One label file `<vehicle_id>.axles.json` (aggregate) or `<vehicle_id>/frame_<n>.axles.json`
+    (single frame)."""
 
     model_config = ConfigDict(title="AxelLabels")
 
     format: Literal["axel-labels"] = LABEL_FORMAT
     format_version: Literal[1] = FORMAT_VERSION
     vehicle_id: str
+    single_frame: SingleFrame | None = Field(
+        default=None,
+        description="Set if the labels are for a single frame of the vehicle; null for the "
+        "aggregate.",
+    )
     pcd: PcdInfo
     frame: Frame = Field(default_factory=Frame)
     ground_truth: GroundTruth | None = Field(
@@ -223,7 +254,11 @@ class LabelEdit(Strict):
 
 
 class VehicleSummary(BaseModel):
+    """List entry of the aggregate `id`, or (frame_index set) of one of its single frames."""
+
     id: str
+    frame_index: int | None = None
+    selected: bool | None = None
     has_pcd: bool
     has_prelabel: bool
     axle_count: int = 0
@@ -235,6 +270,10 @@ class VehicleSummary(BaseModel):
     stale: bool | None = None
     updated_at: datetime | None = None
     error: str | None = None
+    frames_labeled: int = 0
+    frames_reviewed: int = 0
+    # single frames only: number of points in the frame's PCD (from its header)
+    point_count: int | None = None
 
 
 # --- export manifest ----------------------------------------------------------------------------
@@ -251,6 +290,14 @@ class ExportRoots(Strict):
 
 class ExportItem(Strict):
     vehicle_id: str
+    frame_index: int | None = Field(
+        default=None,
+        description="`single_frame.frame_index` of the label file; null for the aggregate.",
+    )
+    selected: bool | None = Field(
+        default=None,
+        description="`single_frame.selected` of the label file; null for the aggregate.",
+    )
     pcd: str = Field(description="Absolute (host) path of the PCD file.")
     labels: str = Field(description="Absolute (host) path of the exported label JSON copy.")
     axle_count: int
@@ -260,6 +307,7 @@ class ExportItem(Strict):
 
 class ExportSkipped(Strict):
     vehicle_id: str
+    frame_index: int | None = None
     reason: Literal["stale_pcd", "missing_pcd", "invalid"]
 
 

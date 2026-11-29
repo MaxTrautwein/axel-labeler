@@ -3,9 +3,12 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Api, errorMessage } from './api';
 import { LabelState, ReviewStatus, VehicleSummary } from './models';
 import { Notify } from './notify';
+import { SettingsStore } from './settings';
 
 export type GtFilter = 'match' | 'mismatch' | 'missing' | 'invalid';
-export type Flag = 'lift' | 'stale' | 'prelabel_updated' | 'error' | 'no_pcd';
+
+export const REVIEW_ICON: Record<ReviewStatus, string> = { ok: '✓', not_ok: '✗', bad_data: '⚠', unreviewed: '•' };
+export type Flag = 'lift' | 'frames' | 'stale' | 'prelabel_updated' | 'error' | 'no_pcd';
 
 /** Chip filters: values within a category are OR-ed, categories are AND-ed; empty = all. */
 export interface VehicleFilter {
@@ -20,10 +23,10 @@ export type FilterCategory = Exclude<keyof VehicleFilter, 'search'>;
 
 /** Allowed values per category, in display order. */
 export const FILTER_OPTIONS: { [C in FilterCategory]: readonly VehicleFilter[C][number][] } = {
-  review: ['unreviewed', 'ok', 'not_ok'],
+  review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
   gt: ['match', 'mismatch', 'missing', 'invalid'],
-  flag: ['lift', 'stale', 'prelabel_updated', 'error', 'no_pcd'],
+  flag: ['lift', 'frames', 'stale', 'prelabel_updated', 'error', 'no_pcd'],
 };
 
 export const FILTER_CATEGORIES = Object.keys(FILTER_OPTIONS) as FilterCategory[];
@@ -38,6 +41,7 @@ function gtMatches(v: VehicleSummary, g: GtFilter): boolean {
 function flagMatches(v: VehicleSummary, f: Flag): boolean {
   switch (f) {
     case 'lift': return v.lift_axle_count > 0;
+    case 'frames': return v.frames_labeled > 0;
     case 'stale': return v.stale === true;
     case 'prelabel_updated': return v.prelabel_updated;
     case 'error': return v.error !== null;
@@ -66,6 +70,28 @@ export function filterFromParams(get: (key: string) => string | null): VehicleFi
   return { search: get('search') ?? '', review: pick('review'), label: pick('label'), gt: pick('gt'), flag: pick('flag') };
 }
 
+export interface FrameGroups {
+  /** Frames worth labeling: selected ones, and those with at least the minimum of points. */
+  good: VehicleSummary[];
+  /** The likely useless rest (folded away in the list). */
+  rest: VehicleSummary[];
+}
+
+/** Frames as the list shows them, each group by point count (most first; unknown last, ties in frame order). */
+export function groupFrames(frames: readonly VehicleSummary[], minPoints: number): FrameGroups {
+  const sorted = [...frames].sort(
+    (a, b) => (b.point_count ?? -1) - (a.point_count ?? -1) || a.frame_index! - b.frame_index!,
+  );
+  const good = (f: VehicleSummary) => f.selected === true || (f.point_count ?? 0) >= minPoints;
+  return { good: sorted.filter(good), rest: sorted.filter((f) => !good(f)) };
+}
+
+/** What ←/→ step through: the aggregate (null), then the listed frames that have a PCD. */
+export function stepOrder(g: FrameGroups, restOpen: boolean): (number | null)[] {
+  const listed = restOpen ? [...g.good, ...g.rest] : g.good;
+  return [null, ...listed.filter((f) => f.has_pcd).map((f) => f.frame_index!)];
+}
+
 /** URL query parameters for a filter; null removes the parameter. */
 export function filterToParams(f: VehicleFilter): Record<string, string | null> {
   const params: Record<string, string | null> = { search: f.search || null };
@@ -77,6 +103,7 @@ export function filterToParams(f: VehicleFilter): Record<string, string | null> 
 export class VehicleStore {
   private readonly api = inject(Api);
   private readonly notify = inject(Notify);
+  private readonly settings = inject(SettingsStore);
 
   readonly all = signal<VehicleSummary[]>([]);
   readonly filter = signal<VehicleFilter>(EMPTY_FILTER);
@@ -104,6 +131,43 @@ export class VehicleStore {
     }
     return counts;
   });
+
+  /** Single frames of the vehicle `framesOf` (the open one), in frame order. */
+  readonly frames = signal<VehicleSummary[]>([]);
+  readonly framesOf = signal<string | null>(null);
+  readonly frameGroups = computed(() => groupFrames(this.frames(), this.settings.view().minFramePoints));
+  /** The rest group is unfolded (asked for, or there are no good frames); folded again per vehicle. */
+  readonly showRest = signal(false);
+  readonly restOpen = computed(() => this.showRest() || this.frameGroups().good.length === 0);
+  readonly frameOrder = computed(() => stepOrder(this.frameGroups(), this.restOpen()));
+
+  async loadFrames(id: string): Promise<void> {
+    if (this.framesOf() !== id) {
+      this.framesOf.set(id);
+      this.frames.set([]);
+      this.showRest.set(false);
+    }
+    try {
+      const list = await this.api.frames(id);
+      if (this.framesOf() === id) this.frames.set(list);
+    } catch (err) {
+      this.notify.error(`Loading the frames failed: ${errorMessage(err)}`);
+    }
+  }
+
+  /** Put the summaries of a server response in place: the vehicle's and, for a frame, the frame's. */
+  publish(r: { summary: VehicleSummary | null; vehicle: VehicleSummary | null }): void {
+    if (r.vehicle) this.upsert(r.vehicle);
+    const s = r.summary;
+    if (s === null || s.frame_index === null || s.id !== this.framesOf()) return;
+    this.frames.update((list) => {
+      const i = list.findIndex((f) => f.frame_index === s.frame_index);
+      if (i < 0) return [...list, s].sort((a, b) => a.frame_index! - b.frame_index!);
+      const copy = list.slice();
+      copy[i] = s;
+      return copy;
+    });
+  }
 
   async refresh(rescan = false): Promise<void> {
     this.loading.set(true);

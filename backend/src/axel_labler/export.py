@@ -42,31 +42,38 @@ def run_export(store: Store, review_status: ReviewStatus = "ok") -> tuple[Export
 
         items: list[ExportItem] = []
         skipped: list[ExportSkipped] = []
-        for s in store.summaries():
-            if s.review_status != review_status:
-                continue
-            path = store.label_path(s.id)
+        # aggregates and single frames alike; each item has its own review
+        for vid, frame in store.label_keys(review_status):
+            path = store.label_path(vid, frame)
             try:
                 raw = path.read_bytes()
                 doc = LabelDoc.model_validate_json(raw)
             except (OSError, ValidationError):
-                skipped.append(ExportSkipped(vehicle_id=s.id, reason="invalid"))
+                skipped.append(ExportSkipped(vehicle_id=vid, frame_index=frame, reason="invalid"))
                 continue
             if doc.review.status != review_status:
                 continue
-            pcd = store.pcd_path(s.id)
+            pcd = store.pcd_path(vid, frame)
             if not pcd.exists():
-                skipped.append(ExportSkipped(vehicle_id=s.id, reason="missing_pcd"))
+                skipped.append(
+                    ExportSkipped(vehicle_id=vid, frame_index=frame, reason="missing_pcd")
+                )
                 continue
             if sha256_file(pcd) != doc.pcd.sha256:
-                skipped.append(ExportSkipped(vehicle_id=s.id, reason="stale_pcd"))
+                skipped.append(ExportSkipped(vehicle_id=vid, frame_index=frame, reason="stale_pcd"))
                 continue
-            atomic_write_bytes(folder / "labels" / path.name, raw)
+            rel_label = path.relative_to(cfg.labels_dir).as_posix()
+            target = folder / "labels" / rel_label
+            target.parent.mkdir(exist_ok=True)
+            atomic_write_bytes(target, raw)
+            sf = doc.single_frame
             items.append(
                 ExportItem(
-                    vehicle_id=s.id,
-                    pcd=posixpath.join(pcd_root, pcd.name),
-                    labels=posixpath.join(export_root, "labels", path.name),
+                    vehicle_id=vid,
+                    frame_index=sf.frame_index if sf else None,
+                    selected=sf.selected if sf else None,
+                    pcd=posixpath.join(pcd_root, pcd.relative_to(cfg.pcd_dir).as_posix()),
+                    labels=posixpath.join(export_root, "labels", rel_label),
                     axle_count=sum(1 for a in doc.axles if a.type == "axle"),
                     lift_axle_count=sum(1 for a in doc.axles if a.type == "lift_axle"),
                     reviewed_at=doc.review.reviewed_at,

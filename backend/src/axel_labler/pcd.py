@@ -23,6 +23,32 @@ def load_points(path: Path) -> np.ndarray:
     return _load(str(path), st.st_size, st.st_mtime_ns)
 
 
+def read_point_count(path: Path) -> int | None:
+    """Number of points from the PCD header (`POINTS`, else `WIDTH*HEIGHT`); no data is read.
+
+    None if the file cannot be read or has no such header.
+    """
+    try:
+        with path.open("rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return None
+    fields: dict[bytes, list[bytes]] = {}
+    for line in head.split(b"\n"):
+        parts = line.split()
+        if not parts or parts[0].startswith(b"#"):
+            continue
+        fields[parts[0].upper()] = parts[1:]
+        if parts[0].upper() == b"DATA":
+            break
+    try:
+        if b"POINTS" in fields:
+            return int(fields[b"POINTS"][0])
+        return int(fields[b"WIDTH"][0]) * int(fields[b"HEIGHT"][0])
+    except (KeyError, IndexError, ValueError):
+        return None
+
+
 @lru_cache(maxsize=16)
 def _load(path: str, _size: int, _mtime_ns: int) -> np.ndarray:
     data = PointCloud.from_path(path).pc_data

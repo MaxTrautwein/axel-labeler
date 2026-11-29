@@ -12,6 +12,10 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
 
 - One file per vehicle: `<prelabel_dir>/<vehicle_id>.prelabel.json`, where `vehicle_id` is the stem
   of the PCD file (`<vehicle_id>.pcd`) the prelabel was computed on.
+- Optionally one file per single frame of a vehicle (see
+  [label-format.md §2.1](label-format.md#21-single-frames)):
+  `<prelabel_dir>/<vehicle_id>/frame_<n>.prelabel.json` for the PCD `<vehicle_id>/frame_<n>.pcd`, with
+  `"frame_index": n`. A single frame without a prelabel file gets the ground truth of its aggregate.
 - The directory is on a CIFS share that axel-labler reads concurrently. **Write atomically**: write
   to a temporary file in the same directory whose name starts with `.` and contains `.tmp-`
   (e.g. `.<vehicle_id>.prelabel.json.tmp-<random>`), then rename it over the target. Such temporary
@@ -47,8 +51,9 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
 | Field | Required | Type | Meaning |
 |---|---|---|---|
 | `format`, `format_version` | yes | `"axel-prelabel"`, `1` | Format identification. |
-| `vehicle_id` | yes | string | Must equal the file name stem; otherwise the file is rejected. |
-| `pcd.file` | yes | string | File name of the PCD the proposal was computed on. |
+| `vehicle_id` | yes | string | Must equal the file name stem (for a single frame: the directory name); otherwise the file is rejected. |
+| `frame_index` | no | int \| null | n of the single frame `<vehicle_id>/frame_<n>.pcd` the prelabel is for; null or missing for the aggregate. Must match the file name. |
+| `pcd.file` | yes | string | File name of the PCD the proposal was computed on (e.g. `UUID.pcd`, `frame_1001.pcd`). |
 | `pcd.sha256` | no | string \| null | SHA-256 of that PCD. If given and different from the PCD the labeler sees, a warning is shown. |
 | `tool.name` | yes | string | e.g. `"my-prelabeler"`. |
 | `tool.version` | no | string \| null | e.g. the git commit (`git rev-parse --short HEAD`, `+dirty` if uncommitted). |
@@ -69,7 +74,7 @@ Numbers must be finite (no NaN/Infinity). Unknown keys outside `tool_meta` make 
 
 ## 3. What the labeler does with it
 
-- On first opening a vehicle that has no labels yet (or via "Import prelabels" /
+- On first opening a vehicle (or single frame) that has no labels yet (or via "Import prelabels" /
   `axel-labler import-prelabels`), the file is imported: its complete content is stored unchanged as
   `prelabel.document` in the label file, `ground_truth` is copied into the label file as-is, and the
   proposed axles become the editable labels (sorted front to back).

@@ -13,6 +13,8 @@ export interface ViewSettings {
   showPrelabel: boolean;
   leftCollapsed: boolean;
   bottomTab: 'section' | '3d';
+  /** Single frames with fewer points are folded away in the list (selected frames never are). */
+  minFramePoints: number;
 }
 
 export type ScaleChannel = keyof ViewSettings['scales'];
@@ -30,6 +32,7 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   showPrelabel: false,
   leftCollapsed: false,
   bottomTab: 'section',
+  minFramePoints: 2000,
 };
 
 export const STORAGE_KEY = 'axel-labler.view-settings.v1';
@@ -77,6 +80,7 @@ export function parseSettings(raw: unknown): ViewSettings {
     showPrelabel: bool(r['showPrelabel'], d.showPrelabel),
     leftCollapsed: bool(r['leftCollapsed'], d.leftCollapsed),
     bottomTab: oneOf(r['bottomTab'], ['section', '3d'] as const, d.bottomTab),
+    minFramePoints: Math.round(num(r['minFramePoints'], d.minFramePoints, 0, 10_000_000)),
   };
 }
 

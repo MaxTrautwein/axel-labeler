@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { CanvasView, gridStep } from '../core/canvas-view';
 import { EditorStore } from '../core/editor';
 import { SettingsStore } from '../core/settings';
-import { STRIDE } from '../core/models';
+import { EditAxle, STRIDE } from '../core/models';
 import { Viewport } from '../core/viewport';
 
 const OUT = 255; // bucket of points outside the lateral filter
@@ -11,8 +11,11 @@ const PLAIN = 254; // bucket for "no colouring"
 const HANDLE_PX = 8;
 
 interface Drag {
-  mode: 'pan' | 'move' | 'radius';
+  /** moveAll: Ctrl+drag on an axle shifts all axles along y */
+  mode: 'pan' | 'move' | 'moveAll' | 'radius';
   key: number | null;
+  /** moveAll: the axles at the start of the drag */
+  startAxles: EditAxle[];
   lastX: number;
   lastY: number;
   startU: number;
@@ -335,9 +338,11 @@ export class SideView extends CanvasView {
     const target = e.button === 0 ? this.hit(px, py) : null;
     this.canvas.setPointerCapture(e.pointerId);
     const a = target ? this.ed.axles().find((x) => x.key === target.key)! : null;
+    const all = target?.mode === 'move' && (e.ctrlKey || e.metaKey);
     this.drag = {
-      mode: target?.mode ?? 'pan',
+      mode: all ? 'moveAll' : (target?.mode ?? 'pan'),
       key: target?.key ?? null,
+      startAxles: this.ed.axles(),
       lastX: px, lastY: py, startU: u, startV: v,
       startY: a?.y ?? 0, startZ: a?.z ?? 0, moved: false,
     };
@@ -364,6 +369,8 @@ export class SideView extends CanvasView {
       d.lastY = py;
       this.layerDirty = true;
       this.requestDraw();
+    } else if (d.mode === 'moveAll') {
+      this.ed.shiftAll(d.startAxles, u - d.startU);
     } else if (d.mode === 'move' && d.key !== null) {
       const dz = e.shiftKey ? 0 : v - d.startV;
       this.ed.updateAxle(d.key, { y: d.startY + (u - d.startU), z: d.startZ + dz }, true);

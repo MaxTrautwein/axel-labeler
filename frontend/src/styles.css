@@ -112,3 +112,4 @@ kbd {
 .r-ok { color: var(--good); }
 .r-not_ok { color: var(--bad); }
 .r-unreviewed { color: var(--muted); }
+.r-bad_data { color: var(--warn); }

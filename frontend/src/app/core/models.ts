@@ -20,8 +20,12 @@ export interface EditAxle extends LabelAxle {
   key: number;
 }
 
+/** List entry of the aggregate `id`, or (frame_index set) of one of its single frames. */
 export interface VehicleSummary {
   id: string;
+  frame_index: number | null;
+  /** Single frames only: fused into the aggregate. */
+  selected: boolean | null;
   has_pcd: boolean;
   has_prelabel: boolean;
   axle_count: number;
@@ -33,11 +37,19 @@ export interface VehicleSummary {
   stale: boolean | null;
   updated_at: string | null;
   error: string | null;
+  /** Aggregates only: number of frame label files, and how many of them are reviewed. */
+  frames_labeled: number;
+  frames_reviewed: number;
+  /** Single frames only: number of points in the frame's PCD (from its header). */
+  point_count?: number | null;
 }
 
 export interface VehicleResponse {
   doc: AxelLabels;
+  /** The opened item (aggregate or frame). */
   summary: VehicleSummary | null;
+  /** The aggregate, for the vehicle list. */
+  vehicle: VehicleSummary | null;
   stale: boolean;
   prelabel_updated: boolean;
   warnings: string[];
@@ -46,6 +58,7 @@ export interface VehicleResponse {
 export interface SaveResponse {
   doc: AxelLabels;
   summary: VehicleSummary | null;
+  vehicle: VehicleSummary | null;
 }
 
 export interface LabelEdit {
@@ -80,7 +93,7 @@ export interface DepthFit {
 
 export interface ImportResult {
   imported: number;
-  failed: { vehicle_id: string; error: string }[];
+  failed: { vehicle_id: string; frame_index: number | null; error: string }[];
 }
 
 export interface ExportResponse {

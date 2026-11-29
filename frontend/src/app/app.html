@@ -44,14 +44,14 @@
         </div>
         @if (exportResult(); as r) {
           <div class="modal-body">
-            <p>Exported <b>{{ r.manifest.count }}</b> vehicle(s) to</p>
+            <p>Exported <b>{{ r.manifest.count }}</b> label file(s) to</p>
             <p><code class="path">{{ r.folder }}</code></p>
-            <p class="muted small">manifest.json lists the PCD path and the copied label file of each vehicle.</p>
+            <p class="muted small">manifest.json lists the PCD path and the copied label file of each aggregate and single frame.</p>
             @if (r.manifest.skipped.length) {
               <p class="warn mb-1">Skipped {{ r.manifest.skipped.length }}:</p>
               <ul class="small mb-0">
-                @for (s of r.manifest.skipped; track s.vehicle_id) {
-                  <li><code>{{ s.vehicle_id }}</code> – {{ s.reason }}</li>
+                @for (s of r.manifest.skipped; track $index) {
+                  <li><code>{{ s.vehicle_id }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }} – {{ s.reason }}</li>
                 }
               </ul>
             }
@@ -61,12 +61,13 @@
           </div>
         } @else {
           <div class="modal-body">
-            <p>Copies the label files with this review status into a new export folder and writes a manifest.</p>
+            <p>Copies the label files (aggregates and single frames) with this review status into a new export folder and writes a manifest.</p>
             <label class="d-flex align-items-center gap-2">Review status
               <select class="form-select form-select-sm w-auto" [value]="exportStatus()"
                 (change)="exportStatus.set($any($event.target).value)">
                 <option value="ok">OK</option>
                 <option value="not_ok">not OK</option>
+                <option value="bad_data">bad data</option>
                 <option value="unreviewed">unreviewed</option>
               </select>
             </label>

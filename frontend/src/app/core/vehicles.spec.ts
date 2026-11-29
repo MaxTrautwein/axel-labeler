@@ -2,13 +2,15 @@ import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { VehicleSummary } from './models';
-import { EMPTY_FILTER, VehicleFilter, VehicleStore, filterFromParams, filterToParams, matches } from './vehicles';
+import {
+  EMPTY_FILTER, VehicleFilter, VehicleStore, filterFromParams, filterToParams, groupFrames, matches, stepOrder,
+} from './vehicles';
 
 function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
   return {
-    id, has_pcd: true, has_prelabel: false, axle_count: 2, lift_axle_count: 0, label_state: 'edited',
-    prelabel_updated: false, review_status: 'unreviewed', gt_state: 'missing', stale: null,
-    updated_at: null, error: null, ...p,
+    id, frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
+    lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: 'unreviewed',
+    gt_state: 'missing', stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, ...p,
   };
 }
 
@@ -28,6 +30,14 @@ describe('vehicle filter', () => {
     expect(matches(ok, EMPTY_FILTER)).toBe(true);
   });
 
+  it('filters bad data and vehicles with labeled frames', () => {
+    const bad = vehicle('a', { review_status: 'bad_data' });
+    const framed = vehicle('b', { frames_labeled: 2, frames_reviewed: 1 });
+    expect([bad, framed].filter((v) => matches(v, f({ review: ['bad_data'] }))).map((v) => v.id)).toEqual(['a']);
+    expect([bad, framed].filter((v) => matches(v, f({ flag: ['frames'] }))).map((v) => v.id)).toEqual(['b']);
+    expect(filterFromParams((k) => (k === 'review' ? 'bad_data,nope' : null)).review).toEqual(['bad_data']);
+  });
+
   it('hides vehicles without a PCD unless the no_pcd flag is chosen', () => {
     const orphan = vehicle('x', { has_pcd: false, lift_axle_count: 1 });
     expect(matches(orphan, EMPTY_FILTER)).toBe(false);
@@ -44,6 +54,24 @@ describe('vehicle filter', () => {
     expect(filterFromParams((k) => params[k] ?? null)).toEqual(filter);
     const old = { label: 'labeled', gt: 'match,nope,match', review: '' } as Record<string, string>;
     expect(filterFromParams((k) => old[k] ?? null)).toEqual(f({ gt: ['match'] }));
+  });
+});
+
+describe('frame tree', () => {
+  const frame = (n: number, point_count: number | null, selected = false, has_pcd = true) =>
+    vehicle('v', { frame_index: n, point_count, selected, has_pcd });
+
+  it('keeps selected frames and those with enough points, most points first, and steps through them', () => {
+    const g = groupFrames(
+      [frame(1005, 2500), frame(1002, 150, true), frame(1001, 3000, false, false), frame(1003, 1999),
+        frame(1004, null), frame(1006, 1999)],
+      2000,
+    );
+    expect(g.good.map((f) => f.frame_index)).toEqual([1001, 1005, 1002]); // 1002: selected, despite its count
+    expect(g.rest.map((f) => f.frame_index)).toEqual([1003, 1006, 1004]); // ties by frame, unknown last
+    expect(stepOrder(g, false)).toEqual([null, 1005, 1002]); // 1001 has no PCD
+    expect(stepOrder(g, true)).toEqual([null, 1005, 1002, 1003, 1006, 1004]);
+    expect(stepOrder(groupFrames([], 2000), false)).toEqual([null]);
   });
 });
 

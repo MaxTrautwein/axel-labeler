@@ -124,3 +124,23 @@ def store(cfg) -> Store:
     s = Store(cfg)
     s.startup()
     return s
+
+
+SELECTED, UNSELECTED = 1001, 1002
+SHIFT_Y = 3.0  # the vehicle in the unselected frame is further along
+
+
+@pytest.fixture
+def frames(dirs, vehicle) -> Path:
+    """Single frames of `vehicle`: 1001 selected (registered), 1002 unselected (shifted)."""
+    d = dirs["pcd"] / vehicle
+    d.mkdir()
+    write_pcd(d / f"frame_{SELECTED}.pcd", make_points(seed=5))
+    shifted = make_points(seed=6)
+    shifted[:, 1] += SHIFT_Y
+    write_pcd(d / f"frame_{UNSELECTED}.pcd", shifted)
+    write_pcd(d / "frame_01.pcd", make_points(seed=7))  # leading zero: ignored
+    (d / f"frame_{SELECTED}.json").write_text(json.dumps({"matrix": None, "point_count": 1}))
+    (d / "transform.json").write_text(json.dumps({"params": {"yaw_deg": 90.0}, "config": {}}))
+    (d / "vehicle.json").write_text(json.dumps({"selected_frame_ids": [SELECTED, 999]}))
+    return d

@@ -47,9 +47,11 @@ export class App {
   /** Back to the open vehicle with the current list filter (the workspace reads the filter from the URL). */
   readonly labelingLink = computed(() => {
     const id = this.ed.id();
+    const frame = this.ed.frame();
     const queryParams: Record<string, string> = {};
     for (const [k, v] of Object.entries(filterToParams(this.vehicles.filter()))) if (v) queryParams[k] = v;
-    return { commands: id ? ['/v', id] : ['/'], queryParams };
+    const commands = !id ? ['/'] : frame === null ? ['/v', id] : ['/v', id, 'f', String(frame)];
+    return { commands, queryParams };
   });
 
   readonly problems = computed(() => {
@@ -81,7 +83,10 @@ export class App {
     try {
       const r = await this.api.importPrelabels();
       this.notify.info(`Imported ${r.imported} prelabel(s)` + (r.failed.length ? `, ${r.failed.length} failed` : ''));
-      for (const f of r.failed.slice(0, 3)) this.notify.error(`${f.vehicle_id.slice(0, 8)}: ${f.error}`);
+      for (const f of r.failed.slice(0, 3)) {
+        const frame = f.frame_index === null ? '' : ` frame ${f.frame_index}`;
+        this.notify.error(`${f.vehicle_id.slice(0, 8)}${frame}: ${f.error}`);
+      }
       await this.vehicles.refresh();
     } catch (err) {
       this.notify.error(`Import failed: ${errorMessage(err)}`);

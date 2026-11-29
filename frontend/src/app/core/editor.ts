@@ -14,6 +14,7 @@ import {
   PrelabelAxle,
   ReviewStatus,
   VehicleResponse,
+  VehicleSummary,
 } from './models';
 import { Notify } from './notify';
 import { SettingsStore } from './settings';
@@ -74,6 +75,11 @@ export function snapToGt(
   });
 }
 
+/** All axles moved along the vehicle by dy (a rigid shift, e.g. into an unselected frame). */
+export function shiftAxles(axles: EditAxle[], dy: number): EditAxle[] {
+  return axles.map((a) => normalizeAxle({ ...a, y: a.y + dy }));
+}
+
 function snapshotOf(axles: LabelAxle[], review: { status: ReviewStatus; comment: string }): string {
   const sorted = axles.map((a) => ({
     type: a.type, y: a.y, z: a.z, radius: a.radius,
@@ -91,6 +97,10 @@ export class EditorStore {
   private readonly settings = inject(SettingsStore);
 
   readonly id = signal<string | null>(null);
+  /** Single frame of the vehicle being edited; null = the aggregate. */
+  readonly frame = signal<number | null>(null);
+  /** Summary of the open item (aggregate or frame). */
+  readonly summary = signal<VehicleSummary | null>(null);
   readonly doc = signal<AxelLabels | null>(null);
   readonly etag = signal('');
   readonly axles = signal<EditAxle[]>([]);
@@ -171,9 +181,12 @@ export class EditorStore {
 
   // --- loading / saving ---------------------------------------------------------------------
 
-  /** Load a vehicle; saves pending changes of the current one first. False if navigation must stop. */
-  async load(id: string): Promise<boolean> {
-    if (this.id() === id && this.doc() !== null) return true;
+  /**
+   * Load a vehicle (frame null) or one of its single frames; saves pending changes of the current
+   * item first. False if navigation must stop.
+   */
+  async load(id: string, frame: number | null = null): Promise<boolean> {
+    if (this.id() === id && this.frame() === frame && this.doc() !== null) return true;
     if (this.dirty() && !(await this.save())) {
       if (!confirm('The current changes could not be saved. Discard them?')) return false;
     }
@@ -181,8 +194,10 @@ export class EditorStore {
     this.loading.set(true);
     this.error.set(null);
     this.id.set(id);
+    this.frame.set(frame);
+    if (this.vehicles.framesOf() !== id) void this.vehicles.loadFrames(id);
     try {
-      const [vehicle, points] = await Promise.all([this.api.vehicle(id), this.api.points(id)]);
+      const [vehicle, points] = await Promise.all([this.api.vehicle(id, frame), this.api.points(id, frame)]);
       if (token !== this.loadToken) return true;
       this.points.set(points);
       this.xFilter.set(null);
@@ -190,6 +205,7 @@ export class EditorStore {
     } catch (err) {
       if (token !== this.loadToken) return true;
       this.doc.set(null);
+      this.summary.set(null);
       this.points.set(null);
       this.axles.set([]);
       this.error.set(errorMessage(err));
@@ -213,7 +229,8 @@ export class EditorStore {
     this.selectedKey.set(null);
     this.history.clear();
     this.historyVersion.update((n) => n + 1);
-    if (v.body.summary) this.vehicles.upsert(v.body.summary);
+    this.summary.set(v.body.summary);
+    this.vehicles.publish(v.body);
   }
 
   async save(): Promise<boolean> {
@@ -222,13 +239,14 @@ export class EditorStore {
     this.saving.set(true);
     try {
       const edit = { axles: this.axles().map(stripKey), review: this.review() };
-      const r = await this.api.save(id, edit, this.etag());
+      const r = await this.api.save(id, this.frame(), edit, this.etag());
       const doc = r.body.doc;
       this.doc.set(doc);
       this.etag.set(r.etag);
       this.review.set({ status: doc.review.status, comment: doc.review.comment });
       this.savedSnapshot.set(snapshotOf(doc.axles, doc.review));
-      if (r.body.summary) this.vehicles.upsert(r.body.summary);
+      this.summary.set(r.body.summary);
+      this.vehicles.publish(r.body);
       return true;
     } catch (err) {
       if (isConflict(err)) this.conflict.set(true);
@@ -243,7 +261,7 @@ export class EditorStore {
     const id = this.id();
     if (id === null) return;
     try {
-      this.apply(await this.api.vehicle(id));
+      this.apply(await this.api.vehicle(id, this.frame()));
     } catch (err) {
       this.notify.error(errorMessage(err));
     }
@@ -254,7 +272,7 @@ export class EditorStore {
     const id = this.id();
     if (id === null) return;
     try {
-      const v = await this.api.vehicle(id);
+      const v = await this.api.vehicle(id, this.frame());
       this.doc.set(v.body.doc);
       this.etag.set(v.etag);
       this.savedSnapshot.set(snapshotOf(v.body.doc.axles, v.body.doc.review));
@@ -269,7 +287,7 @@ export class EditorStore {
     const id = this.id();
     if (id === null || !(await this.save())) return;
     try {
-      this.apply(await this.api.reimport(id, keepAxles));
+      this.apply(await this.api.reimport(id, this.frame(), keepAxles));
       this.notify.info(keepAxles ? 'Prelabel reference updated' : 'Prelabel re-imported');
     } catch (err) {
       this.notify.error(errorMessage(err));
@@ -280,7 +298,7 @@ export class EditorStore {
     const id = this.id();
     if (id === null || !(await this.save())) return;
     try {
-      this.apply(await this.api.acceptPcd(id));
+      this.apply(await this.api.acceptPcd(id, this.frame()));
     } catch (err) {
       this.notify.error(errorMessage(err));
     }
@@ -326,6 +344,34 @@ export class EditorStore {
 
   private patched(key: number, patch: Partial<LabelAxle>): EditAxle[] {
     return this.axles().map((a) => (a.key === key ? normalizeAxle({ ...a, ...patch }) : a));
+  }
+
+  /** Shift all axles of `from` (the state at the start of a drag) by dy; part of a gesture. */
+  shiftAll(from: EditAxle[], dy: number): void {
+    this.axles.set(shiftAxles(from, dy));
+  }
+
+  /** Replace the axles of the open frame by the aggregate's current axles (one undo step). */
+  async copyFromAggregate(): Promise<void> {
+    const id = this.id();
+    const frame = this.frame();
+    if (id === null || frame === null) return;
+    try {
+      const v = await this.api.vehicle(id, null);
+      if (this.id() !== id || this.frame() !== frame) return;
+      this.vehicles.publish({ summary: null, vehicle: v.body.vehicle });
+      const axles = v.body.doc.axles;
+      if (axles.length === 0) {
+        this.notify.info('The aggregate has no axles yet');
+        return;
+      }
+      // prelabel_index refers to the aggregate's prelabel, not to this frame's
+      this.commit(axles.map((a) => ({ ...a, prelabel_index: null, key: this.nextKey++ })));
+      this.selectedKey.set(null);
+      this.notify.info(`Copied ${axles.length} axle(s) from the aggregate`);
+    } catch (err) {
+      this.notify.error(`Copy from aggregate: ${errorMessage(err)}`);
+    }
   }
 
   /** transient = part of a drag gesture (one undo step per gesture). */
@@ -401,8 +447,9 @@ export class EditorStore {
     const a = this.axles().find((x) => x.key === key);
     if (id === null || !a) return;
     try {
-      const fit = await this.api.autodepth(id, a.y, a.z, a.radius);
-      if (this.id() !== id || !this.axles().some((x) => x.key === a.key)) return;
+      const frame = this.frame();
+      const fit = await this.api.autodepth(id, frame, a.y, a.z, a.radius);
+      if (this.id() !== id || this.frame() !== frame || !this.axles().some((x) => x.key === a.key)) return;
       this.updateAxle(a.key, { x_min: fit.x_min, x_max: fit.x_max });
       if (fit.warning) this.notify.info(`Depth: ${fit.warning}`);
     } catch (err) {

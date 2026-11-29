@@ -2,7 +2,11 @@
 
 A web app for labeling truck axles in per-vehicle LiDAR point clouds. You create, edit and delete
 axles, starting from automatic prelabels or fully by hand. Each vehicle is then reviewed (OK /
-Not OK), and the OK ones are exported for downstream use.
+Not OK / Bad data), and the OK ones are exported for downstream use.
+
+- Each vehicle is an **aggregate** point cloud fused from several **single frames**. Besides the
+  aggregate, each single frame can be labeled and reviewed on its own. *Selected* frames are the ones
+  fused into the aggregate (registered to its coordinates); *unselected* frames are the others.
 
 - Each axle is a **"circle with depth"**: a wheel centre `(y, z)`, a radius, and the lateral extent
   `x_min..x_max` of the visible wheel set. There are two types, `axle` and `lift_axle` (a lift axle
@@ -46,7 +50,7 @@ docker compose down         # stop everything
 
 | Variable | Meaning |
 |---|---|
-| `PCD_DIR` | Transformed PCDs (`<uuid>.pcd`, optional `<uuid>.transform.json`). Mounted read-only. |
+| `PCD_DIR` | Transformed PCDs: the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`); see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. |
 | `PRELABEL_DIR` | Prelabel files from the prelabeler. Mounted read-only; it may stay empty. |
 | `LABELS_DIR` | Where the label files are written. |
 | `EXPORT_DIR` | Where exports are written. |
@@ -88,27 +92,45 @@ nginx proxies `/api`.
    - The original prelabel stays in the label file as a reference. **P** shows it as an overlay,
      and the axle table shows the change against it. **↺** in the axle table reverts one axle;
      **Reset to prelabel** (prelabel panel) reverts all of them.
-3. **Review.** Mark the vehicle **OK** (`O`) or **Not OK** (`N`, with a comment). Any later edit of
-   the axles resets the review to *unreviewed*.
+3. **Single frames.** If the vehicle has single frames, its row in the vehicle list unfolds into
+   the aggregate and the frames worth labeling: those with at least the minimum of points (2000 by
+   default; **Settings**) and every selected frame, marked `sel`. The rest, mostly frames with only
+   a few points, is folded away below. Both are ordered by point count, most first. Each row shows
+   the review status, the point count and the axle count. `←` / `→` step through the aggregate and
+   the listed frames in that order.
+   - **Copy from aggregate** (Axles panel) puts the aggregate's axles into the open frame (`Ctrl+Z`
+     undoes it). In selected frames they fit as they are. In unselected frames the vehicle is
+     somewhere else: **Ctrl+drag** an axle to move all axles together.
+   - Every frame has its own label file (`LABELS_DIR/<uuid>/frame_<n>.axles.json`) and its own review.
+     The file is written the first time you save something for the frame (axles or a review);
+     viewing a frame leaves no file. The GT guide uses the aggregate's ground truth.
+4. **Review.** Mark the aggregate or frame **OK** (`O`), **Not OK** (`N`: the labels are wrong) or
+   **Bad data** (`B`: the input point cloud is bad, whatever the labels are). Add a comment for the
+   last two. A later edit of the axles resets OK / Not OK to *unreviewed*; Bad data stays. Each frame
+   is reviewed independently of its aggregate, so a good frame of a bad aggregate can still be OK.
 
-   The vehicle list filters with chips for review status, label state, ground-truth match and flags.
+   The vehicle list filters with chips for review status, label state, ground-truth match and flags
+   (**F frames**: vehicles with labeled single frames; the badge `F<n>` counts them).
    Each chip shows how many vehicles it would match. Chips in one row combine with *or*, rows with
-   *and*, and the filter is kept in the URL. `←`/`→` (or `↑`/`↓`) walk through the filtered list.
+   *and*, and the filter is kept in the URL. `↑`/`↓` walk through the filtered list.
 
    Vehicles without a PCD are hidden; the count line says how many. Such an entry is a label file
-   left over after its PCD was removed (opening a vehicle creates its label file). The **no PCD**
-   chip shows them. The files stay on disk, and the export skips them.
-4. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
-   - `manifest.json`, listing the PCD path and label path of each vehicle
-   - `labels/` with copies of the label files
+   left over after its PCD was removed (opening a vehicle creates its label file; a single frame's
+   is written on its first save). The **no PCD** chip shows them. The files stay on disk, and the
+   export skips them.
+5. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
+   - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
+   - `labels/` with copies of the label files (frames under `labels/<uuid>/`)
 
-   Vehicles whose PCD has changed since labeling are skipped, and the manifest lists them.
+   Only label files with the chosen review status (default OK) are exported. Items whose PCD has
+   changed since labeling are skipped, and the manifest lists them.
 
 **Settings** (menu ☰, top left) holds the defaults of the view, stored per browser: dark or light
 theme, colormap, point size, and the colour scale for lateral x and reflectivity: *auto* stretches
 over the percentiles of each vehicle (reflectivity: logarithmic by default, so a few retroreflectors
 don't wash out the rest); *fixed* uses one range for all vehicles. Changes made in the toolbar last
-for the session unless you click **Save view as default**.
+for the session unless you click **Save view as default**. The minimum of points for the frame
+list is set there as well.
 
 Changes are saved with `Ctrl+S`, and automatically when you switch vehicles. If a label file was
 changed elsewhere (for example by the CLI), saving reports a conflict. You can then reload the file
@@ -119,14 +141,15 @@ or overwrite it with your version.
 | Key | Action |
 |---|---|
 | double-click / `A` | add an axle at the cursor (its depth is fitted automatically) |
-| drag circle / rim handle | move it (`Shift`: keep its height) / change its radius |
+| drag circle / rim handle | move it (`Shift`: keep its height, `Ctrl`: move all axles along the vehicle) / change its radius |
 | `1`–`9`, `Esc` | select an axle / clear the selection |
-| arrows, `Shift`+arrows | nudge the selected axle by 1 cm / 10 cm; with no axle selected: previous (`←` `↑`) / next (`→` `↓`) vehicle in the filtered list |
+| arrows, `Shift`+arrows | nudge the selected axle by 1 cm / 10 cm; with no axle selected: `←` `→` previous / next item of the open vehicle (aggregate, frames), `↑` `↓` previous / next vehicle in the filtered list |
 | `[` `]` | change the radius by 1 cm (`Shift`: 10 cm) |
 | `T`, `D`, `Del` | toggle lift axle, fit depth, delete |
 | `G` | move the other regular axles onto the GT guide |
 | `P`, `F`, `L` | prelabel overlay, fit the view, hide/show the vehicle list |
-| `O`, `N` | review OK (saves) / Not OK (focuses the comment) |
+| `O`, `N`, `B` | review OK (saves) / Not OK / Bad data (both focus the comment) |
+| `,` `.` | previous / next item of the open vehicle, even with an axle selected |
 | `PageDown` / `PageUp` | next / previous vehicle, even with an axle selected |
 | `Ctrl+S`, `Ctrl+Z`, `Ctrl+Shift+Z` | save, undo, redo |
 
@@ -134,7 +157,7 @@ or overwrite it with your version.
 
 ```bash
 docker compose run --rm api axel-labler import-prelabels
-docker compose run --rm api axel-labler export --status ok
+docker compose run --rm api axel-labler export --status ok   # or not_ok, bad_data, unreviewed
 ```
 
 ## Development
