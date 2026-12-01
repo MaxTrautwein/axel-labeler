@@ -13,10 +13,12 @@ frames are only listed per vehicle (`frames`); the PCD subfolders are not scanne
 
 import contextlib
 import json
+import logging
 import os
 import re
 import threading
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -69,6 +71,7 @@ FRAMES_TRANSFORM = "transform.json"
 VEHICLE_META = "vehicle.json"
 EPS_M = 0.001  # geometry closer than 1 mm counts as unchanged
 FALLBACK_DEPTH_M = 0.3
+READ_THREADS = 16  # small files on a CIFS share: latency-bound, parallel reads are ~15x faster
 
 Key = tuple[str, int | None]
 """(vehicle id, frame index); frame None = the aggregate."""
@@ -102,6 +105,8 @@ class OpenResult:
 
 # ETag of a single frame's doc that has no label file yet; saving with it creates the file
 NEW_ETAG = "new"
+
+log = logging.getLogger("uvicorn.error")  # shows up in the uvicorn log of the container
 
 
 def etag(doc: LabelDoc) -> str:
@@ -374,15 +379,11 @@ class Store:
         with self.lock:
             pcds = _scan(self.cfg.pcd_dir, PCD_SUFFIX)
             seen: set[str] = set()
-            labels: dict[Key, dict[str, Any]] = {}
-            prelabels: dict[Key, dict[str, Any]] = {}
-            for key, entry in _scan_items(self.cfg.labels_dir, LABEL_SUFFIX).items():
-                cache_key = f"L:{_rel(key, LABEL_SUFFIX)}"
-                labels[key] = self._cached(cache_key, entry, self._read_label_info, seen)
-            for key, entry in _scan_items(self.cfg.prelabel_dir, PRELABEL_SUFFIX).items():
-                reader = lambda path, key=key: self._read_prelabel_info(path, key)  # noqa: E731
-                cache_key = f"P:{_rel(key, PRELABEL_SUFFIX)}"
-                prelabels[key] = self._cached(cache_key, entry, reader, seen)
+            cfg = self.cfg
+            labels = self._index(cfg.labels_dir, "L", LABEL_SUFFIX, self._read_label_info, seen)
+            prelabels = self._index(
+                cfg.prelabel_dir, "P", PRELABEL_SUFFIX, self._read_prelabel_info, seen
+            )
             self._cache.prune(seen)
             self._cache.save()
             self._pcd_ids = set(pcds)
@@ -395,19 +396,43 @@ class Store:
             ids = self._pcd_ids | {vid for vid, _ in labels}
             self._summaries = {vid: self._summary((vid, None)) for vid in ids}
 
-    def _cached(self, key, entry, reader, seen: set[str]) -> dict[str, Any]:
-        seen.add(key)
-        try:
-            st = entry.stat()
-        except OSError:
-            return {"valid": False, "error": "unreadable"}
-        info = self._cache.get(key, st)
-        if info is None:
-            info = reader(Path(entry.path))
-            self._cache.put(key, st, info)
-        return info
+    def _index(
+        self,
+        directory: Path | None,
+        prefix: str,
+        suffix: str,
+        reader: Callable[[Path, Key], dict[str, Any]],
+        seen: set[str],
+    ) -> dict[Key, dict[str, Any]]:
+        """Info per item in `directory`: from the cache, files not in it are read in parallel."""
+        out: dict[Key, dict[str, Any]] = {}
+        todo: list[tuple[Key, str, os.stat_result, Path]] = []
+        for key, entry in _scan_items(directory, suffix).items():
+            cache_key = f"{prefix}:{_rel(key, suffix)}"
+            seen.add(cache_key)
+            try:
+                st = entry.stat()
+            except OSError:
+                out[key] = {"valid": False, "error": "unreadable"}
+                continue
+            info = self._cache.get(cache_key, st)
+            if info is None:
+                todo.append((key, cache_key, st, Path(entry.path)))
+            else:
+                out[key] = info
+        if not todo:
+            return out
+        log.info("index: reading %d uncached %s files", len(todo), suffix)
+        t0 = time.monotonic()
+        with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
+            infos = list(pool.map(lambda t: reader(t[3], t[0]), todo))
+        for (key, cache_key, st, _), info in zip(todo, infos, strict=True):
+            self._cache.put(cache_key, st, info)
+            out[key] = info
+        log.info("index: done in %.1f s", time.monotonic() - t0)
+        return out
 
-    def _read_label_info(self, path: Path) -> dict[str, Any]:
+    def _read_label_info(self, path: Path, _key: Key | None = None) -> dict[str, Any]:
         try:
             return _label_info(LabelDoc.model_validate_json(path.read_bytes()))
         except (OSError, ValidationError) as exc:
@@ -523,7 +548,7 @@ class Store:
                     out[n] = hit["points"]
         missing = [n for n in stats if n not in out]
         if missing:
-            with ThreadPoolExecutor(max_workers=16) as pool:
+            with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
                 counts = list(pool.map(read_point_count, [self.pcd_path(vid, n) for n in missing]))
             with self.lock:
                 for n, count in zip(missing, counts, strict=True):

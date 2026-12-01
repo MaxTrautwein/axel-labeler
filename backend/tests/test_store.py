@@ -177,6 +177,26 @@ def test_index_cache_avoids_rereading(cfg, prelabel, monkeypatch):
     assert second.summary(VID).label_state == "prelabeled"
 
 
+def test_cold_index_matches_warm(cfg, dirs):
+    for i in range(40):
+        vid = f"veh-{i:04d}"
+        write_pcd(dirs["pcd"] / f"{vid}.pcd", make_points(seed=i))
+        (dirs["prelabels"] / f"{vid}.prelabel.json").write_text(json.dumps(prelabel_doc(vid)))
+    (dirs["prelabels"] / "veh-0003.prelabel.json").write_text("not json")
+    cold = Store(cfg)
+    cold.startup()
+    cold.import_all()
+    (dirs["cache"] / "index-cache.json").unlink()
+    cold = Store(cfg)
+    cold.startup()  # nothing cached: every label and prelabel is read (in parallel)
+    warm = Store(cfg)
+    warm.startup()
+    assert cold.summaries() == warm.summaries()
+    states = {s.id: (s.label_state, s.error is not None) for s in cold.summaries()}
+    assert states["veh-0001"] == ("prelabeled", False)
+    assert states["veh-0003"] == ("none", True)
+
+
 def test_import_all(store, prelabel, dirs):
     write_pcd(dirs["pcd"] / "veh-0002.pcd", make_points(seed=2))
     result = store.import_all()
