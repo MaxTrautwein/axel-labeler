@@ -130,6 +130,12 @@ export function colorize(p: Points | null, colorBy: ColorBy, scale: ChannelScale
   return { index, lo, hi, log };
 }
 
+/** Categorical colours for "colour by frame" (cycled by the frame's position in its list). */
+export const FRAME_COLORS = [
+  '#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
+  '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac',
+];
+
 /** Canvas colours (the HTML around the canvases uses the CSS variables in styles.css). */
 export interface Palette {
   background: string;

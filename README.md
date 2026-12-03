@@ -98,6 +98,11 @@ nginx proxies `/api`.
    a few points, is folded away below. Both are ordered by point count, most first. Each row shows
    the review status, the point count and the axle count. `←` / `→` step through the aggregate and
    the listed frames in that order.
+   - The **Axles (frames)** tab (aggregate only) shows one close-up per axle, front to back, in the
+     side-view projection. The points come from the selected frames instead of the aggregate. Use it
+     to check how well the frames line up: the chips switch single frames off (**Shift+click** shows
+     only that frame), and **colour by frame** gives each frame its own colour. The close-ups are
+     read-only: wheel zooms, drag pans, a click selects the axle. Many axles scroll horizontally.
    - **Copy from aggregate** (Axles panel) puts the aggregate's axles into the open frame (`Ctrl+Z`
      undoes it). In selected frames they fit as they are. In unselected frames the vehicle is
      somewhere else: **Ctrl+drag** an axle to move all axles together.

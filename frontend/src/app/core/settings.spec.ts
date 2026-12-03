@@ -15,6 +15,8 @@ describe('parseSettings', () => {
       pointSize: 'big',
       framePointSize: 0.1,
       scales: { reflectivity: { mode: 'fixed', max: 800, lowPct: 250 } },
+      bottomTab: 'axles',
+      colorFrames: 'yes',
     });
     expect(s.theme).toBe('light');
     expect(s.colormap).toBe(BUILTIN_SETTINGS.colormap);
@@ -22,6 +24,9 @@ describe('parseSettings', () => {
     expect(s.framePointSize).toBe(0.25);
     expect(s.scales.reflectivity).toEqual({ ...BUILTIN_SETTINGS.scales.reflectivity, mode: 'fixed', max: 800, lowPct: 100 });
     expect(s.scales.x).toEqual(BUILTIN_SETTINGS.scales.x);
+    expect(s.bottomTab).toBe('axles');
+    expect(s.colorFrames).toBe(BUILTIN_SETTINGS.colorFrames);
+    expect(parseSettings({ bottomTab: 'nope', colorFrames: true })).toMatchObject({ bottomTab: 'section', colorFrames: true });
   });
 });
 

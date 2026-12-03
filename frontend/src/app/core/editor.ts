@@ -135,7 +135,7 @@ export class EditorStore {
     () => this.doc() !== null && snapshotOf(this.axles(), this.review()) !== this.savedSnapshot(),
   );
   /** The colour-relevant part of the view settings; JSON equality so other setting changes don't recolour. */
-  private readonly colorSpec = computed(
+  readonly colorSpec = computed(
     () => {
       const v = this.settings.view();
       return { colorBy: v.colorBy, scale: v.colorBy === 'reflectivity' ? v.scales.reflectivity : v.scales.x };

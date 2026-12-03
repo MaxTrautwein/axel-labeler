@@ -14,7 +14,9 @@ export interface ViewSettings {
   framePointSize: number;
   showPrelabel: boolean;
   leftCollapsed: boolean;
-  bottomTab: 'section' | '3d';
+  bottomTab: 'section' | '3d' | 'axles';
+  /** Axles (frames) tab: colour the points by frame instead of the colour channel. */
+  colorFrames: boolean;
   /** Single frames with fewer points are folded away in the list (selected frames never are). */
   minFramePoints: number;
 }
@@ -35,6 +37,7 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   showPrelabel: false,
   leftCollapsed: false,
   bottomTab: 'section',
+  colorFrames: false,
   minFramePoints: 2000,
 };
 
@@ -83,7 +86,8 @@ export function parseSettings(raw: unknown): ViewSettings {
     framePointSize: num(r['framePointSize'], d.framePointSize, 0.25, 5),
     showPrelabel: bool(r['showPrelabel'], d.showPrelabel),
     leftCollapsed: bool(r['leftCollapsed'], d.leftCollapsed),
-    bottomTab: oneOf(r['bottomTab'], ['section', '3d'] as const, d.bottomTab),
+    bottomTab: oneOf(r['bottomTab'], ['section', '3d', 'axles'] as const, d.bottomTab),
+    colorFrames: bool(r['colorFrames'], d.colorFrames),
     minFramePoints: Math.round(num(r['minFramePoints'], d.minFramePoints, 0, 10_000_000)),
   };
 }

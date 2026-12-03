@@ -87,24 +87,29 @@
       <div class="bottom">
         <div class="tabs">
           <div class="btn-group btn-group-sm" role="group" aria-label="Bottom view">
-            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="view().bottomTab === 'section'" [attr.aria-pressed]="view().bottomTab === 'section'"
+            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="bottomTab() === 'section'" [attr.aria-pressed]="bottomTab() === 'section'"
               (click)="settings.patchView({ bottomTab: 'section' })">Section (depth)</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="view().bottomTab === '3d'" [attr.aria-pressed]="view().bottomTab === '3d'"
+            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="bottomTab() === '3d'" [attr.aria-pressed]="bottomTab() === '3d'"
               (click)="settings.patchView({ bottomTab: '3d' })">3D</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="bottomTab() === 'axles'" [attr.aria-pressed]="bottomTab() === 'axles'"
+              [disabled]="ed.frame() !== null" (click)="settings.patchView({ bottomTab: 'axles' })"
+              title="Close-up of each axle from the selected single frames (aggregate only)">Axles (frames)</button>
           </div>
           <span class="muted small hint">
             drag circle: move (Shift: keep height, Ctrl: all axles) · drag rim/handle: radius · wheel: zoom · drag empty: pan ·
             1–9 select · arrows: nudge selected axle, else ←/→ frame, ↑/↓ vehicle · [ ] radius · L list
           </span>
         </div>
-        @if (view().bottomTab === 'section') {
-          <app-section-view class="bview" />
-        } @else {
+        @if (bottomTab() === 'axles') {
+          <app-axle-strip class="bview" />
+        } @else if (bottomTab() === '3d') {
           @defer {
             <app-view-3d class="bview" />
           } @loading {
             <div class="bview loading">loading 3D…</div>
           }
+        } @else {
+          <app-section-view class="bview" />
         }
       </div>
     </div>

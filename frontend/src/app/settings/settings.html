@@ -124,10 +124,15 @@
         show the prelabel overlay <kbd>P</kbd>
       </label>
       <label class="field">
+        <input type="checkbox" class="form-check-input m-0" [checked]="d().colorFrames" (change)="set('colorFrames', checked($event))" />
+        colour the axle close-ups by frame
+      </label>
+      <label class="field">
         <span class="name">Bottom view</span>
         <select class="form-select form-select-sm w-auto" [value]="d().bottomTab" (change)="set('bottomTab', $any($event.target).value)">
           <option value="section">Section (depth)</option>
           <option value="3d">3D</option>
+          <option value="axles">Axles (frames)</option>
         </select>
       </label>
     </section>

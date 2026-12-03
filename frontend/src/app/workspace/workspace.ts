@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
+import { AxleStrip } from '../axle-strip/axle-strip';
 import { EditorStore } from '../core/editor';
 import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
@@ -16,7 +17,7 @@ import { View3d } from '../view-3d/view-3d';
 
 @Component({
   selector: 'app-workspace',
-  imports: [VehicleList, SideView, SectionView, View3d, AxleTable, GtPanel, PrelabelPanel, ReviewPanel],
+  imports: [VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, GtPanel, PrelabelPanel, ReviewPanel],
   host: { '(window:keydown)': 'key($event)' },
   templateUrl: './workspace.html',
   styleUrl: './workspace.css',
@@ -41,6 +42,12 @@ export class Workspace {
   readonly pointCount = computed(() => {
     const p = this.ed.points();
     return p ? ` · ${p.count.toLocaleString('en-US')} pts` : '';
+  });
+
+  /** The bottom view shown: the axle close-ups are for the aggregate only (a frame shows the section). */
+  readonly bottomTab = computed(() => {
+    const t = this.view().bottomTab;
+    return t === 'axles' && this.ed.frame() !== null ? 'section' : t;
   });
 
   readonly xRange = computed(() => {

@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 
-import { CanvasView, gridStep } from '../core/canvas-view';
+import { CanvasView, drawSideGrid, pointPx } from '../core/canvas-view';
 import { EditorStore } from '../core/editor';
 import { SettingsStore } from '../core/settings';
 import { EditAxle, STRIDE } from '../core/models';
@@ -180,7 +180,7 @@ export class SideView extends CanvasView {
     if (!p) return;
     const pal = this.settings.palette();
     const lut = this.settings.lut().css;
-    const size = Math.max(1.5, Math.min(3.5, this.vp.scale * 0.02)) * this.ed.pointSize();
+    const size = pointPx(this.vp.scale, this.ed.pointSize());
     const half = size / 2;
     const order = [...this.buckets.keys()].sort((a, b) => (a === OUT ? -1 : b === OUT ? 1 : a - b));
     for (const b of order) {
@@ -196,7 +196,7 @@ export class SideView extends CanvasView {
 
   protected draw(ctx: CanvasRenderingContext2D): void {
     this.begin(ctx, this.pal().background);
-    this.drawGrid(ctx);
+    drawSideGrid(ctx, this.vp, this.width, this.height, this.pal());
     if (this.layerDirty) this.renderLayer();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.layer, 0, 0);
@@ -204,31 +204,6 @@ export class SideView extends CanvasView {
     this.drawGtGuide(ctx);
     if (this.settings.view().showPrelabel) this.drawPrelabel(ctx);
     this.drawAxles(ctx);
-  }
-
-  private drawGrid(ctx: CanvasRenderingContext2D): void {
-    const step = gridStep(this.vp.scale);
-    const [u0] = this.vp.toWorld(0, 0);
-    const [u1] = this.vp.toWorld(this.width, 0);
-    const pal = this.pal();
-    ctx.strokeStyle = pal.grid;
-    ctx.fillStyle = pal.gridLabel;
-    ctx.font = '11px ui-monospace, monospace';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let u = Math.ceil(u0 / step) * step; u <= u1; u += step) {
-      const [sx] = this.vp.toScreen(u, 0);
-      ctx.moveTo(Math.round(sx) + 0.5, 0);
-      ctx.lineTo(Math.round(sx) + 0.5, this.height);
-      ctx.fillText(`${+u.toFixed(2)}`, sx + 3, this.height - 22);
-    }
-    ctx.stroke();
-    const [, gy] = this.vp.toScreen(0, 0);
-    ctx.strokeStyle = pal.ground;
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(this.width, gy);
-    ctx.stroke();
   }
 
   private circle(ctx: CanvasRenderingContext2D, y: number, z: number, r: number): [number, number, number] {

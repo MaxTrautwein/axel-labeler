@@ -1,5 +1,8 @@
 import { AfterViewInit, Directive, ElementRef, OnDestroy, inject } from '@angular/core';
 
+import { Palette } from './colors';
+import { Viewport } from './viewport';
+
 /** Base for the 2D canvas views: HiDPI sizing that follows the host element, draw scheduling. */
 @Directive()
 export abstract class CanvasView implements AfterViewInit, OnDestroy {
@@ -67,4 +70,34 @@ export abstract class CanvasView implements AfterViewInit, OnDestroy {
 export function gridStep(scale: number, minPx = 60): number {
   for (const s of [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20]) if (s * scale >= minPx) return s;
   return 50;
+}
+
+/** Point square size (CSS px) of the side-view projections at this zoom; `multiplier` from the settings. */
+export function pointPx(scale: number, multiplier: number): number {
+  return Math.max(1.5, Math.min(3.5, scale * 0.02)) * multiplier;
+}
+
+/** Vertical grid lines with their y labels and the ground line, for the side-view projections. */
+export function drawSideGrid(ctx: CanvasRenderingContext2D, vp: Viewport, width: number, height: number, pal: Palette): void {
+  const step = gridStep(vp.scale);
+  const [u0] = vp.toWorld(0, 0);
+  const [u1] = vp.toWorld(width, 0);
+  ctx.strokeStyle = pal.grid;
+  ctx.fillStyle = pal.gridLabel;
+  ctx.font = '11px ui-monospace, monospace';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let u = Math.ceil(u0 / step) * step; u <= u1; u += step) {
+    const [sx] = vp.toScreen(u, 0);
+    ctx.moveTo(Math.round(sx) + 0.5, 0);
+    ctx.lineTo(Math.round(sx) + 0.5, height);
+    ctx.fillText(`${+u.toFixed(2)}`, sx + 3, height - 22);
+  }
+  ctx.stroke();
+  const [, gy] = vp.toScreen(0, 0);
+  ctx.strokeStyle = pal.ground;
+  ctx.beginPath();
+  ctx.moveTo(0, gy);
+  ctx.lineTo(width, gy);
+  ctx.stroke();
 }
