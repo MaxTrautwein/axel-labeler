@@ -6,6 +6,7 @@ import { filter, map } from 'rxjs';
 import { Api, errorMessage } from './core/api';
 import { Icon } from './core/icon';
 import { AppState } from './core/app-state';
+import { ConfirmDialog, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
 import { ExportResponse, ReviewStatus } from './core/models';
 import { Notify } from './core/notify';
@@ -14,7 +15,7 @@ import { VehicleStore, filterToParams } from './core/vehicles';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, Icon],
+  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog],
   host: {
     '(window:beforeunload)': 'beforeUnload($event)',
   },
@@ -26,13 +27,18 @@ export class App {
   readonly notify = inject(Notify);
   private readonly api = inject(Api);
   private readonly vehicles = inject(VehicleStore);
-  private readonly ed = inject(EditorStore);
+  readonly ed = inject(EditorStore);
   private readonly router = inject(Router);
 
   readonly busy = signal(false);
   readonly exportOpen = signal(false);
   readonly exportStatus = signal<ReviewStatus>('ok');
   readonly exportResult = signal<ExportResponse | null>(null);
+  readonly skipReason: Record<string, string> = {
+    stale_pcd: 'the PCD changed since it was labeled',
+    missing_pcd: 'the PCD is missing',
+    invalid: 'the label file is invalid',
+  };
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -98,6 +104,7 @@ export class App {
     this.busy.set(true);
     try {
       this.exportResult.set(await this.api.export(this.exportStatus()));
+      setTimeout(() => document.getElementById('ex-done')?.focus()); // the Export button is gone
     } catch (err) {
       this.notify.error(`Export failed: ${errorMessage(err)}`);
     } finally {
@@ -107,6 +114,17 @@ export class App {
 
   beforeUnload(e: BeforeUnloadEvent): void {
     if (this.ed.dirty()) e.preventDefault();
+  }
+
+  /** Copy the export folder; without clipboard access (plain http) select it for Ctrl+C. */
+  async copyPath(el: HTMLElement): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(el.textContent ?? '');
+      this.notify.info('Path copied');
+    } catch {
+      getSelection()?.selectAllChildren(el);
+      this.notify.info('Press Ctrl+C to copy the selected path');
+    }
   }
 
   closeExport(): void {

@@ -259,3 +259,20 @@ kbd {
 .seg > button[aria-pressed='true'] { background: var(--bg-sel); color: var(--accent); font-weight: 700; }
 .seg > button:disabled { opacity: 0.5; }
 .seg > button:focus-visible { outline-offset: -2px; }
+
+/* dialogs (Bootstrap modal markup, see core/dialog.ts) */
+.modal {
+  --bs-modal-bg: var(--bg-raised); --bs-modal-color: var(--fg); --bs-modal-border-color: var(--border);
+  --bs-modal-border-radius: 12px; --bs-modal-inner-border-radius: 11px; --bs-modal-box-shadow: var(--shadow-raised);
+  --bs-modal-header-padding: 16px 24px; --bs-modal-header-border-color: var(--border); --bs-modal-padding: 24px;
+  --bs-modal-footer-border-color: var(--border); --bs-modal-footer-gap: 8px;
+}
+.modal-content { box-shadow: var(--shadow-raised); }
+.modal-body { display: flex; flex-direction: column; gap: 16px; }
+.modal-body p { margin: 0; }
+.modal-header { justify-content: space-between; gap: 16px; }
+.modal-footer { padding: 16px 24px; gap: 8px; }
+.modal-footer > * { margin: 0; }
+.modal-backdrop { --bs-backdrop-opacity: 0.6; }
+.dlg-title { margin: 0; font-size: 20px; line-height: 28px; }
+.btn.ghost { --bs-btn-border-color: transparent; --bs-btn-bg: transparent; --bs-btn-hover-border-color: transparent; }

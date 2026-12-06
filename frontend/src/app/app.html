@@ -26,61 +26,83 @@
 </div>
 
 @if (exportOpen()) {
-  <!-- Bootstrap modal without its JS -->
-  <div class="modal-backdrop show"></div>
-  <div class="modal d-block" tabindex="-1" (click)="closeExport()">
-    <div class="modal-dialog modal-dialog-centered" (click)="$event.stopPropagation()">
-      <div class="modal-content">
-        <div class="modal-header py-2">
-          <h3 class="modal-title fs-6">Export</h3>
-          <button type="button" class="btn-close" aria-label="Close" (click)="closeExport()"></button>
+  <app-dialog labelledBy="ex-title" (close)="closeExport()">
+    <div class="modal-header">
+      <h2 id="ex-title" class="dlg-title">Export labels</h2>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeExport()"><app-icon name="x" /></button>
+    </div>
+    @if (exportResult(); as r) {
+      <div class="modal-body">
+        <div class="c-alert c-alert--success" role="status">
+          <app-icon name="check" [size]="20" [stroke]="2.5" />
+          <div class="c-alert__body">
+            <span class="c-alert__title">{{ r.manifest.count }} {{ r.manifest.count === 1 ? 'file' : 'files' }} exported</span>
+            manifest.json lists the PCD and the copied label file of each aggregate and single frame.
+          </div>
         </div>
-        @if (exportResult(); as r) {
-          <div class="modal-body">
-            <p>Exported <b>{{ r.manifest.count }}</b> label file(s) to</p>
-            <p><code class="path">{{ r.folder }}</code></p>
-            <p class="muted small">manifest.json lists the PCD path and the copied label file of each aggregate and single frame.</p>
-            @if (r.manifest.skipped.length) {
-              <p class="warn mb-1">Skipped {{ r.manifest.skipped.length }}:</p>
-              <ul class="small mb-0">
+        <div class="pathbox">
+          <code #path>{{ r.folder }}</code>
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="copyPath(path)"><app-icon name="copy" />Copy path</button>
+        </div>
+        @if (r.manifest.skipped.length) {
+          <div class="c-alert c-alert--warning">
+            <app-icon name="alert-triangle" [size]="20" />
+            <div class="c-alert__body">
+              <span class="c-alert__title">{{ r.manifest.skipped.length }} {{ r.manifest.skipped.length === 1 ? 'file' : 'files' }} skipped</span>
+              <ul class="skipped">
                 @for (s of r.manifest.skipped; track $index) {
-                  <li><code>{{ s.vehicle_id }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }} – {{ s.reason }}</li>
+                  <li><code>{{ s.vehicle_id.slice(0, 8) }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }}: {{ skipReason[s.reason] ?? s.reason }}</li>
                 }
               </ul>
-            }
-          </div>
-          <div class="modal-footer py-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Close</button>
-          </div>
-        } @else {
-          <div class="modal-body">
-            <p>Copies the label files (aggregates and single frames) with this review status into a new export folder and writes a manifest.</p>
-            <label class="d-flex align-items-center gap-2">Review status
-              <select class="form-select form-select-sm w-auto" [value]="exportStatus()"
-                (change)="exportStatus.set($any($event.target).value)">
-                <option value="ok">OK</option>
-                <option value="not_ok">not OK</option>
-                <option value="bad_data">bad data</option>
-                <option value="unreviewed">unreviewed</option>
-              </select>
-            </label>
-          </div>
-          <div class="modal-footer py-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>
-            <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy()">
-              {{ busy() ? 'Exporting…' : 'Export' }}
-            </button>
+            </div>
           </div>
         }
       </div>
-    </div>
-  </div>
+      <div class="modal-footer">
+        <button type="button" id="ex-done" class="btn btn-sm btn-primary" data-autofocus (click)="closeExport()">Done</button>
+      </div>
+    } @else {
+      <div class="modal-body">
+        <p>Copies the label files (aggregates and single frames) with the chosen review status into a new folder and writes
+          <code>manifest.json</code> next to them.</p>
+        <div class="field">
+          <label for="ex-status" class="fw-bold">Review status</label>
+          <select id="ex-status" class="form-select form-select-sm" data-autofocus [value]="exportStatus()"
+            (change)="exportStatus.set($any($event.target).value)">
+            <option value="ok">OK</option>
+            <option value="not_ok">Not OK</option>
+            <option value="bad_data">Bad data</option>
+            <option value="unreviewed">Unreviewed</option>
+          </select>
+        </div>
+        @if (ed.dirty()) {
+          <div class="c-alert c-alert--info">
+            <app-icon name="info" [size]="20" />
+            <div class="c-alert__body">Your unsaved changes to {{ ed.id()?.slice(0, 8) }} are saved first.</div>
+          </div>
+        }
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>
+        <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy()">
+          <app-icon name="download" />{{ busy() ? 'Exporting…' : 'Export' }}
+        </button>
+      </div>
+    }
+  </app-dialog>
 }
 
-<div class="toast-container position-fixed bottom-0 end-0 p-3">
+<app-confirm-dialog />
+
+<div class="toasts">
   @for (t of notify.toasts(); track t.id) {
-    <div class="toast show {{ t.kind }}" role="status" (click)="notify.dismiss(t.id)">
-      <div class="toast-body">{{ t.text }}</div>
+    <div class="c-alert toast-msg" [class.c-alert--danger]="t.kind === 'error'" [class.c-alert--info]="t.kind === 'info'"
+      [attr.role]="t.kind === 'error' ? 'alert' : 'status'" (mouseenter)="notify.pause(t.id)" (mouseleave)="notify.resume(t.id)">
+      <app-icon [name]="t.kind === 'error' ? 'alert-circle' : 'info'" [size]="20" />
+      <div class="c-alert__body">{{ t.text }}</div>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close message" (click)="notify.dismiss(t.id)">
+        <app-icon name="x" />
+      </button>
     </div>
   }
 </div>

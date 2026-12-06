@@ -1,6 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 
 import { COLORMAP_NAMES, ChannelScale, buildLut, channelStats } from '../core/colors';
+import { ConfirmService } from '../core/dialog';
 import { EditorStore } from '../core/editor';
 import { ScaleChannel, SettingsStore, ViewSettings } from '../core/settings';
 import { SideView } from '../side-view/side-view';
@@ -15,6 +16,7 @@ import { SideView } from '../side-view/side-view';
 export class Settings {
   readonly settings = inject(SettingsStore);
   readonly ed = inject(EditorStore);
+  private readonly confirm = inject(ConfirmService);
   readonly d = this.settings.defaults;
 
   readonly themes = ['dark', 'light'] as const;
@@ -48,7 +50,7 @@ export class Settings {
     if (Number.isFinite(v) && v >= 0) this.set('minFramePoints', Math.round(v));
   }
 
-    checked(e: Event): boolean {
+  checked(e: Event): boolean {
     return (e.target as HTMLInputElement).checked;
   }
 
@@ -56,7 +58,13 @@ export class Settings {
     return channel === 'x' ? v.toFixed(2) : String(Math.round(v));
   }
 
-  resetAll(): void {
-    if (confirm('Reset all view settings to the built-in defaults?')) this.settings.resetDefaults();
+  async resetAll(): Promise<void> {
+    const ok = await this.confirm.ask({
+      title: 'Reset all view settings?',
+      text: 'Every setting on this page goes back to its built-in default.',
+      confirm: 'Reset',
+      danger: true,
+    });
+    if (ok) this.settings.resetDefaults();
   }
 }

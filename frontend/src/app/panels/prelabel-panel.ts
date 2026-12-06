@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 
+import { ConfirmService } from '../core/dialog';
 import { EditorStore } from '../core/editor';
 import { Icon } from '../core/icon';
 import { SettingsStore } from '../core/settings';
@@ -85,6 +86,7 @@ import { confirmReplace } from './compare-panel';
 export class PrelabelPanel {
   readonly ed = inject(EditorStore);
   readonly settings = inject(SettingsStore);
+  private readonly confirm = inject(ConfirmService);
 
   /** Folded by default; unfolds when there is a prelabel file to import. */
   readonly open = signal(false);
@@ -95,8 +97,8 @@ export class PrelabelPanel {
     });
   }
 
-  useOwn(): void {
-    if (confirmReplace(this.ed, "the aggregate's prelabel")) void this.ed.reimport(false, 'own');
+  async useOwn(): Promise<void> {
+    if (await confirmReplace(this.ed, this.confirm, "the aggregate's own prelabel", null)) void this.ed.reimport(false, 'own');
   }
 
   /** One line for the folded panel. */

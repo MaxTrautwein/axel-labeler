@@ -3,6 +3,7 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { Api, errorMessage, isConflict, WithEtag } from './api';
 import { AppState } from './app-state';
 import { colorize } from './colors';
+import { ConfirmService } from './dialog';
 import { FramePointsStore } from './frame-points';
 import { compareGt, gtPositions } from './gt';
 import { History } from './history';
@@ -101,6 +102,9 @@ export class EditorStore {
   private readonly notify = inject(Notify);
   private readonly settings = inject(SettingsStore);
   private readonly fp = inject(FramePointsStore);
+  private readonly confirm = inject(ConfirmService);
+  /** Why the last save failed (for the discard question). */
+  private saveError = '';
 
   readonly id = signal<string | null>(null);
   /** Single frame of the vehicle being edited; null = the aggregate. */
@@ -226,7 +230,14 @@ export class EditorStore {
   async load(id: string, frame: number | null = null): Promise<boolean> {
     if (this.id() === id && this.frame() === frame && this.doc() !== null) return true;
     if (this.dirty() && !(await this.save())) {
-      if (!confirm('The current changes could not be saved. Discard them?')) return false;
+      const discard = await this.confirm.ask({
+        title: 'Discard your changes?',
+        text: `The changes to ${(this.id() ?? '').slice(0, 8)} could not be saved: ${this.saveError.replace(/\.$/, '')}.`,
+        cancel: 'Keep editing',
+        confirm: 'Discard changes',
+        danger: true,
+      });
+      if (!discard) return false;
     }
     const token = ++this.loadToken;
     this.loading.set(true);
@@ -290,7 +301,8 @@ export class EditorStore {
       return true;
     } catch (err) {
       if (isConflict(err)) this.conflict.set(true);
-      this.notify.error(`Saving failed: ${errorMessage(err)}`);
+      this.saveError = errorMessage(err);
+      this.notify.error(`Saving failed: ${this.saveError}`);
       return false;
     } finally {
       this.saving.set(false);

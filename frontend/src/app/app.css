@@ -13,6 +13,15 @@
 .nav-main a:hover { background: var(--bg-hover); }
 .nav-main a[aria-current='page'] { background: var(--bg-sel); color: var(--accent); }
 .content { flex: 1; min-height: 0; }
-.path { word-break: break-all; }
-.toast { cursor: pointer; border-left: 4px solid var(--accent); }
-.toast.error { border-left-color: var(--bad); }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field select { max-width: 240px; }
+.pathbox {
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--bg-hover);
+}
+.pathbox code { flex: 1; word-break: break-all; }
+.skipped { margin: 4px 0 0; padding-left: 18px; }
+.toasts {
+  position: fixed; right: 16px; bottom: 16px; z-index: 1090; display: flex; flex-direction: column; gap: 8px;
+  width: 420px; max-width: calc(100vw - 32px);
+}
+.toast-msg { align-items: center; background: var(--bg-raised); box-shadow: var(--shadow-raised); }

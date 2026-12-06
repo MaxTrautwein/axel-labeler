@@ -156,7 +156,8 @@ export class Workspace {
 
   key(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
-    if (t.closest('input, textarea, select, [contenteditable="true"]')) return;
+    // not while typing, nor while a dialog is open
+    if (t.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('[aria-modal="true"]')) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const big = e.shiftKey ? 10 : 1;
     const k = e.key;

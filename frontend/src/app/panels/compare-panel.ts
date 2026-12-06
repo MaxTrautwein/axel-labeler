@@ -3,6 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { AppState } from '../core/app-state';
 import { MATCH_REACH_M, compareAxles } from '../core/compare';
+import { ConfirmService } from '../core/dialog';
 import { EditorStore } from '../core/editor';
 import { GT_WORD, compareGt } from '../core/gt';
 import { Icon } from '../core/icon';
@@ -116,6 +117,7 @@ export class ComparePanel {
   readonly ed = inject(EditorStore);
   readonly settings = inject(SettingsStore);
   private readonly app = inject(AppState);
+  private readonly confirm = inject(ConfirmService);
   readonly gtWord = GT_WORD;
   /** Folded by default. */
   readonly open = signal(false);
@@ -154,8 +156,9 @@ export class ComparePanel {
   });
 
   /** Make the selected-frames prelabel the aggregate's prelabel (replaces the axles). */
-  use(): void {
-    if (confirmReplace(this.ed, 'the selected-frames prelabel')) void this.ed.reimport(false, 'selected_frames');
+  async use(): Promise<void> {
+    const n = this.ed.selectedPrelabelAxles().length;
+    if (await confirmReplace(this.ed, this.confirm, 'the selected-frames prelabel', n)) void this.ed.reimport(false, 'selected_frames');
   }
 
   cm(m: number | null): string {
@@ -170,10 +173,23 @@ export class ComparePanel {
   }
 }
 
-/** Ask before replacing edited axles by a prelabel (the label file is rewritten: no undo). */
-export function confirmReplace(ed: EditorStore, what: string): boolean {
+/**
+ * Ask before replacing edited axles by a prelabel (the label file is rewritten: no undo).
+ * `proposals`: the prelabel's axle count, if known.
+ */
+export async function confirmReplace(ed: EditorStore, confirm: ConfirmService, what: string, proposals: number | null): Promise<boolean> {
   if (ed.summary()?.label_state !== 'edited' && !ed.dirty()) return true;
-  return confirm(`Replace the edited axles by ${what}? This cannot be undone.`);
+  const id = (ed.id() ?? '').slice(0, 8);
+  const n = ed.axles().length;
+  const edited = n === 1 ? `The axle of ${id} was edited by hand.` : `The ${n} axles of ${id} were edited by hand.`;
+  const props = proposals === null ? '' : ` with its ${proposals} proposal${proposals === 1 ? '' : 's'}`;
+  return confirm.ask({
+    title: 'Replace the edited axles?',
+    text: `${edited} Using ${what} rewrites the label file${props}. You can't undo this with Ctrl+Z.`,
+    cancel: 'Keep my axles',
+    confirm: 'Replace axles',
+    danger: true,
+  });
 }
 
 function axleText(axles: Axles): string {
