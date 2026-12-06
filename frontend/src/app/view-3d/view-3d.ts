@@ -11,12 +11,10 @@ const POINT_SIZE_M = 0.035;
 /** Read-only 3D check view (lazy-loaded via @defer). Axles are cylinders with their axis along x. */
 @Component({
   selector: 'app-view-3d',
-  template: `<canvas></canvas>
-    <div class="hint">drag: rotate · right-drag: pan · wheel: zoom</div>`,
+  template: `<canvas></canvas>`,
   styles: `
     :host { position: relative; display: block; overflow: hidden; background: var(--canvas-bg); }
     canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .hint { position: absolute; left: 8px; bottom: 6px; font: 12px var(--mono); color: var(--muted); }
   `,
 })
 export class View3d implements AfterViewInit, OnDestroy {

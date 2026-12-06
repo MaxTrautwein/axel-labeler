@@ -202,3 +202,53 @@ kbd {
 .r-not_ok { color: var(--bad); }
 .r-unreviewed { color: var(--muted); }
 .r-bad_data { color: var(--warn); }
+
+/* Clear badge: soft background and a dot; the text says the status, the colour only repeats it */
+.c-badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px;
+  font-size: 12px; line-height: 16px; font-weight: 700; white-space: nowrap;
+  background: var(--bg-hover); color: var(--fg);
+}
+.c-badge::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.c-badge--neutral::before, .c-badge--icon::before { display: none; }
+.c-badge--info { background: var(--bg-sel); color: var(--accent); }
+.c-badge--success { background: var(--good-soft); color: var(--good); }
+.c-badge--warning { background: var(--warn-soft); color: var(--warn); }
+.c-badge--danger { background: var(--bad-soft); color: var(--bad); }
+
+/* Clear alert: icon, bold title, text; border and icon in the status colour */
+.c-alert {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-radius: 8px;
+  border: 1px solid currentColor; line-height: 20px;
+}
+.c-alert__body { color: var(--fg); flex: 1; min-width: 0; }
+.c-alert__title { display: block; font-weight: 700; }
+.c-alert__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.c-alert p { margin: 0; }
+.c-alert--info { background: var(--bg-sel); color: var(--accent); }
+.c-alert--success { background: var(--good-soft); color: var(--good); }
+.c-alert--warning { background: var(--warn-soft); color: var(--warn); }
+.c-alert--danger { background: var(--bad-soft); color: var(--bad); }
+
+/* floating tool groups over the canvases: borderless buttons on a raised surface */
+.fbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px;
+  background: var(--bg-raised); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-raised);
+}
+.fbar .btn-outline-secondary {
+  --bs-btn-bg: transparent; --bs-btn-border-color: transparent; --bs-btn-hover-border-color: transparent;
+  --bs-btn-disabled-bg: transparent; --bs-btn-disabled-border-color: transparent;
+}
+.fbar .btn-sm { --bs-btn-padding-x: 8px; }
+.fbar .btn-sm.ib { padding: 0; }
+.fbar .divider { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--border); }
+.btn.danger { --bs-btn-color: var(--bad); --bs-btn-hover-color: var(--bad); --bs-btn-disabled-color: var(--bad); }
+
+/* segmented control of buttons with aria-pressed */
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.seg > button { border: 0; background: var(--bg-raised); color: var(--fg); padding: 5px 10px; line-height: 20px; }
+.seg > button + button { border-left: 1px solid var(--border-strong); }
+.seg > button:hover:not(:disabled) { background: var(--bg-hover); }
+.seg > button[aria-pressed='true'] { background: var(--bg-sel); color: var(--accent); font-weight: 700; }
+.seg > button:disabled { opacity: 0.5; }
+.seg > button:focus-visible { outline-offset: -2px; }

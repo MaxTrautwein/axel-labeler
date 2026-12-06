@@ -3,7 +3,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { AxleStrip } from '../axle-strip/axle-strip';
 import { EditorStore } from '../core/editor';
-import { FramePointsStore } from '../core/frame-points';
 import { Icon } from '../core/icon';
 import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
@@ -27,7 +26,6 @@ import { View3d } from '../view-3d/view-3d';
 })
 export class Workspace {
   readonly ed = inject(EditorStore);
-  readonly fp = inject(FramePointsStore);
   readonly vehicles = inject(VehicleStore);
   readonly settings = inject(SettingsStore);
   readonly view = this.settings.view;
@@ -42,21 +40,42 @@ export class Workspace {
     return f !== undefined && /^\d+$/.test(f) ? Number(f) : null;
   });
 
-  /** ` · 16,828 pts` of the loaded point cloud, for the frame label. */
-  readonly pointCount = computed(() => {
+  /** Caption under the ID: aggregate or frame, vehicle class, point count. */
+  readonly caption = computed(() => {
+    if (!this.ed.id()) return '';
+    const s = this.ed.summary();
+    const f = this.ed.frame();
+    const parts = [f === null ? 'Aggregate' : `Frame ${f} · ${s?.selected ? 'selected' : 'unselected'}`];
+    if (s?.vehicle_class) parts.push(s.vehicle_class);
     const p = this.ed.points();
-    return p ? ` · ${p.count.toLocaleString('en-US')} pts` : '';
+    if (p) parts.push(`${p.count.toLocaleString('en-US')} points` + (this.ed.showsSelectedFrames() ? ' (selected frames)' : ''));
+    return parts.join(' · ');
+  });
+
+  readonly tabs = [
+    { id: 'section', label: 'Section (depth)', title: 'Cross-section of the selected axle: set its depth (x_min, x_max)' },
+    { id: '3d', label: '3D', title: 'The points and axles in 3D, to check' },
+    { id: 'axles', label: 'Axle close-ups', title: 'Close-up of each axle from the selected single frames (aggregate only)' },
+  ] as const;
+
+  /** What the mouse does in the lower view. */
+  readonly tabCaption = computed(() => {
+    switch (this.bottomTab()) {
+      case 'section': {
+        const i = this.ed.sortedAxles().findIndex((a) => a.key === this.ed.selectedKey());
+        return i < 0 ? 'Select an axle to set its depth' : `Axle ${i + 1} · drag the edges to set the wheel-set depth`;
+      }
+      case '3d':
+        return 'Drag to rotate · right-drag to pan · wheel to zoom';
+      case 'axles':
+        return 'Wheel to zoom · drag to pan · click to select · double-click to fit';
+    }
   });
 
   /** The bottom view shown: the axle close-ups are for the aggregate only (a frame shows the section). */
   readonly bottomTab = computed(() => {
     const t = this.view().bottomTab;
     return t === 'axles' && this.ed.frame() !== null ? 'section' : t;
-  });
-
-  readonly xRange = computed(() => {
-    const b = this.ed.points()?.bounds;
-    return b ? { min: b.xMin, max: b.xMax } : { min: 0, max: 1 };
   });
 
   constructor() {
@@ -111,20 +130,6 @@ export class Workspace {
     void this.go(this.vehicles.neighbour(this.ed.id(), delta));
   }
 
-  setXFilter(which: 0 | 1, e: Event): void {
-    const v = parseFloat((e.target as HTMLInputElement).value);
-    const r = this.xRange();
-    const cur = this.ed.xFilter() ?? [r.min, r.max];
-    const next: [number, number] = which === 0 ? [Math.min(v, cur[1]), cur[1]] : [cur[0], Math.max(v, cur[0])];
-    this.ed.xFilter.set(next[0] <= r.min && next[1] >= r.max ? null : next);
-  }
-
-  addAtCursor(): void {
-    const c = this.ed.cursor();
-    const b = this.ed.points()?.bounds;
-    this.ed.addAxle(c ? c[0] : b ? (b.yMin + b.yMax) / 2 : 0);
-  }
-
   async review(status: Exclude<ReviewStatus, 'unreviewed'>): Promise<void> {
     this.ed.setReviewStatus(status);
     if (status === 'ok') await this.ed.save();
@@ -145,6 +150,10 @@ export class Workspace {
     this.settings.patchView({ leftCollapsed: !this.view().leftCollapsed });
   }
 
+  toggleRight(): void {
+    this.settings.patchView({ rightCollapsed: !this.view().rightCollapsed });
+  }
+
   key(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
     if (t.closest('input, textarea, select, [contenteditable="true"]')) return;
@@ -159,7 +168,7 @@ export class Workspace {
     else if (ctrl || e.altKey) handled = false;
     else if (k === 'PageDown') this.next(1);
     else if (k === 'PageUp') this.next(-1);
-    else if (k === 'a') this.addAtCursor();
+    else if (k === 'a') this.ed.addAtCursor();
     else if (k === 'Delete' || k === 'Backspace') this.ed.deleteSelected();
     else if (k === 't') this.ed.toggleType();
     else if (k === 'g') this.ed.snapGt();
@@ -167,6 +176,7 @@ export class Workspace {
     else if (k === 'p') this.settings.patchView({ showPrelabel: !this.view().showPrelabel });
     else if (k === 'P') this.settings.patchView({ showSelectedPrelabel: !this.view().showSelectedPrelabel });
     else if (k === 'l') this.toggleLeft();
+    else if (k === 'r') this.toggleRight();
     else if (k === 's') this.toggleAggregatePoints();
     else if (k === 'f') this.ed.fitRequest.update((n) => n + 1);
     else if (k === 'o') void this.review('ok');

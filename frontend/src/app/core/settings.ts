@@ -16,6 +16,8 @@ export interface ViewSettings {
   /** Overlay of the prelabel of selected_frames.pcd (aggregate only). */
   showSelectedPrelabel: boolean;
   leftCollapsed: boolean;
+  /** The label panels (right column) are hidden. */
+  rightCollapsed: boolean;
   bottomTab: 'section' | '3d' | 'axles';
   /** Axles (frames) tab: colour the points by frame instead of the colour channel. */
   colorFrames: boolean;
@@ -41,6 +43,7 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   showPrelabel: false,
   showSelectedPrelabel: false,
   leftCollapsed: false,
+  rightCollapsed: false,
   bottomTab: 'section',
   colorFrames: false,
   aggregatePoints: 'aggregate',
@@ -93,6 +96,7 @@ export function parseSettings(raw: unknown): ViewSettings {
     showPrelabel: bool(r['showPrelabel'], d.showPrelabel),
     showSelectedPrelabel: bool(r['showSelectedPrelabel'], d.showSelectedPrelabel),
     leftCollapsed: bool(r['leftCollapsed'], d.leftCollapsed),
+    rightCollapsed: bool(r['rightCollapsed'], d.rightCollapsed),
     bottomTab: oneOf(r['bottomTab'], ['section', '3d', 'axles'] as const, d.bottomTab),
     colorFrames: bool(r['colorFrames'], d.colorFrames),
     aggregatePoints: oneOf(r['aggregatePoints'], ['aggregate', 'selected_frames'] as const, d.aggregatePoints),

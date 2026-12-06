@@ -145,7 +145,7 @@
   <div class="preview">
     <div class="preview-head muted small">Preview{{ ed.id() ? ': ' + ed.id() : '' }}</div>
     @if (ed.points()) {
-      <app-side-view class="pv" />
+      <app-side-view class="pv" [tools]="false" />
     } @else {
       <div class="empty muted">Open a vehicle in the labeling view to see a preview here.</div>
     }

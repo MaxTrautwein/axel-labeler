@@ -18,30 +18,30 @@ import { AxleView } from './axle-view';
     <div class="bar">
       @if (fp.set(); as set) {
         @if (set.frames.length > 0) {
-          <span class="muted">frames</span>
+          <span class="muted">Frames</span>
           @for (n of set.frames; track n; let k = $index) {
-            <button type="button" class="btn btn-outline-secondary chip" [class.off]="fp.hidden().has(n)" (click)="chip(n, $event)"
+            <button type="button" class="btn btn-sm btn-outline-secondary chip" [class.off]="fp.hidden().has(n)" [attr.aria-pressed]="!fp.hidden().has(n)" (click)="chip(n, $event)"
               title="Show / hide frame {{ n }} (Shift+click: only this frame)">
               @if (colorFrames()) { <span class="dot" [style.background]="frameColor(k)"></span> }{{ n }}
             </button>
           }
-          <button type="button" class="btn btn-outline-secondary chip" [disabled]="fp.hidden().size === 0" (click)="fp.showAll()">all</button>
-          <label class="d-flex align-items-center gap-1 ms-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary chip" [disabled]="fp.hidden().size === 0" (click)="fp.showAll()">Show all</button>
+          <label class="check">
             <input type="checkbox" [checked]="colorFrames()"
               (change)="settings.patchView({ colorFrames: $any($event.target).checked }); $any($event.target).blur()" />
-            colour by frame
+            Colour by frame
           </label>
-          <span class="muted ms-auto">{{ set.points.count.toLocaleString('en-US') }} pts · wheel: zoom · drag: pan · click: select · double-click: fit</span>
+          <span class="muted ms-auto mono">{{ set.points.count.toLocaleString('en-US') }} points</span>
         } @else {
           <span class="muted">selected_frames.pcd of this vehicle has no points.</span>
         }
       } @else if (fp.loading()) {
-        <span class="muted">loading the selected frames…</span>
+        <span class="muted">Loading the selected frames…</span>
       } @else if (fp.missing()) {
         <span class="muted">This vehicle has no selected_frames.pcd.</span>
       } @else if (fp.error(); as err) {
         <span class="text-danger">{{ err }}</span>
-        <button type="button" class="btn btn-outline-secondary chip" (click)="load()">retry</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary chip" (click)="load()">Retry</button>
       }
     </div>
     <div class="strip">
@@ -54,11 +54,9 @@ import { AxleView } from './axle-view';
   `,
   styles: `
     :host { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-    .bar {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 2px 8px 4px;
-      font-size: 12px; min-height: 26px;
-    }
-    .chip { padding: 0 6px; font: 12px var(--mono); line-height: 18px; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 12px; min-height: 36px; }
+    .chip { --bs-btn-padding-y: 3px; --bs-btn-padding-x: 8px; font-family: var(--mono); font-weight: 400; }
+    .bar label { margin-left: 8px; }
     .chip.off { opacity: 0.35; text-decoration: line-through; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
     .strip {

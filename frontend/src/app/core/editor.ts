@@ -462,6 +462,13 @@ export class EditorStore {
     void this.autodepth(a.key, true);
   }
 
+  /** Add an axle at the cursor in the side view, else in the middle of the points. */
+  addAtCursor(): void {
+    const c = this.cursor();
+    const b = this.points()?.bounds;
+    this.addAxle(c ? c[0] : b ? (b.yMin + b.yMax) / 2 : 0);
+  }
+
   deleteSelected(): void {
     const key = this.selectedKey();
     if (key === null) return;

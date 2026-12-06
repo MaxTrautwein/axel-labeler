@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter, map } from 'rxjs';
 
 import { Api, errorMessage } from './core/api';
+import { Icon } from './core/icon';
 import { AppState } from './core/app-state';
 import { EditorStore } from './core/editor';
 import { ExportResponse, ReviewStatus } from './core/models';
@@ -13,7 +14,7 @@ import { VehicleStore, filterToParams } from './core/vehicles';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink],
+  imports: [RouterOutlet, RouterLink, Icon],
   host: {
     '(window:beforeunload)': 'beforeUnload($event)',
   },
@@ -53,15 +54,15 @@ export class App {
 
   readonly problems = computed(() => {
     const err = this.app.healthError();
-    if (err) return [`API not reachable: ${err}`];
+    if (err) return [`The API is not reachable: ${err}`];
     const h = this.app.health();
     if (!h) return [];
     const out: string[] = [];
-    if (!h.pcd_dir) out.push('PCD directory missing (is the share mounted?)');
-    else if (h.pcd_count === 0) out.push('No PCD files found in the PCD directory');
-    if (!h.labels_dir_writable) out.push('Labels directory is not writable (check UID/GID)');
-    if (h.prelabel_dir === false) out.push('Prelabel directory missing');
-    if (h.export_dir_writable === false) out.push('Export directory is not writable');
+    if (!h.pcd_dir) out.push('The PCD folder is missing. Is the share mounted?');
+    else if (h.pcd_count === 0) out.push('The PCD folder has no PCD files.');
+    if (!h.labels_dir_writable) out.push('The labels folder is not writable. Check its owner (UID/GID).');
+    if (h.prelabel_dir === false) out.push('The prelabel folder is missing.');
+    if (h.export_dir_writable === false) out.push('The export folder is not writable. Check its owner (UID/GID).');
     return out;
   });
 

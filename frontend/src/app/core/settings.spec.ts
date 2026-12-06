@@ -17,6 +17,7 @@ describe('parseSettings', () => {
       scales: { reflectivity: { mode: 'fixed', max: 800, lowPct: 250 } },
       bottomTab: 'axles',
       colorFrames: 'yes',
+      rightCollapsed: true,
     });
     expect(s.theme).toBe('light');
     expect(s.colormap).toBe(BUILTIN_SETTINGS.colormap);
@@ -26,6 +27,8 @@ describe('parseSettings', () => {
     expect(s.scales.x).toEqual(BUILTIN_SETTINGS.scales.x);
     expect(s.bottomTab).toBe('axles');
     expect(s.colorFrames).toBe(BUILTIN_SETTINGS.colorFrames);
+    expect(s.rightCollapsed).toBe(true);
+    expect(parseSettings({ rightCollapsed: 'no' }).rightCollapsed).toBe(false);
     expect(parseSettings({ bottomTab: 'nope', colorFrames: true })).toMatchObject({ bottomTab: 'section', colorFrames: true });
     expect(parseSettings({ aggregatePoints: 'selected_frames' }).aggregatePoints).toBe('selected_frames');
     expect(parseSettings({ aggregatePoints: 'frames' }).aggregatePoints).toBe('aggregate');

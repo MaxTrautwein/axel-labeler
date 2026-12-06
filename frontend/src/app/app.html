@@ -7,19 +7,17 @@
     <a routerLink="/settings" [attr.aria-current]="onSettings() ? 'page' : null">Settings</a>
   </nav>
   @for (p of problems(); track p) {
-    <span class="badge t-bad">{{ p }}</span>
+    <span class="c-badge c-badge--warning c-badge--icon problem"><app-icon name="alert-triangle" />{{ p }}</span>
   }
   <span class="flex-grow-1"></span>
   <button type="button" class="btn btn-sm btn-outline-secondary" (click)="rescan()"
-    title="Re-read the directories (no file watching on the share)">Rescan</button>
+    title="Re-read the folders on the share (there is no file watching)"><app-icon name="refresh" />Rescan</button>
   @if (app.config().prelabel_enabled) {
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="importPrelabels()" [disabled]="busy()"
-      title="Import all prelabel files that are not imported yet">
-      Import prelabels
-    </button>
+      title="Import all prelabel files that are not imported yet">Import prelabels</button>
   }
   @if (app.config().export_enabled) {
-    <button type="button" class="btn btn-sm btn-primary" (click)="exportOpen.set(true)">Export…</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)"><app-icon name="download" />Export…</button>
   }
 </header>
 
