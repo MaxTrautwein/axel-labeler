@@ -42,7 +42,7 @@ interface SummaryRow {
           <label class="check small">
             <input type="checkbox" [checked]="settings.view().showSelectedPrelabel"
               (change)="settings.patchView({ showSelectedPrelabel: !settings.view().showSelectedPrelabel })" />
-            overlay <kbd>⇧P</kbd>
+            overlay <kbd>Shift P</kbd>
           </label>
         </header>
         <div class="small muted">

@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { CanvasView, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
+import { Icon } from '../core/icon';
 import { SettingsStore } from '../core/settings';
 import { EditAxle, PrelabelAxle, STRIDE } from '../core/models';
 import { Viewport } from '../core/viewport';
@@ -29,6 +30,7 @@ interface Drag {
 /** Main labeling view: y (along the vehicle, front right) against z (up). */
 @Component({
   selector: 'app-side-view',
+  imports: [Icon],
   template: `
     <canvas
       (pointerdown)="down($event)"
@@ -55,7 +57,7 @@ interface Drag {
       @if (ed.showsSelectedFrames()) {
         <span>points: selected frames · {{ ed.points()?.count?.toLocaleString('en-US') }} pts</span>
         @if (!fp.set()?.sameTransform) {
-          <span class="warn">⚠ other transform</span>
+          <span class="warn"><app-icon name="alert-triangle" [size]="14" /> other transform</span>
         }
       }
       <span [style.color]="pal().axle">axle</span><span [style.color]="pal().liftAxle">lift axle</span>

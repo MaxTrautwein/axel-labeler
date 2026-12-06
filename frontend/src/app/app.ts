@@ -15,8 +15,6 @@ import { VehicleStore, filterToParams } from './core/vehicles';
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink],
   host: {
-    '(document:click)': 'menuOpen.set(false)',
-    '(document:keydown.escape)': 'menuOpen.set(false)',
     '(window:beforeunload)': 'beforeUnload($event)',
   },
   templateUrl: './app.html',
@@ -34,7 +32,6 @@ export class App {
   readonly exportOpen = signal(false);
   readonly exportStatus = signal<ReviewStatus>('ok');
   readonly exportResult = signal<ExportResponse | null>(null);
-  readonly menuOpen = signal(false);
 
   private readonly url = toSignal(
     this.router.events.pipe(

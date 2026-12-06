@@ -107,7 +107,14 @@ input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; margin:
 .check { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
 
 /* buttons: bold, 8 px radius; small = 32 px tall at 14 px */
-.btn { white-space: nowrap; --bs-btn-font-weight: 700; --bs-btn-border-radius: 8px; }
+.btn {
+  white-space: nowrap; --bs-btn-font-weight: 700; --bs-btn-border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+/* icon-only button: square */
+.ib { width: 32px; padding-left: 0; padding-right: 0; }
+.btn-link.ib { width: 28px; height: 28px; padding: 0; color: var(--muted); }
+.btn-link.ib:hover { color: var(--fg); }
 .btn-sm { --bs-btn-padding-y: 5px; --bs-btn-padding-x: 12px; --bs-btn-font-size: 14px; --bs-btn-border-radius: 8px; line-height: 20px; }
 .btn-primary {
   --bs-btn-color: var(--on-accent);

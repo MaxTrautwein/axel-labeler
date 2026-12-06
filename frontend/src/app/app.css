@@ -4,9 +4,13 @@
   border-bottom: 1px solid var(--border); background: var(--bg-raised);
 }
 .brand { font-weight: 700; }
-.burger { font-size: 15px; line-height: 1; padding: 3px 7px; }
-.dropdown-menu { top: calc(100% + 4px); left: 0; }
-.dropdown-item.active { background: var(--bg-sel); color: var(--fg); box-shadow: inset 3px 0 0 var(--accent); }
+.nav-main { display: flex; gap: 4px; }
+.nav-main a {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 8px;
+  color: var(--fg); font-weight: 700; text-decoration: none;
+}
+.nav-main a:hover { background: var(--bg-hover); }
+.nav-main a[aria-current='page'] { background: var(--bg-sel); color: var(--accent); }
 .content { flex: 1; min-height: 0; }
 .path { word-break: break-all; }
 .toast { cursor: pointer; border-left: 4px solid var(--accent); }

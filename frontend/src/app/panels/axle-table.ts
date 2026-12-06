@@ -1,12 +1,14 @@
 import { Component, computed, inject } from '@angular/core';
 
 import { EditorStore } from '../core/editor';
+import { Icon } from '../core/icon';
 import { EditAxle } from '../core/models';
 
 type Field = 'y' | 'z' | 'radius' | 'x_min' | 'x_max';
 
 @Component({
   selector: 'app-axle-table',
+  imports: [Icon],
   template: `
     <section class="card card-body p-2">
       <header class="panel-head">
@@ -54,9 +56,9 @@ type Field = 'y' | 'z' | 'radius' | 'x_min' | 'x_max';
                 <td class="delta" [title]="delta(a).title">{{ delta(a).text }}</td>
                 <td class="actions">
                   @if (delta(a).revertable) {
-                    <button type="button" class="btn btn-sm btn-link px-1 py-0" title="Revert to prelabel" (click)="ed.revertToPrelabel(a.key); $event.stopPropagation()">↺</button>
+                    <button type="button" class="btn btn-sm btn-link ib" title="Revert to prelabel" [attr.aria-label]="'Revert axle ' + (i + 1) + ' to the prelabel'" (click)="ed.revertToPrelabel(a.key); $event.stopPropagation()"><app-icon name="rotate-ccw" /></button>
                   }
-                  <button type="button" class="btn btn-sm btn-link px-1 py-0" title="Delete (Del)" (click)="ed.select(a.key); ed.deleteSelected(); $event.stopPropagation()">✕</button>
+                  <button type="button" class="btn btn-sm btn-link ib" title="Delete (Del)" [attr.aria-label]="'Delete axle ' + (i + 1)" (click)="ed.select(a.key); ed.deleteSelected(); $event.stopPropagation()"><app-icon name="trash" /></button>
                 </td>
               </tr>
             }

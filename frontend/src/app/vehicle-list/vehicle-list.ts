@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, computed, effect, inject, input, output, untracked } from '@angular/core';
 
+import { Icon } from '../core/icon';
 import { VehicleSummary } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import {
@@ -10,6 +11,7 @@ import {
   FILTER_OPTIONS,
   FilterCategory,
   REVIEW_ICON,
+  REVIEW_TEXT,
   VEHICLE_CLASSES,
   VehicleFilter,
   VehicleStore,
@@ -34,10 +36,10 @@ const CLASS_CHIPS: Record<string, Chip> = Object.fromEntries([
 
 const CHIPS: Record<string, Chip> = {
   ...CLASS_CHIPS,
-  'review:unreviewed': { text: '• unrev.', tone: 'r-unreviewed', title: 'not reviewed yet' },
-  'review:ok': { text: '✓ OK', tone: 'r-ok', title: 'reviewed: OK' },
-  'review:not_ok': { text: '✗ not OK', tone: 'r-not_ok', title: 'reviewed: not OK' },
-  'review:bad_data': { text: '⚠ bad data', tone: 'r-bad_data', title: 'reviewed: the input data is bad' },
+  'review:unreviewed': { text: 'Unreviewed', tone: 'r-unreviewed', title: 'not reviewed yet' },
+  'review:ok': { text: 'OK', tone: 'r-ok', title: 'reviewed: OK' },
+  'review:not_ok': { text: 'Not OK', tone: 'r-not_ok', title: 'reviewed: not OK' },
+  'review:bad_data': { text: 'Bad data', tone: 'r-bad_data', title: 'reviewed: the input data is bad' },
   'label:prelabel_available': { text: 'P', tone: 'l-prelabel_available', title: 'prelabel available, not imported yet' },
   'label:prelabeled': { text: 'pre', tone: 'l-prelabeled', title: 'prelabel imported, untouched' },
   'label:edited': { text: 'ed', tone: 'l-edited', title: 'edited or labeled by hand' },
@@ -58,7 +60,7 @@ const num = (n: number) => n.toLocaleString('en-US');
 
 @Component({
   selector: 'app-vehicle-list',
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, Icon],
   template: `
     <div class="filters">
       <input type="search" class="form-control form-control-sm" placeholder="Search id…" [value]="store.filter().search"
@@ -93,7 +95,7 @@ const num = (n: number) => n.toLocaleString('en-US');
       @for (v of store.filtered(); track v.id) {
         <div class="list-group-item list-group-item-action" [class.current]="v.id === currentId()"
           [class.active]="v.id === currentId() && !tree()" (click)="open.emit({ id: v.id, frame: null })" [title]="title(v)">
-          <span class="review r-{{ v.review_status }}">{{ reviewIcon[v.review_status] }}</span>
+          <span class="review r-{{ v.review_status }}" role="img" [attr.aria-label]="reviewText[v.review_status]"><app-icon [name]="reviewIcon[v.review_status]" /></span>
           <span class="id">{{ v.id.slice(0, 8) }}</span>
           <span class="cls">{{ classText(v) }}</span>
           <span class="badges">
@@ -119,7 +121,7 @@ const num = (n: number) => n.toLocaleString('en-US');
             <div class="list-group-item list-group-item-action sub" [class.active]="currentFrame() === null"
               (click)="open.emit({ id: v.id, frame: null })"
               title="The aggregate, fused from the selected frames (← / → step through the aggregate and its frames)">
-              <span class="review r-{{ v.review_status }}">{{ reviewIcon[v.review_status] }}</span>
+              <span class="review r-{{ v.review_status }}" role="img" [attr.aria-label]="reviewText[v.review_status]"><app-icon [name]="reviewIcon[v.review_status]" /></span>
               <span class="name">aggregate</span>
               <span class="pts"></span>
               <span class="axles">{{ axleText(v) }}</span>
@@ -133,7 +135,7 @@ const num = (n: number) => n.toLocaleString('en-US');
               <button type="button" class="list-group-item list-group-item-action group" [attr.aria-expanded]="unfolded"
                 (click)="store.showRest.set(!unfolded)"
                 title="Frames with too few points to be of use (Settings: minimum points); ← / → skip them while folded">
-                {{ unfolded ? '▾' : '▸' }} {{ g.rest.length }} {{ g.good.length ? 'more ' : '' }}under {{ minPoints() }} points{{ labeled ? ' · ' + labeled + ' labeled' : '' }}
+                <app-icon [name]="unfolded ? 'chevron-down' : 'chevron-right'" [size]="14" /> {{ g.rest.length }} {{ g.good.length ? 'more ' : '' }}under {{ minPoints() }} points{{ labeled ? ' · ' + labeled + ' labeled' : '' }}
               </button>
               @if (unfolded) {
                 @for (f of g.rest; track f.frame_index) {
@@ -151,7 +153,7 @@ const num = (n: number) => n.toLocaleString('en-US');
     <ng-template #frameRow let-f>
       <div class="list-group-item list-group-item-action sub" [class.active]="currentFrame() === f.frame_index"
         [class.gone]="!f.has_pcd" (click)="open.emit({ id: f.id, frame: f.frame_index })" [title]="frameTitle(f)">
-        <span class="review r-{{ f.review_status }}">{{ iconOf(f) }}</span>
+        <span class="review r-{{ f.review_status }}" role="img" [attr.aria-label]="reviewText[iconStatus(f)]"><app-icon [name]="reviewIcon[iconStatus(f)]" /></span>
         <span class="name">{{ f.frame_index }}</span>
         @if (f.selected) { <span class="badge sel">sel</span> }
         <span class="pts">{{ pointText(f) }}</span>
@@ -213,6 +215,7 @@ export class VehicleList {
   readonly categoryLabel = CATEGORY_LABEL;
   readonly chips = CHIPS;
   readonly reviewIcon = REVIEW_ICON;
+  readonly reviewText = REVIEW_TEXT;
   readonly labelText = { none: '', prelabel_available: 'P', prelabeled: 'pre', edited: 'ed' } as const;
 
   /** The frames of the open vehicle, grouped as listed; null while there are none (or not loaded). */
@@ -303,8 +306,8 @@ export class VehicleList {
   }
 
   /** (typed: the frame row template's context is not) */
-  iconOf(s: VehicleSummary): string {
-    return this.reviewIcon[s.review_status];
+  iconStatus(s: VehicleSummary): VehicleSummary['review_status'] {
+    return s.review_status;
   }
 
   /** Short class; empty if unknown (an unexpected value is shown as it is). */

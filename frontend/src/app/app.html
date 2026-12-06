@@ -1,16 +1,11 @@
 <header class="topbar">
-  <div class="dropdown">
-    <button type="button" class="btn btn-sm btn-outline-secondary burger" (click)="menuOpen.set(!menuOpen()); $event.stopPropagation()"
-      title="Menu" aria-label="Menu" [attr.aria-expanded]="menuOpen()">☰</button>
-    <!-- Bootstrap dropdown without its JS: shown/hidden by menuOpen -->
-    <nav class="dropdown-menu" [class.show]="menuOpen()" (click)="menuOpen.set(false)">
-      <a class="dropdown-item" [routerLink]="labelingLink().commands" [queryParams]="labelingLink().queryParams"
-        [class.active]="!onSettings()">Labeling</a>
-      <a class="dropdown-item" routerLink="/settings" [class.active]="onSettings()">Settings</a>
-    </nav>
-  </div>
   <span class="brand">Axel Labler</span>
   <span class="muted small">{{ app.config().version ? 'v' + app.config().version : '' }}</span>
+  <nav class="nav-main" aria-label="Main">
+    <a [routerLink]="labelingLink().commands" [queryParams]="labelingLink().queryParams"
+      [attr.aria-current]="onSettings() ? null : 'page'">Labeling</a>
+    <a routerLink="/settings" [attr.aria-current]="onSettings() ? 'page' : null">Settings</a>
+  </nav>
   @for (p of problems(); track p) {
     <span class="badge t-bad">{{ p }}</span>
   }

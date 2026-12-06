@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AxleStrip } from '../axle-strip/axle-strip';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
+import { Icon } from '../core/icon';
 import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, filterToParams } from '../core/vehicles';
@@ -19,7 +20,7 @@ import { View3d } from '../view-3d/view-3d';
 
 @Component({
   selector: 'app-workspace',
-  imports: [VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, ComparePanel, GtPanel, PrelabelPanel, ReviewPanel],
+  imports: [Icon, VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, ComparePanel, GtPanel, PrelabelPanel, ReviewPanel],
   host: { '(window:keydown)': 'key($event)' },
   templateUrl: './workspace.html',
   styleUrl: './workspace.css',

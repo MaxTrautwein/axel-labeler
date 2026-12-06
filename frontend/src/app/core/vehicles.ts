@@ -1,13 +1,20 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { Api, errorMessage } from './api';
+import { IconName } from './icon';
 import { LabelState, ReviewStatus, VehicleSummary } from './models';
 import { Notify } from './notify';
 import { SettingsStore } from './settings';
 
 export type GtFilter = 'match' | 'mismatch' | 'missing' | 'invalid';
 
-export const REVIEW_ICON: Record<ReviewStatus, string> = { ok: '✓', not_ok: '✗', bad_data: '⚠', unreviewed: '•' };
+export const REVIEW_ICON: Record<ReviewStatus, IconName> = {
+  ok: 'check', not_ok: 'x', bad_data: 'alert-triangle', unreviewed: 'circle-dashed',
+};
+/** Accessible name of the review icon. */
+export const REVIEW_TEXT: Record<ReviewStatus, string> = {
+  ok: 'Reviewed: OK', not_ok: 'Reviewed: not OK', bad_data: 'Reviewed: bad data', unreviewed: 'Not reviewed',
+};
 export type Flag = 'lift' | 'frames' | 'stale' | 'prelabel_updated' | 'error' | 'no_pcd';
 
 /** The weighing station's vehicle classes (`vehicle_class` of transform.json), in display order. */

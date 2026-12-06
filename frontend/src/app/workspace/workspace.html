@@ -5,10 +5,11 @@
 
   <main class="center">
     <div class="toolbar">
-      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="toggleLeft()" [title]="(view().leftCollapsed ? 'Show' : 'Hide') + ' vehicle list (L)'">
-        {{ view().leftCollapsed ? '⟩' : '⟨' }}
+      <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleLeft()" [title]="(view().leftCollapsed ? 'Show' : 'Hide') + ' the vehicle list (L)'"
+        [attr.aria-label]="(view().leftCollapsed ? 'Show' : 'Hide') + ' the vehicle list'">
+        <app-icon [name]="view().leftCollapsed ? 'panel-left-open' : 'panel-left-close'" />
       </button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(-1)" title="Previous vehicle (↑ without a selected axle, PgUp)">◀</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="next(-1)" title="Previous vehicle (↑ without a selected axle, PgUp)" aria-label="Previous vehicle"><app-icon name="chevron-left" /></button>
       <span class="vid" [title]="ed.id() ?? ''">{{ ed.id() ?? 'no vehicle selected' }}</span>
       @if (ed.summary()?.vehicle_class; as vc) {
         <span class="small muted" title="vehicle class">{{ vc }}</span>
@@ -18,7 +19,7 @@
           frame {{ ed.frame() }}{{ ed.summary()?.selected ? ' · selected' : ' · unselected' }}{{ pointCount() }}
         </span>
       }
-      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(1)" title="Next vehicle (↓ without a selected axle, PgDn)">▶</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="next(1)" title="Next vehicle (↓ without a selected axle, PgDn)" aria-label="Next vehicle"><app-icon name="chevron-right" /></button>
       <span class="sep"></span>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="addAtCursor()" [disabled]="!ed.doc()" title="Add axle at cursor (A, or double-click)">+ Axle</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.deleteSelected()" [disabled]="!ed.selected()" title="Delete selected (Del)">Delete</button>
@@ -26,8 +27,8 @@
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.snapGt()" [disabled]="!ed.gtGuide()" title="Move the other regular axles onto the GT guide (G)">Snap GT</button>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.autodepth()" [disabled]="!ed.selected()" title="Fit depth from the points (D)">Depth</button>
       <span class="sep"></span>
-      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.undo()" [disabled]="!ed.canUndo()" title="Undo (Ctrl+Z)">↶</button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.redo()" [disabled]="!ed.canRedo()" title="Redo (Ctrl+Shift+Z)">↷</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="ed.undo()" [disabled]="!ed.canUndo()" title="Undo (Ctrl+Z)" aria-label="Undo"><app-icon name="undo" /></button>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="ed.redo()" [disabled]="!ed.canRedo()" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><app-icon name="redo" /></button>
       <button type="button" class="btn btn-sm btn-primary" (click)="ed.save()" [disabled]="!ed.dirty() || ed.saving()" title="Save (Ctrl+S)">Save</button>
       <span class="save-state small" [class.dirty]="ed.dirty()">
         {{ ed.saving() ? 'saving…' : ed.dirty() ? 'unsaved changes' : ed.doc() ? 'saved' : '' }}
@@ -67,7 +68,7 @@
         <button type="button" class="btn btn-sm btn-outline-secondary" (click)="settings.saveViewAsDefault()" title="Keep the current view settings (colour, layout, overlays) as default in this browser">
           Save view as default
         </button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="settings.resetView()" title="Back to the default view settings">↺</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="settings.resetView()" title="Back to the default view settings" aria-label="Reset the view settings"><app-icon name="rotate-ccw" /></button>
       }
     </div>
 
