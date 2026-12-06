@@ -1,12 +1,14 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { Api, errorMessage, isConflict, WithEtag } from './api';
 import { AppState } from './app-state';
 import { colorize } from './colors';
+import { FramePointsStore } from './frame-points';
 import { compareGt, gtPositions } from './gt';
 import { History } from './history';
 import {
   AxelLabels,
+  AxelPrelabel,
   AxleType,
   EditAxle,
   LabelAxle,
@@ -95,6 +97,7 @@ export class EditorStore {
   private readonly vehicles = inject(VehicleStore);
   private readonly notify = inject(Notify);
   private readonly settings = inject(SettingsStore);
+  private readonly fp = inject(FramePointsStore);
 
   readonly id = signal<string | null>(null);
   /** Single frame of the vehicle being edited; null = the aggregate. */
@@ -105,7 +108,8 @@ export class EditorStore {
   readonly etag = signal('');
   readonly axles = signal<EditAxle[]>([]);
   readonly review = signal<{ status: ReviewStatus; comment: string }>({ status: 'unreviewed', comment: '' });
-  readonly points = signal<Points | null>(null);
+  /** The points of the open item as loaded (the aggregate's own, or the frame's). */
+  readonly loadedPoints = signal<Points | null>(null);
   readonly selectedKey = signal<number | null>(null);
   readonly stale = signal(false);
   readonly prelabelUpdated = signal(false);
@@ -134,27 +138,34 @@ export class EditorStore {
   readonly dirty = computed(
     () => this.doc() !== null && snapshotOf(this.axles(), this.review()) !== this.savedSnapshot(),
   );
-  /** The colour-relevant part of the view settings; JSON equality so other setting changes don't recolour. */
-  readonly colorSpec = computed(
-    () => {
-      const v = this.settings.view();
-      return { colorBy: v.colorBy, scale: v.colorBy === 'reflectivity' ? v.scales.reflectivity : v.scales.x };
-    },
-    { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  /** The aggregate is shown with the points of its selected_frames.pcd (asked for, and loaded). */
+  readonly showsSelectedFrames = computed(
+    () =>
+      this.frame() === null &&
+      this.settings.view().aggregatePoints === 'selected_frames' &&
+      this.fp.set() !== null &&
+      this.fp.setOf() === this.id(),
   );
+  /** The points all views show: the loaded ones, or those of selected_frames.pcd. */
+  readonly points = computed(() => (this.showsSelectedFrames() ? this.fp.set()!.points : this.loadedPoints()));
   /** LUT index per point, shared by all views. */
   readonly pointColors = computed(() => {
-    const s = this.colorSpec();
+    const s = this.settings.colorSpec();
     return colorize(this.points(), s.colorBy, s.scale);
   });
-  /** Point size multiplier for the open item: single frames have their own. */
+  /** Point size multiplier: the dense clouds (single frames, selected frames) have their own. */
   readonly pointSize = computed(() =>
-    this.frame() === null ? this.settings.view().pointSize : this.settings.view().framePointSize,
+    this.frame() === null && !this.showsSelectedFrames()
+      ? this.settings.view().pointSize
+      : this.settings.view().framePointSize,
   );
   readonly selected = computed(() => this.axles().find((a) => a.key === this.selectedKey()) ?? null);
   /** Front to back. */
   readonly sortedAxles = computed(() => [...this.axles()].sort((a, b) => b.y - a.y));
   readonly prelabelAxles = computed<PrelabelAxle[]>(() => this.doc()?.prelabel?.document.axles ?? []);
+  /** Aggregate only: the prelabel of selected_frames.pcd, for comparison (never imported). */
+  readonly selectedPrelabel = signal<AxelPrelabel | null>(null);
+  readonly selectedPrelabelAxles = computed<PrelabelAxle[]>(() => this.selectedPrelabel()?.axles ?? []);
   readonly gt = computed(() =>
     compareGt(
       this.doc()?.ground_truth?.axle_space,
@@ -181,6 +192,16 @@ export class EditorStore {
   /** While on, moving a regular axle moves the others along at the GT spacing. */
   readonly followGt = signal(false);
   readonly canUndo = computed(() => (this.historyVersion(), this.history.canUndo));
+
+  constructor() {
+    // the aggregate shown with its selected frames: load them (cached per vehicle)
+    effect(() => {
+      const id = this.id();
+      if (id && this.frame() === null && this.settings.view().aggregatePoints === 'selected_frames') {
+        untracked(() => void this.fp.load(id));
+      }
+    });
+  }
   readonly canRedo = computed(() => (this.historyVersion(), this.history.canRedo));
 
   // --- loading / saving ---------------------------------------------------------------------
@@ -203,15 +224,16 @@ export class EditorStore {
     try {
       const [vehicle, points] = await Promise.all([this.api.vehicle(id, frame), this.api.points(id, frame)]);
       if (token !== this.loadToken) return true;
-      this.points.set(points);
+      this.loadedPoints.set(points);
       this.xFilter.set(null);
       this.apply(vehicle);
     } catch (err) {
       if (token !== this.loadToken) return true;
       this.doc.set(null);
       this.summary.set(null);
-      this.points.set(null);
+      this.loadedPoints.set(null);
       this.axles.set([]);
+      this.selectedPrelabel.set(null);
       this.error.set(errorMessage(err));
     } finally {
       if (token === this.loadToken) this.loading.set(false);
@@ -229,6 +251,7 @@ export class EditorStore {
     this.stale.set(v.body.stale);
     this.prelabelUpdated.set(v.body.prelabel_updated);
     this.warnings.set(v.body.warnings);
+    this.selectedPrelabel.set(v.body.selected_prelabel ?? null);
     this.conflict.set(false);
     this.selectedKey.set(null);
     this.history.clear();
@@ -452,7 +475,7 @@ export class EditorStore {
     if (id === null || !a) return;
     try {
       const frame = this.frame();
-      const fit = await this.api.autodepth(id, frame, a.y, a.z, a.radius);
+      const fit = await this.api.autodepth(id, frame, a.y, a.z, a.radius, this.showsSelectedFrames());
       if (this.id() !== id || this.frame() !== frame || !this.axles().some((x) => x.key === a.key)) return;
       this.updateAxle(a.key, { x_min: fit.x_min, x_max: fit.x_max });
       if (fit.warning) this.notify.info(`Depth: ${fit.warning}`);

@@ -45,15 +45,19 @@ def make_points(seed: int = 0) -> np.ndarray:
     return np.column_stack([xyz, refl])
 
 
-def write_pcd(path: Path, points: np.ndarray) -> None:
-    """Write label-frame points in the PCD axes: pcd x = y, pcd y = -x, pcd z = z."""
+def write_pcd(path: Path, points: np.ndarray, frame_index: np.ndarray | None = None) -> None:
+    """Write label-frame points in the PCD axes: pcd x = y, pcd y = -x, pcd z = z.
+
+    `frame_index` adds that uint32 field per point, as in `selected_frames.pcd`.
+    """
     x, y, z, refl = points.T
-    pc = PointCloud.from_points(
-        np.column_stack([y, -x, z, refl]),
-        ("x", "y", "z", "reflectivity"),
-        (np.float32, np.float32, np.float32, np.float32),
-    )
-    pc.save(str(path))
+    columns, fields, types = [y, -x, z, refl], ["x", "y", "z", "reflectivity"], [np.float32] * 4
+    if frame_index is not None:
+        columns.append(frame_index)
+        fields.append("frame_index")
+        types.append(np.uint32)
+    arrays = [np.asarray(c, dtype=t) for c, t in zip(columns, types, strict=True)]
+    PointCloud.from_points(arrays, fields, types).save(str(path))
 
 
 def prelabel_doc(vid: str = VID, axle_space: str | None = AXLE_SPACE, **extra) -> dict:
@@ -144,3 +148,26 @@ def frames(dirs, vehicle) -> Path:
     (d / "transform.json").write_text(json.dumps({"params": {"yaw_deg": 90.0}, "config": {}}))
     (d / "vehicle.json").write_text(json.dumps({"selected_frame_ids": [SELECTED, 999]}))
     return d
+
+
+OTHER_SELECTED = 1000  # a second selected frame, only part of selected_frames.pcd
+
+
+@pytest.fixture
+def selected_frames(frames) -> Path:
+    """`<vid>/selected_frames.pcd`: frame 1001 followed by frame 1000, with `frame_index`."""
+    a, b = make_points(seed=5), make_points(seed=8)
+    index = np.concatenate([np.full(len(a), SELECTED), np.full(len(b), OTHER_SELECTED)])
+    path = frames / "selected_frames.pcd"
+    write_pcd(path, np.concatenate([a, b]), index)
+    return path
+
+
+def selected_prelabel_doc(sha256: str | None = None, **extra) -> dict:
+    """The prelabel of `selected_frames.pcd` (two axles, frame_index absent)."""
+    axles = [
+        {"type": "axle", "y": 9.15, "z": 0.5, "radius": 0.5, "score": 0.4},
+        {"type": "axle", "y": 5.0, "z": 0.48, "radius": 0.51, "score": 0.2},
+    ]
+    pcd = {"file": "selected_frames.pcd", "sha256": sha256}
+    return prelabel_doc(pcd=pcd, axles=axles, **extra)

@@ -7,8 +7,9 @@ import type {
   Review,
 } from './generated/axel-labels.v1.schema';
 import type { AxelLabelsExport } from './generated/axel-labels-export.v1.schema';
+import type { AxelPrelabel } from './generated/axel-prelabel.v1.schema';
 
-export type { AxelLabels, AxelLabelsExport, GroundTruth, LabelAxle, PrelabelAxle, Review };
+export type { AxelLabels, AxelLabelsExport, AxelPrelabel, GroundTruth, LabelAxle, PrelabelAxle, Review };
 
 export type AxleType = LabelAxle['type'];
 export type ReviewStatus = Review['status'];
@@ -42,6 +43,8 @@ export interface VehicleSummary {
   frames_reviewed: number;
   /** Single frames only: number of points in the frame's PCD (from its header). */
   point_count?: number | null;
+  /** `vehicle_class` of the vehicle's transform.json, verbatim (null if unknown). */
+  vehicle_class: string | null;
 }
 
 export interface VehicleResponse {
@@ -53,6 +56,8 @@ export interface VehicleResponse {
   stale: boolean;
   prelabel_updated: boolean;
   warnings: string[];
+  /** Aggregate only: the prelabel of `<id>/selected_frames.pcd`, for comparison (never imported). */
+  selected_prelabel: AxelPrelabel | null;
 }
 
 export interface SaveResponse {
@@ -120,3 +125,14 @@ export interface Points {
 }
 
 export const STRIDE = 4;
+
+/** The points of several single frames as one set. */
+export interface FrameSet {
+  /** Frame indices, in the given order. */
+  frames: number[];
+  points: Points;
+  /** Per point: the position of its frame in `frames`. */
+  frameOf: Uint16Array;
+  /** Transformed like the aggregate (same coordinates); false: off by the difference of two transforms. */
+  sameTransform: boolean;
+}

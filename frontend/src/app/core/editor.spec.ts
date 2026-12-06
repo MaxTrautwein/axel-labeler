@@ -1,5 +1,9 @@
-import { normalizeAxle, round4, shiftAxles, snapToGt } from './editor';
-import { EditAxle } from './models';
+import { TestBed } from '@angular/core/testing';
+
+import { Api, computeBounds } from './api';
+import { EditorStore, normalizeAxle, round4, shiftAxles, snapToGt } from './editor';
+import { AxelLabels, EditAxle, FrameSet, Points } from './models';
+import { STORAGE_KEY, SettingsStore } from './settings';
 
 describe('normalizeAxle', () => {
   const base = { type: 'axle' as const, y: 1, z: 0.5, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null };
@@ -59,5 +63,68 @@ describe('shiftAxles', () => {
       [1, 'axle', 0.5, 0.5, 1.6],
       [2, 'lift_axle', 0.7, 0.45, 1.6],
     ]);
+  });
+});
+
+describe('EditorStore point source of the aggregate', () => {
+  const cloud = (n: number): Points => {
+    const data = new Float32Array(n * 4).fill(n);
+    return { data, count: n, bounds: computeBounds(data) };
+  };
+  const aggregate = cloud(2);
+  const dense = cloud(5);
+  const frame = cloud(3);
+  let selectedCalls: string[];
+
+  beforeEach(() => {
+    localStorage.removeItem(STORAGE_KEY);
+    selectedCalls = [];
+    const doc = { axles: [], review: { status: 'unreviewed', comment: '' } } as unknown as AxelLabels;
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{
+        provide: Api,
+        useValue: {
+          frames: () => Promise.resolve([]),
+          vehicle: () => Promise.resolve({
+            etag: 'e',
+            body: { doc, summary: null, vehicle: null, stale: false, prelabel_updated: false, warnings: [], selected_prelabel: null },
+          }),
+          points: (_id: string, n: number | null) => Promise.resolve(n === null ? aggregate : frame),
+          selectedFrames: (id: string): Promise<FrameSet> => {
+            selectedCalls.push(id);
+            return Promise.resolve({ frames: [1], points: dense, frameOf: new Uint16Array(5), sameTransform: true });
+          },
+        },
+      }],
+    });
+  });
+
+  it('shows the selected frames only for the aggregate, once they are loaded', async () => {
+    const settings = TestBed.inject(SettingsStore);
+    const ed = TestBed.inject(EditorStore);
+    await ed.load('veh-0001', null);
+    TestBed.tick();
+    expect(selectedCalls).toEqual([]); // not asked for: not loaded
+    expect(ed.points()).toBe(aggregate);
+
+    settings.patchView({ aggregatePoints: 'selected_frames' });
+    expect(ed.points()).toBe(aggregate); // until they are there
+    TestBed.tick();
+    await new Promise((r) => setTimeout(r));
+    expect(selectedCalls).toEqual(['veh-0001']);
+    expect(ed.showsSelectedFrames()).toBe(true);
+    expect(ed.points()).toBe(dense);
+    expect(ed.loadedPoints()).toBe(aggregate);
+    expect(ed.pointSize()).toBe(settings.view().framePointSize);
+
+    await ed.load('veh-0001', 7); // a single frame shows its own points
+    expect(ed.showsSelectedFrames()).toBe(false);
+    expect(ed.points()).toBe(frame);
+
+    settings.patchView({ aggregatePoints: 'aggregate' });
+    await ed.load('veh-0001', null);
+    expect(ed.points()).toBe(aggregate);
+    expect(ed.pointSize()).toBe(settings.view().pointSize);
   });
 });

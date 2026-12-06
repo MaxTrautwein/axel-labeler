@@ -7,6 +7,7 @@ import {
   Bounds,
   DepthFit,
   ExportResponse,
+  FrameSet,
   Health,
   ImportResult,
   LabelEdit,
@@ -38,6 +39,10 @@ export function isConflict(err: unknown): boolean {
   return err instanceof HttpErrorResponse && err.status === 409;
 }
 
+export function isNotFound(err: unknown): boolean {
+  return err instanceof HttpErrorResponse && err.status === 404;
+}
+
 export function computeBounds(data: Float32Array): Bounds {
   const b: Bounds = {
     xMin: Infinity, xMax: -Infinity, yMin: Infinity, yMax: -Infinity,
@@ -58,6 +63,20 @@ export function computeBounds(data: Float32Array): Bounds {
     return { xMin: 0, xMax: 1, yMin: 0, yMax: 1, zMin: 0, zMax: 1, rMin: 0, rMax: 1 };
   }
   return b;
+}
+
+/**
+ * Body of `/selected-frames/points`: float32 [x, y, z, reflectivity] per point, then one uint16 per
+ * point, the position of its frame in `X-Frames` (comma-separated frame indices). `X-Same-Transform`
+ * `1`: the points share the aggregate's coordinates.
+ */
+export function parseFrameSet(buffer: ArrayBuffer, framesHeader: string, sameTransform = false): FrameSet {
+  const count = buffer.byteLength / (STRIDE * 4 + 2);
+  if (!Number.isInteger(count)) throw new Error('selected frames: unexpected response size');
+  const data = new Float32Array(buffer, 0, count * STRIDE);
+  const frameOf = new Uint16Array(buffer, count * STRIDE * 4, count);
+  const frames = framesHeader ? framesHeader.split(',').map(Number) : [];
+  return { frames, points: { data, count, bounds: computeBounds(data) }, frameOf, sameTransform };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -120,10 +139,20 @@ export class Api {
     return { data, count: data.length / STRIDE, bounds: computeBounds(data) };
   }
 
-  autodepth(id: string, frame: number | null, y: number, z: number, radius: number): Promise<DepthFit> {
-    return firstValueFrom(
-      this.http.post<DepthFit>(this.url(id, '/autodepth'), { y, z, radius }, { params: this.params(frame) }),
+  /** `<id>/selected_frames.pcd`: the selected single frames in one cloud, with the frame of each point. */
+  async selectedFrames(id: string): Promise<FrameSet> {
+    const r = await firstValueFrom(
+      this.http.get(this.url(id, '/selected-frames/points'), { responseType: 'arraybuffer', observe: 'response' }),
     );
+    return parseFrameSet(r.body!, r.headers.get('X-Frames') ?? '', r.headers.get('X-Same-Transform') === '1');
+  }
+
+  /** `selectedFrames`: fit on the points of the aggregate's selected_frames.pcd. */
+  autodepth(
+    id: string, frame: number | null, y: number, z: number, radius: number, selectedFrames = false,
+  ): Promise<DepthFit> {
+    const params = selectedFrames ? { ...this.params(frame), selected_frames: 'true' } : this.params(frame);
+    return firstValueFrom(this.http.post<DepthFit>(this.url(id, '/autodepth'), { y, z, radius }, { params }));
   }
 
   async reimport(id: string, frame: number | null, keepAxles: boolean): Promise<WithEtag<VehicleResponse>> {

@@ -3,10 +3,12 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { AxleStrip } from '../axle-strip/axle-strip';
 import { EditorStore } from '../core/editor';
+import { FramePointsStore } from '../core/frame-points';
 import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, filterToParams } from '../core/vehicles';
 import { AxleTable } from '../panels/axle-table';
+import { ComparePanel } from '../panels/compare-panel';
 import { GtPanel } from '../panels/gt-panel';
 import { PrelabelPanel } from '../panels/prelabel-panel';
 import { ReviewPanel } from '../panels/review-panel';
@@ -17,13 +19,14 @@ import { View3d } from '../view-3d/view-3d';
 
 @Component({
   selector: 'app-workspace',
-  imports: [VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, GtPanel, PrelabelPanel, ReviewPanel],
+  imports: [VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, ComparePanel, GtPanel, PrelabelPanel, ReviewPanel],
   host: { '(window:keydown)': 'key($event)' },
   templateUrl: './workspace.html',
   styleUrl: './workspace.css',
 })
 export class Workspace {
   readonly ed = inject(EditorStore);
+  readonly fp = inject(FramePointsStore);
   readonly vehicles = inject(VehicleStore);
   readonly settings = inject(SettingsStore);
   readonly view = this.settings.view;
@@ -127,6 +130,16 @@ export class Workspace {
     else this.ed.focusComment.update((n) => n + 1); // say what is wrong
   }
 
+  /** Show the aggregate with its own points or with those of selected_frames.pcd. */
+  setAggregatePoints(source: 'aggregate' | 'selected_frames'): void {
+    this.settings.patchView({ aggregatePoints: source });
+  }
+
+  toggleAggregatePoints(): void {
+    if (this.ed.frame() !== null) return;
+    this.setAggregatePoints(this.view().aggregatePoints === 'aggregate' ? 'selected_frames' : 'aggregate');
+  }
+
   toggleLeft(): void {
     this.settings.patchView({ leftCollapsed: !this.view().leftCollapsed });
   }
@@ -151,7 +164,9 @@ export class Workspace {
     else if (k === 'g') this.ed.snapGt();
     else if (k === 'd') void this.ed.autodepth();
     else if (k === 'p') this.settings.patchView({ showPrelabel: !this.view().showPrelabel });
+    else if (k === 'P') this.settings.patchView({ showSelectedPrelabel: !this.view().showSelectedPrelabel });
     else if (k === 'l') this.toggleLeft();
+    else if (k === 's') this.toggleAggregatePoints();
     else if (k === 'f') this.ed.fitRequest.update((n) => n + 1);
     else if (k === 'o') void this.review('ok');
     else if (k === 'n') void this.review('not_ok');

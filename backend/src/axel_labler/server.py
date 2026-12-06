@@ -3,6 +3,7 @@
 import logging
 import time
 
+import numpy as np
 from fastapi import Body, FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -14,6 +15,7 @@ from axel_labler.model import (
     ExportManifest,
     LabelDoc,
     LabelEdit,
+    PrelabelDoc,
     ReviewStatus,
     VehicleSummary,
 )
@@ -29,6 +31,10 @@ class VehicleResponse(BaseModel):
     stale: bool
     prelabel_updated: bool
     warnings: list[str]
+    selected_prelabel: PrelabelDoc | None = Field(
+        default=None,
+        description="Aggregate only: the prelabel of `<id>/selected_frames.pcd`, for comparison.",
+    )
 
 
 class SaveResponse(BaseModel):
@@ -87,13 +93,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     ) -> VehicleResponse:
         tag = etag(result.doc) if result.exists else NEW_ETAG
         response.headers["ETag"] = f'"{tag}"'
+        selected, selected_warnings = store.selected_prelabel(vid) if frame is None else (None, [])
         return VehicleResponse(
             doc=result.doc,
             summary=store.summary(vid, frame),
             vehicle=store.summary(vid),
             stale=result.stale,
             prelabel_updated=result.prelabel_updated,
-            warnings=result.warnings,
+            warnings=result.warnings + selected_warnings,
+            selected_prelabel=selected,
         )
 
     @app.get("/api/health")
@@ -150,9 +158,29 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             headers={"X-Point-Count": str(len(pts)), "X-Point-Fields": "x,y,z,reflectivity"},
         )
 
+    @app.get("/api/vehicles/{vid}/selected-frames/points")
+    def selected_points(vid: str) -> Response:
+        """`<id>/selected_frames.pcd`: float32 [x, y, z, reflectivity] per point, then one uint16
+        per point, the position of its frame in `X-Frames`. `X-Same-Transform` 1: it shares the
+        aggregate's coordinates."""
+        pts, frame_index = store.selected_points(vid)
+        frames, position = np.unique(frame_index, return_inverse=True)
+        return Response(
+            content=pts.astype("<f4").tobytes() + position.astype("<u2").tobytes(),
+            media_type="application/octet-stream",
+            headers={
+                "X-Point-Count": str(len(pts)),
+                "X-Point-Fields": "x,y,z,reflectivity",
+                "X-Frames": ",".join(str(n) for n in frames),
+                "X-Same-Transform": "1" if store.selected_frames_aligned(vid) else "0",
+            },
+        )
+
     @app.post("/api/vehicles/{vid}/autodepth")
-    def autodepth(vid: str, req: AutodepthRequest, frame: int | None = None) -> AutodepthResponse:
-        fit = store.autodepth(vid, req.y, req.z, req.radius, frame)
+    def autodepth(
+        vid: str, req: AutodepthRequest, frame: int | None = None, selected_frames: bool = False
+    ) -> AutodepthResponse:
+        fit = store.autodepth(vid, req.y, req.z, req.radius, frame, selected_frames)
         return AutodepthResponse(
             x_min=fit.x_min, x_max=fit.x_max, n_points=fit.n_points, warning=fit.warning
         )

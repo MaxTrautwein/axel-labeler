@@ -193,7 +193,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One prelabel file `<vehicle_id>.prelabel.json` (aggregate) or\n`<vehicle_id>/frame_<n>.prelabel.json` (single frame), written by the prelabeler.",
+  "description": "One prelabel file `<vehicle_id>.prelabel.json` (aggregate),\n`<vehicle_id>/frame_<n>.prelabel.json` (single frame) or\n`<vehicle_id>/selected_frames.prelabel.json` (the selected frames in one cloud, compared only),\nwritten by the prelabeler.",
   "properties": {
     "format": {
       "const": "axel-prelabel",
@@ -222,7 +222,7 @@
         }
       ],
       "default": null,
-      "description": "Index n of the single frame `<vehicle_id>/frame_<n>.pcd` the prelabel is for; null for the aggregate `<vehicle_id>.pcd`.",
+      "description": "Index n of the single frame `<vehicle_id>/frame_<n>.pcd` the prelabel is for; null for the aggregate `<vehicle_id>.pcd` and for `<vehicle_id>/selected_frames.pcd`.",
       "title": "Frame Index"
     },
     "pcd": {

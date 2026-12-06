@@ -10,10 +10,22 @@
       </button>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(-1)" title="Previous vehicle (↑ without a selected axle, PgUp)">◀</button>
       <span class="vid" [title]="ed.id() ?? ''">{{ ed.id() ?? 'no vehicle selected' }}</span>
+      @if (ed.summary()?.vehicle_class; as vc) {
+        <span class="small muted" title="vehicle class">{{ vc }}</span>
+      }
       @if (ed.frame() !== null) {
         <span class="small frame-label" [class.sel]="ed.summary()?.selected">
           frame {{ ed.frame() }}{{ ed.summary()?.selected ? ' · selected' : ' · unselected' }}{{ pointCount() }}
         </span>
+      } @else if (ed.showsSelectedFrames()) {
+        <span class="small frame-label sel" title="The aggregate's labels, shown on the points of selected_frames.pcd">
+          selected frames{{ pointCount() }}
+        </span>
+        @if (!fp.set()?.sameTransform) {
+          <span class="badge t-warn" title="selected_frames.pcd was transformed separately from the aggregate: the labels can be off by a few cm here until the transform step gives the frames the aggregate's transform">
+            ⚠ other transform
+          </span>
+        }
       }
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(1)" title="Next vehicle (↓ without a selected axle, PgDn)">▶</button>
       <span class="sep"></span>
@@ -30,6 +42,19 @@
         {{ ed.saving() ? 'saving…' : ed.dirty() ? 'unsaved changes' : ed.doc() ? 'saved' : '' }}
       </span>
       <span class="flex-grow-1"></span>
+      @if (ed.frame() === null && ed.id()) {
+        @let source = view().aggregatePoints;
+        <div class="btn-group btn-group-sm" role="group" aria-label="Points of the aggregate"
+          title="Show the aggregate with its own points or with the denser points of selected_frames.pcd; the labels stay the aggregate's (S)">
+          <button type="button" class="btn btn-outline-secondary" [class.active]="source === 'aggregate'"
+            (click)="setAggregatePoints('aggregate'); $any($event.currentTarget).blur()">aggregate</button>
+          <button type="button" class="btn btn-outline-secondary" [class.active]="source === 'selected_frames'"
+            [disabled]="fp.missing()" [title]="fp.missing() ? 'This vehicle has no selected_frames.pcd' : ''"
+            (click)="setAggregatePoints('selected_frames'); $any($event.currentTarget).blur()">
+            selected frames{{ source === 'selected_frames' && fp.loading() ? ' …' : '' }}
+          </button>
+        </div>
+      }
       <label class="small d-flex align-items-center gap-1">colour
         <select class="form-select form-select-sm w-auto" [value]="view().colorBy" (change)="settings.patchView({ colorBy: $any($event.target).value }); $any($event.target).blur()">
           <option value="x">lateral x</option>
@@ -97,7 +122,7 @@
           </div>
           <span class="muted small hint">
             drag circle: move (Shift: keep height, Ctrl: all axles) · drag rim/handle: radius · wheel: zoom · drag empty: pan ·
-            1–9 select · arrows: nudge selected axle, else ←/→ frame, ↑/↓ vehicle · [ ] radius · L list
+            1–9 select · arrows: nudge selected axle, else ←/→ frame, ↑/↓ vehicle · [ ] radius · P / ⇧P prelabel / SF prelabel · S points · L list
           </span>
         </div>
         @if (bottomTab() === 'axles') {
@@ -121,6 +146,7 @@
       <app-gt-panel />
       <app-axle-table />
       <app-prelabel-panel />
+      <app-compare-panel />
     }
   </aside>
 </div>

@@ -4,7 +4,9 @@ Directory layout (each may be a CIFS share):
     pcd_dir/       <id>.pcd (+ optional <id>.transform.json)                   read-only
                    <id>/frame_<n>.pcd (+ optional frame_<n>.json)              read-only
                    <id>/transform.json, <id>/vehicle.json (optional)           read-only
+                   <id>/selected_frames.pcd (optional)                         read-only
     prelabel_dir/  <id>.prelabel.json, <id>/frame_<n>.prelabel.json            read-only
+                   <id>/selected_frames.prelabel.json (optional, compared only) read-only
     labels_dir/    <id>.axles.json, <id>/frame_<n>.axles.json                  written by us
 
 An item is the aggregate `<id>.pcd` (frame None) or one of its single frames (frame n). Single
@@ -57,7 +59,7 @@ from axel_labler.model import (
     sort_axles,
     utc_now,
 )
-from axel_labler.pcd import load_points, read_point_count
+from axel_labler.pcd import load_frame_points, load_points, read_point_count
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 FRAME_RE = re.compile(r"^frame_(0|[1-9][0-9]*)$")
@@ -69,9 +71,12 @@ TRANSFORM_SUFFIX = ".transform.json"
 FRAME_META_SUFFIX = ".json"
 FRAMES_TRANSFORM = "transform.json"
 VEHICLE_META = "vehicle.json"
+# the selected frames in one cloud (per-point frame_index), and the prelabel computed on it
+SELECTED_FRAMES = "selected_frames"
 EPS_M = 0.001  # geometry closer than 1 mm counts as unchanged
 FALLBACK_DEPTH_M = 0.3
-READ_THREADS = 16  # small files on a CIFS share: latency-bound, parallel reads are ~15x faster
+# small files on a CIFS share: latency-bound, parallel reads (and stats, listings) are ~15x faster
+READ_THREADS = 16
 PROGRESS_EVERY = 1000  # log progress while reading uncached files
 
 Key = tuple[str, int | None]
@@ -217,8 +222,13 @@ def _entries(directory: Path | None) -> list[os.DirEntry]:
 
 def _scan(directory: Path | None, suffix: str) -> dict[str, os.DirEntry]:
     """id -> entry for regular files `<id><suffix>` (temp files and invalid ids skipped)."""
+    return _pick(_entries(directory), suffix)
+
+
+def _pick(entries: list[os.DirEntry], suffix: str) -> dict[str, os.DirEntry]:
+    """`_scan` on a directory listing that is already there."""
     out = {}
-    for e in _entries(directory):
+    for e in entries:
         name = e.name
         if not name.endswith(suffix) or is_tmp(name) or name.endswith(RAW_PCD_SUFFIX):
             continue
@@ -246,10 +256,16 @@ def _scan_frame_files(directory: Path | None, suffix: str) -> dict[int, os.DirEn
 
 
 def _scan_frames(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
-    """(id, n) -> entry for files `<id>/frame_<n><suffix>` one level below `directory`."""
+    """(id, n) -> entry for files `<id>/frame_<n><suffix>` one level below `directory`.
+
+    The subfolders are listed in parallel (one round trip to the share each).
+    """
+    subdirs = _subdirs(directory)
+    with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
+        listed = list(pool.map(lambda d: _scan_frame_files(Path(d.path), suffix), subdirs))
     out = {}
-    for d in _subdirs(directory):
-        for n, e in _scan_frame_files(Path(d.path), suffix).items():
+    for d, files in zip(subdirs, listed, strict=True):
+        for n, e in files.items():
             out[(d.name, n)] = e
     return out
 
@@ -258,6 +274,13 @@ def _scan_items(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
     """Aggregate files `<id><suffix>` and frame files `<id>/frame_<n><suffix>`."""
     out: dict[Key, os.DirEntry] = {(vid, None): e for vid, e in _scan(directory, suffix).items()}
     return out | _scan_frames(directory, suffix)
+
+
+def _stat(entry: os.DirEntry) -> os.stat_result | None:
+    try:
+        return entry.stat()
+    except OSError:
+        return None
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -314,6 +337,7 @@ class Store:
         self._pcd_ids: set[str] = set()
         self._labels: dict[Key, dict[str, Any]] = {}
         self._prelabels: dict[Key, dict[str, Any]] = {}
+        self._transforms: dict[str, dict[str, Any]] = {}  # vid -> info of <id>.transform.json
         self._frame_labels: dict[str, set[int]] = {}  # vid -> frames with a label file
         self._stale: dict[Key, bool] = {}
         self._summaries: dict[str, VehicleSummary] = {}
@@ -346,6 +370,9 @@ class Store:
         if frame is None:
             return self.cfg.pcd_dir / f"{vid}{TRANSFORM_SUFFIX}"
         return self.cfg.pcd_dir / vid / FRAMES_TRANSFORM
+
+    def selected_frames_path(self, vid: str) -> Path:
+        return self.cfg.pcd_dir / vid / f"{SELECTED_FRAMES}{PCD_SUFFIX}"
 
     def frame_meta_path(self, vid: str, frame: int) -> Path:
         return self.cfg.pcd_dir / _rel((vid, frame), FRAME_META_SUFFIX)
@@ -386,18 +413,31 @@ class Store:
         cfg = self.cfg
         with self.lock:
             log.info("rescan: listing PCDs in %s", cfg.pcd_dir)
-            pcds = _scan(cfg.pcd_dir, PCD_SUFFIX)
+            pcd_entries = _entries(cfg.pcd_dir)  # one listing for the PCDs and their transforms
+            pcds = _pick(pcd_entries, PCD_SUFFIX)
             seen: set[str] = set()
-            log.info("rescan: %d PCDs; indexing label files in %s", len(pcds), cfg.labels_dir)
-            labels = self._index(cfg.labels_dir, "L", LABEL_SUFFIX, self._read_label_info, seen)
+            transform_files = _pick(pcd_entries, TRANSFORM_SUFFIX)
+            log.info("rescan: %d PCDs, %d transform files", len(pcds), len(transform_files))
+            transforms = self._index(
+                {(vid, None): e for vid, e in transform_files.items()},
+                "T",
+                TRANSFORM_SUFFIX,
+                self._read_transform_info,
+                seen,
+            )
+            log.info("rescan: indexing label files in %s", cfg.labels_dir)
+            label_files = _scan_items(cfg.labels_dir, LABEL_SUFFIX)
+            labels = self._index(label_files, "L", LABEL_SUFFIX, self._read_label_info, seen)
             if cfg.prelabel_dir is not None:
                 log.info("rescan: indexing prelabel files in %s", cfg.prelabel_dir)
+            prelabel_files = _scan_items(cfg.prelabel_dir, PRELABEL_SUFFIX)
             prelabels = self._index(
-                cfg.prelabel_dir, "P", PRELABEL_SUFFIX, self._read_prelabel_info, seen
+                prelabel_files, "P", PRELABEL_SUFFIX, self._read_prelabel_info, seen
             )
             self._cache.prune(seen)
             self._cache.save()
             self._pcd_ids = set(pcds)
+            self._transforms = {vid: info for (vid, _), info in transforms.items()}
             self._labels = labels
             self._prelabels = prelabels
             self._frame_labels = {}
@@ -416,22 +456,24 @@ class Store:
 
     def _index(
         self,
-        directory: Path | None,
+        items: dict[Key, os.DirEntry],
         prefix: str,
         suffix: str,
         reader: Callable[[Path, Key], dict[str, Any]],
         seen: set[str],
     ) -> dict[Key, dict[str, Any]]:
-        """Info per item in `directory`: from the cache, files not in it are read in parallel."""
+        """Info per item file: from the cache, files not in it are read in parallel.
+
+        The files are stat-ed in parallel as well: the cache needs size and mtime of each.
+        """
         out: dict[Key, dict[str, Any]] = {}
         todo: list[tuple[Key, str, os.stat_result, Path]] = []
-        items = _scan_items(directory, suffix)
-        for key, entry in items.items():
+        with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
+            stats = list(pool.map(_stat, items.values()))
+        for (key, entry), st in zip(items.items(), stats, strict=True):
             cache_key = f"{prefix}:{_rel(key, suffix)}"
             seen.add(cache_key)
-            try:
-                st = entry.stat()
-            except OSError:
+            if st is None:
                 out[key] = {"valid": False, "error": "unreadable"}
                 continue
             info = self._cache.get(cache_key, st)
@@ -452,6 +494,12 @@ class Store:
                     log.info("index: read %d / %d %s files", i, len(todo), suffix)
         log.info("index: done in %.1f s", time.monotonic() - t0)
         return out
+
+    def _read_transform_info(self, path: Path, _key: Key | None = None) -> dict[str, Any]:
+        """`vehicle_class` of `<id>.transform.json` (verbatim; None if missing or unreadable)."""
+        value = _read_json(path) or {}
+        vehicle_class = value.get("vehicle_class")
+        return {"vehicle_class": vehicle_class if isinstance(vehicle_class, str) else None}
 
     def _read_label_info(self, path: Path, _key: Key | None = None) -> dict[str, Any]:
         try:
@@ -492,6 +540,7 @@ class Store:
             has_pcd=has_pcd,
             has_prelabel=has_prelabel,
             stale=self._stale.get(key),
+            vehicle_class=self._transforms.get(vid, {}).get("vehicle_class"),
         )
         errors = [i["error"] for i in (li, pi) if i and not i["valid"]]
         if errors:
@@ -862,10 +911,69 @@ class Store:
             raise NotFoundError(f"no PCD for {_describe((vid, frame))}")
         return load_points(pcd)
 
+    def selected_points(self, vid: str) -> tuple[np.ndarray, np.ndarray]:
+        """Points of `<id>/selected_frames.pcd` and the frame index of each point."""
+        self.check_id(vid)
+        try:
+            return load_frame_points(self.selected_frames_path(vid))
+        except FileNotFoundError as exc:
+            raise NotFoundError(f"no {SELECTED_FRAMES}{PCD_SUFFIX} for vehicle {vid}") from exc
+        except ValueError as exc:
+            raise InvalidError(str(exc)) from exc
+
+    def selected_prelabel(self, vid: str) -> tuple[PrelabelDoc | None, list[str]]:
+        """The prelabel of `<id>/selected_frames.pcd`, for comparison only (it is never imported).
+
+        Returns (document or None, warnings).
+        """
+        self.check_id(vid)
+        if self.cfg.prelabel_dir is None:
+            return None, []
+        path = self.cfg.prelabel_dir / vid / f"{SELECTED_FRAMES}{PRELABEL_SUFFIX}"
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            return None, []
+        except OSError as exc:
+            return None, [f"selected-frames prelabel unreadable: {exc}"]
+        try:
+            pdoc = _read_prelabel(raw, (vid, None))
+        except InvalidError as exc:
+            return None, [f"selected-frames {exc}"]
+        if pdoc.pcd.sha256:
+            try:
+                current = sha256_file(self.selected_frames_path(vid))
+            except OSError:
+                current = None
+            if current is not None and current != pdoc.pcd.sha256:
+                return pdoc, [
+                    "the selected-frames prelabel was computed on another version of "
+                    f"{SELECTED_FRAMES}{PCD_SUFFIX}"
+                ]
+        return pdoc, []
+
+    def selected_frames_aligned(self, vid: str) -> bool:
+        """True if `<id>/transform.json` has the same `matrix` as `<id>.transform.json`, i.e. the
+        selected frames share the aggregate's coordinates (the values are not interpreted)."""
+        agg = _read_json(self.transform_path(vid)) or {}
+        frames = _read_json(self.cfg.pcd_dir / vid / FRAMES_TRANSFORM) or {}
+        return agg.get("matrix") is not None and agg.get("matrix") == frames.get("matrix")
+
     def autodepth(
-        self, vid: str, y: float, z: float, radius: float, frame: int | None = None
+        self,
+        vid: str,
+        y: float,
+        z: float,
+        radius: float,
+        frame: int | None = None,
+        selected_frames: bool = False,
     ) -> DepthFit:
-        fit = fit_depth(self.points(vid, frame), y, z, radius, self.cfg.max_depth_m)
+        """Fit the depth on the item's points; `selected_frames`: on those of the aggregate's
+        `selected_frames.pcd` (the aggregate only)."""
+        if selected_frames and frame is not None:
+            raise InvalidError("selected_frames is only for the aggregate")
+        points = self.selected_points(vid)[0] if selected_frames else self.points(vid, frame)
+        fit = fit_depth(points, y, z, radius, self.cfg.max_depth_m)
         if fit is None:
             raise InvalidError("too few points inside the circle to fit the depth")
         return fit

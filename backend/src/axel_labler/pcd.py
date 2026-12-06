@@ -1,4 +1,5 @@
-"""Point loading. Only x, y, z (+ reflectivity if present) are used.
+"""Point loading. Only x, y, z (+ reflectivity if present) are used, and `frame_index` where it
+identifies the single frame of each point (`selected_frames.pcd`).
 
 The PCDs come with x along the vehicle (front +), y across it (sensor side at the smaller y) and
 z up. The points are returned in the label frame `side_view` (docs/label-format.md §1):
@@ -12,6 +13,7 @@ import numpy as np
 from pypcd4 import PointCloud
 
 FIELDS = ("x", "y", "z", "reflectivity")
+FRAME_FIELD = "frame_index"
 
 
 def load_points(path: Path) -> np.ndarray:
@@ -19,8 +21,18 @@ def load_points(path: Path) -> np.ndarray:
 
     Rows with non-finite xyz are dropped.
     """
-    st = path.stat()
-    return _load(str(path), st.st_size, st.st_mtime_ns)
+    return _cached(path)[0]
+
+
+def load_frame_points(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """`load_points` plus the `frame_index` field of each point (uint32).
+
+    Raises ValueError if the PCD has no such field.
+    """
+    points, frames = _cached(path)
+    if frames is None:
+        raise ValueError(f"{path.name} has no {FRAME_FIELD} field")
+    return points, frames
 
 
 def read_point_count(path: Path) -> int | None:
@@ -49,16 +61,26 @@ def read_point_count(path: Path) -> int | None:
         return None
 
 
+def _cached(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
+    st = path.stat()
+    return _load(str(path), st.st_size, st.st_mtime_ns)
+
+
 @lru_cache(maxsize=16)
-def _load(path: str, _size: int, _mtime_ns: int) -> np.ndarray:
+def _load(path: str, _size: int, _mtime_ns: int) -> tuple[np.ndarray, np.ndarray | None]:
     data = PointCloud.from_path(path).pc_data
     n = len(data)
     raw = np.zeros((n, 4), dtype=np.float32)
     for i, name in enumerate(FIELDS):
         if name in data.dtype.names:
             raw[:, i] = data[name]
-    raw = raw[np.isfinite(raw[:, :3]).all(axis=1)]
+    keep = np.isfinite(raw[:, :3]).all(axis=1)
+    raw = raw[keep]
     raw[~np.isfinite(raw[:, 3]), 3] = 0
     out = np.column_stack([-raw[:, 1], raw[:, 0], raw[:, 2], raw[:, 3]]).astype(np.float32)
     out.flags.writeable = False
-    return out
+    frames = None
+    if FRAME_FIELD in data.dtype.names:
+        frames = np.asarray(data[FRAME_FIELD][keep], dtype=np.uint32)
+        frames.flags.writeable = False
+    return out, frames

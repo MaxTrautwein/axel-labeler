@@ -96,8 +96,10 @@ class PrelabelAxle(Strict):
 
 
 class PrelabelDoc(Strict):
-    """One prelabel file `<vehicle_id>.prelabel.json` (aggregate) or
-    `<vehicle_id>/frame_<n>.prelabel.json` (single frame), written by the prelabeler."""
+    """One prelabel file `<vehicle_id>.prelabel.json` (aggregate),
+    `<vehicle_id>/frame_<n>.prelabel.json` (single frame) or
+    `<vehicle_id>/selected_frames.prelabel.json` (the selected frames in one cloud, compared only),
+    written by the prelabeler."""
 
     model_config = ConfigDict(title="AxelPrelabel")
 
@@ -108,7 +110,7 @@ class PrelabelDoc(Strict):
         default=None,
         ge=0,
         description="Index n of the single frame `<vehicle_id>/frame_<n>.pcd` the prelabel is for; "
-        "null for the aggregate `<vehicle_id>.pcd`.",
+        "null for the aggregate `<vehicle_id>.pcd` and for `<vehicle_id>/selected_frames.pcd`.",
     )
     pcd: PrelabelPcd
     tool: PrelabelTool
@@ -274,6 +276,8 @@ class VehicleSummary(BaseModel):
     frames_reviewed: int = 0
     # single frames only: number of points in the frame's PCD (from its header)
     point_count: int | None = None
+    # `vehicle_class` of `<id>.transform.json`, verbatim (None if unknown)
+    vehicle_class: str | None = None
 
 
 # --- export manifest ----------------------------------------------------------------------------

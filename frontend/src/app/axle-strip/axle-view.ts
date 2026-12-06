@@ -3,8 +3,8 @@ import { Component, computed, effect, inject, input, untracked } from '@angular/
 import { CanvasView, drawSideGrid, pointPx } from '../core/canvas-view';
 import { FRAME_COLORS } from '../core/colors';
 import { EditorStore } from '../core/editor';
-import { FramePointsStore, FrameSet } from '../core/frame-points';
-import { EditAxle, STRIDE } from '../core/models';
+import { FramePointsStore } from '../core/frame-points';
+import { EditAxle, FrameSet, PrelabelAxle, STRIDE } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { Viewport } from '../core/viewport';
 
@@ -74,6 +74,7 @@ export class AxleView extends CanvasView {
       this.ed.xFilter();
       this.ed.axles();
       this.ed.prelabelAxles();
+      this.ed.selectedPrelabelAxles();
       this.settings.view();
       this.settings.palette();
       this.settings.lut();
@@ -125,15 +126,20 @@ export class AxleView extends CanvasView {
     this.begin(ctx, pal.background);
     drawSideGrid(ctx, this.vp, this.width, this.height, pal);
     this.drawPoints(ctx);
-    if (this.settings.view().showPrelabel) {
-      ctx.save();
-      ctx.setLineDash([3, 4]);
-      ctx.strokeStyle = pal.prelabel;
-      ctx.lineWidth = 1.5;
-      for (const p of this.ed.prelabelAxles()) this.circle(ctx, p.y, p.z, p.radius).stroke();
-      ctx.restore();
+    if (this.settings.view().showPrelabel) this.drawPrelabel(ctx, this.ed.prelabelAxles(), pal.prelabel, [3, 4]);
+    if (this.settings.view().showSelectedPrelabel) {
+      this.drawPrelabel(ctx, this.ed.selectedPrelabelAxles(), pal.sfPrelabel, [1, 3]);
     }
     this.drawAxles(ctx);
+  }
+
+  private drawPrelabel(ctx: CanvasRenderingContext2D, axles: PrelabelAxle[], color: string, dash: number[]): void {
+    ctx.save();
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    for (const p of axles) this.circle(ctx, p.y, p.z, p.radius).stroke();
+    ctx.restore();
   }
 
   private drawPoints(ctx: CanvasRenderingContext2D): void {

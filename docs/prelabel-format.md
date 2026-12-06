@@ -16,6 +16,10 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
   [label-format.md §2.1](label-format.md#21-single-frames)):
   `<prelabel_dir>/<vehicle_id>/frame_<n>.prelabel.json` for the PCD `<vehicle_id>/frame_<n>.pcd`, with
   `"frame_index": n`. A single frame without a prelabel file gets the ground truth of its aggregate.
+- Optionally one file for the selected frames in one cloud:
+  `<prelabel_dir>/<vehicle_id>/selected_frames.prelabel.json` for `<vehicle_id>/selected_frames.pcd`,
+  with `"frame_index": null` (or missing) and `pcd.file` `selected_frames.pcd`. It is **only shown
+  for comparison** next to the aggregate and never imported (section 3).
 - The directory is on a CIFS share that axel-labler reads concurrently. **Write atomically**: write
   to a temporary file in the same directory whose name starts with `.` and contains `.tmp-`
   (e.g. `.<vehicle_id>.prelabel.json.tmp-<random>`), then rename it over the target. Such temporary
@@ -81,6 +85,9 @@ Numbers must be finite (no NaN/Infinity). Unknown keys outside `tool_meta` make 
 - The original proposal stays in the label file as a reference, so the difference between the
   prelabel and the final labels can be evaluated later.
 - Invalid files are reported in the UI and ignored; manual labeling keeps working.
+- A `selected_frames.prelabel.json` is read each time its aggregate is opened and shown next to it
+  (overlay and comparison with the labels); nothing of it is stored. If its `pcd.sha256` differs
+  from the current `selected_frames.pcd`, a warning is shown.
 
 ## 4. Implementation notes (informative)
 

@@ -3,14 +3,15 @@ import { TestBed } from '@angular/core/testing';
 
 import { VehicleSummary } from './models';
 import {
-  EMPTY_FILTER, VehicleFilter, VehicleStore, filterFromParams, filterToParams, groupFrames, matches, stepOrder,
+  EMPTY_FILTER, VehicleFilter, VehicleStore, classOf, filterFromParams, filterToParams, groupFrames, matches, stepOrder,
 } from './vehicles';
 
 function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
   return {
     id, frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
     lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: 'unreviewed',
-    gt_state: 'missing', stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, ...p,
+    gt_state: 'missing', stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0,
+    vehicle_class: null, ...p,
   };
 }
 
@@ -47,10 +48,27 @@ describe('vehicle filter', () => {
     expect(matches(vehicle('y', { lift_axle_count: 1 }), f({ flag: ['no_pcd', 'lift'] }))).toBe(true);
   });
 
+  it('filters by vehicle class; no class and unknown classes count as none', () => {
+    const truck = vehicle('a', { vehicle_class: 'LkwAnh' });
+    const car = vehicle('b', { vehicle_class: 'Pkw' });
+    const unknown = vehicle('c', { vehicle_class: 'Moped' });
+    const none = vehicle('d');
+    const all = [truck, car, unknown, none];
+    expect(all.map(classOf)).toEqual(['LkwAnh', 'Pkw', 'none', 'none']);
+    expect(all.filter((v) => matches(v, f({ class: ['LkwAnh', 'Pkw'] }))).map((v) => v.id)).toEqual(['a', 'b']);
+    expect(all.filter((v) => matches(v, f({ class: ['none'] }))).map((v) => v.id)).toEqual(['c', 'd']);
+    const both = f({ class: ['Pkw'], review: ['ok'] });
+    expect(matches(car, both)).toBe(false);
+    expect(matches({ ...car, review_status: 'ok' }, both)).toBe(true);
+    const params = filterToParams(f({ class: ['Sattelkraftfahrzeuge', 'none'] }));
+    expect(params['class']).toBe('Sattelkraftfahrzeuge,none');
+    expect(filterFromParams((k) => (k === 'class' ? 'Lkw,Moped,Lkw' : null)).class).toEqual(['Lkw']);
+  });
+
   it('round-trips through URL parameters and drops unknown values', () => {
     const filter = f({ search: 'ab', review: ['unreviewed', 'not_ok'], flag: ['no_pcd'] });
     const params = filterToParams(filter);
-    expect(params).toEqual({ search: 'ab', review: 'unreviewed,not_ok', label: null, gt: null, flag: 'no_pcd' });
+    expect(params).toEqual({ search: 'ab', class: null, review: 'unreviewed,not_ok', label: null, gt: null, flag: 'no_pcd' });
     expect(filterFromParams((k) => params[k] ?? null)).toEqual(filter);
     const old = { label: 'labeled', gt: 'match,nope,match', review: '' } as Record<string, string>;
     expect(filterFromParams((k) => old[k] ?? null)).toEqual(f({ gt: ['match'] }));

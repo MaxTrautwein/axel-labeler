@@ -4,13 +4,16 @@ import { Component, ElementRef, computed, effect, inject, input, output, untrack
 import { VehicleSummary } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import {
+  CLASS_SHORT,
   EMPTY_FILTER,
   FILTER_CATEGORIES,
   FILTER_OPTIONS,
   FilterCategory,
   REVIEW_ICON,
+  VEHICLE_CLASSES,
   VehicleFilter,
   VehicleStore,
+  classOf,
 } from '../core/vehicles';
 
 interface Chip {
@@ -20,9 +23,17 @@ interface Chip {
   title: string;
 }
 
-const CATEGORY_LABEL: Record<FilterCategory, string> = { review: 'Review', label: 'Labels', gt: 'GT', flag: 'Flags' };
+const CATEGORY_LABEL: Record<FilterCategory, string> = {
+  class: 'Class', review: 'Review', label: 'Labels', gt: 'GT', flag: 'Flags',
+};
+
+const CLASS_CHIPS: Record<string, Chip> = Object.fromEntries([
+  ...VEHICLE_CLASSES.map((c) => [`class:${c}`, { text: CLASS_SHORT[c], tone: '', title: `vehicle class ${c}` }]),
+  ['class:none', { text: CLASS_SHORT.none, tone: '', title: 'no vehicle class (unknown, or none in transform.json)' }],
+]);
 
 const CHIPS: Record<string, Chip> = {
+  ...CLASS_CHIPS,
   'review:unreviewed': { text: '• unrev.', tone: 'r-unreviewed', title: 'not reviewed yet' },
   'review:ok': { text: '✓ OK', tone: 'r-ok', title: 'reviewed: OK' },
   'review:not_ok': { text: '✗ not OK', tone: 'r-not_ok', title: 'reviewed: not OK' },
@@ -84,6 +95,7 @@ const num = (n: number) => n.toLocaleString('en-US');
           [class.active]="v.id === currentId() && !tree()" (click)="open.emit({ id: v.id, frame: null })" [title]="title(v)">
           <span class="review r-{{ v.review_status }}">{{ reviewIcon[v.review_status] }}</span>
           <span class="id">{{ v.id.slice(0, 8) }}</span>
+          <span class="cls">{{ classText(v) }}</span>
           <span class="badges">
             @if (v.label_state !== 'none') {
               <span class="badge l-{{ v.label_state }}">{{ labelText[v.label_state] }}</span>
@@ -180,6 +192,7 @@ const num = (n: number) => n.toLocaleString('en-US');
     .pts { margin-left: auto; font-family: var(--mono); font-size: 12px; white-space: nowrap; text-align: right; }
     .axles { min-width: 4.3em; text-align: right; color: var(--muted); font-size: 12px; white-space: nowrap; }
     .id { font-family: var(--mono); }
+    .cls { color: var(--muted); font-size: 12px; white-space: nowrap; }
     .badges { margin-left: auto; display: flex; gap: 3px; }
     .badge { font-size: 11px; padding: 1px 4px; }
     .review { width: 1em; text-align: center; }
@@ -264,6 +277,7 @@ export class VehicleList {
   title(v: VehicleSummary): string {
     const lines = [
       v.id,
+      `class: ${v.vehicle_class ?? 'unknown'}`,
       `review: ${v.review_status}`,
       `labels: ${v.label_state} (${v.axle_count} axles, ${v.lift_axle_count} lift)`,
       `ground truth: ${v.gt_state}`,
@@ -291,6 +305,12 @@ export class VehicleList {
   /** (typed: the frame row template's context is not) */
   iconOf(s: VehicleSummary): string {
     return this.reviewIcon[s.review_status];
+  }
+
+  /** Short class; empty if unknown (an unexpected value is shown as it is). */
+  classText(v: VehicleSummary): string {
+    const c = classOf(v);
+    return c === 'none' ? (v.vehicle_class ?? '') : CLASS_SHORT[c];
   }
 
   axleText(s: VehicleSummary): string {

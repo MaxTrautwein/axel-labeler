@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { CanvasView, drawSideGrid, pointPx } from '../core/canvas-view';
 import { EditorStore } from '../core/editor';
 import { SettingsStore } from '../core/settings';
-import { EditAxle, STRIDE } from '../core/models';
+import { EditAxle, PrelabelAxle, STRIDE } from '../core/models';
 import { Viewport } from '../core/viewport';
 
 const OUT = 255; // bucket of points outside the lateral filter
@@ -51,12 +51,18 @@ interface Drag {
           {{ cb.label }} {{ cb.lo }}<span class="bar" [style.background]="cb.gradient"></span>{{ cb.hi }}
         </span>
       }
+      @if (ed.showsSelectedFrames()) {
+        <span title="The aggregate is shown with the points of selected_frames.pcd (S)">points: selected frames</span>
+      }
       <span [style.color]="pal().axle">axle</span><span [style.color]="pal().liftAxle">lift axle</span>
       @if (ed.gtGuide()) {
         <span [style.color]="pal().gt">GT guide{{ ed.followGt() ? ' · follow' : '' }}</span>
       }
       @if (settings.view().showPrelabel) {
         <span [style.color]="pal().prelabel">prelabel</span>
+      }
+      @if (settings.view().showSelectedPrelabel && ed.selectedPrelabel()) {
+        <span [style.color]="pal().sfPrelabel">SF prelabel</span>
       }
       <span>front →</span>
     </div>
@@ -120,8 +126,9 @@ export class SideView extends CanvasView {
       this.layerDirty = true;
       this.requestDraw();
     });
+    // refit for a newly loaded item, not when only the point source of the aggregate changes
     effect(() => {
-      this.ed.points();
+      this.ed.loadedPoints();
       this.ed.fitRequest();
       untracked(() => {
         this.fitted = false;
@@ -132,8 +139,10 @@ export class SideView extends CanvasView {
       this.ed.axles();
       this.ed.selectedKey();
       this.settings.view().showPrelabel;
+      this.settings.view().showSelectedPrelabel;
       this.ed.gtGuide();
       this.ed.prelabelAxles();
+      this.ed.selectedPrelabelAxles();
       this.requestDraw();
     });
   }
@@ -202,7 +211,10 @@ export class SideView extends CanvasView {
     ctx.drawImage(this.layer, 0, 0);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawGtGuide(ctx);
-    if (this.settings.view().showPrelabel) this.drawPrelabel(ctx);
+    if (this.settings.view().showPrelabel) this.drawPrelabel(ctx, this.ed.prelabelAxles(), this.pal().prelabel, [3, 4]);
+    if (this.settings.view().showSelectedPrelabel) {
+      this.drawPrelabel(ctx, this.ed.selectedPrelabelAxles(), this.pal().sfPrelabel, [1, 3]);
+    }
     this.drawAxles(ctx);
   }
 
@@ -238,12 +250,12 @@ export class SideView extends CanvasView {
     ctx.restore();
   }
 
-  private drawPrelabel(ctx: CanvasRenderingContext2D): void {
+  private drawPrelabel(ctx: CanvasRenderingContext2D, axles: PrelabelAxle[], color: string, dash: number[]): void {
     ctx.save();
-    ctx.setLineDash([3, 4]);
-    ctx.strokeStyle = this.pal().prelabel;
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1.5;
-    for (const p of this.ed.prelabelAxles()) {
+    for (const p of axles) {
       this.circle(ctx, p.y, p.z, p.radius);
       ctx.stroke();
     }

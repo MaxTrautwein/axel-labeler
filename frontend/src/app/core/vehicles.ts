@@ -10,9 +10,28 @@ export type GtFilter = 'match' | 'mismatch' | 'missing' | 'invalid';
 export const REVIEW_ICON: Record<ReviewStatus, string> = { ok: '✓', not_ok: '✗', bad_data: '⚠', unreviewed: '•' };
 export type Flag = 'lift' | 'frames' | 'stale' | 'prelabel_updated' | 'error' | 'no_pcd';
 
+/** The weighing station's vehicle classes (`vehicle_class` of transform.json), in display order. */
+export const VEHICLE_CLASSES = [
+  'Pkw', 'PkwAnh', 'Lieferwagen', 'Lkw', 'LkwAnh', 'Sattelkraftfahrzeuge', 'Bus', 'Phantom', 'Sonstige',
+] as const;
+/** `none`: no class, or one not in VEHICLE_CLASSES. */
+export type VehicleClass = (typeof VEHICLE_CLASSES)[number] | 'none';
+
+/** Short form for the list and the chips. */
+export const CLASS_SHORT: Record<VehicleClass, string> = {
+  Pkw: 'Pkw', PkwAnh: 'Pkw+A', Lieferwagen: 'Liefer', Lkw: 'Lkw', LkwAnh: 'Lkw+A',
+  Sattelkraftfahrzeuge: 'Sattel', Bus: 'Bus', Phantom: 'Phantom', Sonstige: 'Sonst.', none: '–',
+};
+
+export function classOf(v: VehicleSummary): VehicleClass {
+  const c = v.vehicle_class;
+  return c !== null && (VEHICLE_CLASSES as readonly string[]).includes(c) ? (c as VehicleClass) : 'none';
+}
+
 /** Chip filters: values within a category are OR-ed, categories are AND-ed; empty = all. */
 export interface VehicleFilter {
   search: string;
+  class: VehicleClass[];
   review: ReviewStatus[];
   label: LabelState[];
   gt: GtFilter[];
@@ -23,6 +42,7 @@ export type FilterCategory = Exclude<keyof VehicleFilter, 'search'>;
 
 /** Allowed values per category, in display order. */
 export const FILTER_OPTIONS: { [C in FilterCategory]: readonly VehicleFilter[C][number][] } = {
+  class: [...VEHICLE_CLASSES, 'none'],
   review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
   gt: ['match', 'mismatch', 'missing', 'invalid'],
@@ -31,7 +51,7 @@ export const FILTER_OPTIONS: { [C in FilterCategory]: readonly VehicleFilter[C][
 
 export const FILTER_CATEGORIES = Object.keys(FILTER_OPTIONS) as FilterCategory[];
 
-export const EMPTY_FILTER: VehicleFilter = { search: '', review: [], label: [], gt: [], flag: [] };
+export const EMPTY_FILTER: VehicleFilter = { search: '', class: [], review: [], label: [], gt: [], flag: [] };
 
 function gtMatches(v: VehicleSummary, g: GtFilter): boolean {
   if (g === 'mismatch') return v.gt_state === 'count_mismatch' || v.gt_state === 'gap_mismatch';
@@ -53,6 +73,7 @@ function flagMatches(v: VehicleSummary, f: Flag): boolean {
 export function matches(v: VehicleSummary, f: VehicleFilter): boolean {
   if (!v.has_pcd && !f.flag.includes('no_pcd')) return false;
   if (f.search && !v.id.toLowerCase().includes(f.search.toLowerCase())) return false;
+  if (f.class.length && !f.class.includes(classOf(v))) return false;
   if (f.review.length && !f.review.includes(v.review_status)) return false;
   if (f.label.length && !f.label.includes(v.label_state)) return false;
   if (f.gt.length && !f.gt.some((g) => gtMatches(v, g))) return false;
@@ -67,7 +88,10 @@ export function filterFromParams(get: (key: string) => string | null): VehicleFi
     const values = (get(c) ?? '').split(',').filter((x) => allowed.includes(x));
     return [...new Set(values)] as VehicleFilter[C];
   };
-  return { search: get('search') ?? '', review: pick('review'), label: pick('label'), gt: pick('gt'), flag: pick('flag') };
+  return {
+    search: get('search') ?? '', class: pick('class'), review: pick('review'), label: pick('label'), gt: pick('gt'),
+    flag: pick('flag'),
+  };
 }
 
 export interface FrameGroups {

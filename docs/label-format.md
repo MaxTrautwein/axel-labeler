@@ -43,11 +43,13 @@ As the PCD's y usually starts at 0 on the sensor side, `x_min`/`x_max` are usual
 Nothing else about the transform is assumed: in particular neither snapping to a grid nor a
 particular origin is required. If the PCD came with a `<vehicle_id>.transform.json`, it is copied
 verbatim into `frame.transform`, so the labels can be mapped back to the original sensor frame with
-the transform step's own definition of that file. The labeler does not interpret it.
+the transform step's own definition of that file. The labeler does not interpret it; it only reads
+its `vehicle_class` (if present) to filter the vehicle list.
 
 Single frames (section 2.1) have the same PCD axes. A **selected** frame is registered to the
-aggregate's coordinates, so the aggregate's axles fit it; in an **unselected** frame the vehicle is
-usually at another position along y. Their `frame.transform` is a verbatim copy of
+aggregate's coordinates (exactly if the transform step gives the frames the aggregate's transform),
+so the aggregate's axles fit it; in an **unselected** frame the vehicle is usually at another
+position along y. Their `frame.transform` is a verbatim copy of
 `<vehicle_id>/transform.json`.
 
 ## 2. Label file
@@ -101,7 +103,13 @@ PCD directory, if present:
 <vehicle_id>/frame_<n>.json         optional per-frame metadata, copied verbatim
 <vehicle_id>/transform.json         optional, copied verbatim into frame.transform
 <vehicle_id>/vehicle.json           optional; "selected_frame_ids": [n, …] = the frames fused into the aggregate
+<vehicle_id>/selected_frames.pcd    optional; the selected frames in one cloud, with a per-point
+                                    frame_index (= n); not labeled on its own
 ```
+
+The labeler can show the aggregate with the points of `selected_frames.pcd`. Its axles may therefore
+have been placed on those points; they still refer to the aggregate PCD (`pcd`), which has the same
+coordinates when the transform step applies one transform to the aggregate and its frames.
 
 Other files are ignored. Each single frame is labeled and reviewed on its own, in
 `<labels_dir>/<vehicle_id>/frame_<n>.axles.json`, with the same content as an aggregate's label file

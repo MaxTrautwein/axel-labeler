@@ -3,6 +3,7 @@ import json
 import pytest
 from conftest import (
     AXLE_SPACE,
+    OTHER_SELECTED,
     SELECTED,
     SHIFT_Y,
     TIRE_X,
@@ -11,9 +12,11 @@ from conftest import (
     WHEELS,
     make_points,
     prelabel_doc,
+    selected_prelabel_doc,
     write_pcd,
 )
 
+from axel_labler.fsio import sha256_file
 from axel_labler.model import LabelDoc, LabelEdit, ReviewEdit
 from axel_labler.store import (
     NEW_ETAG,
@@ -173,6 +176,7 @@ def test_index_cache_avoids_rereading(cfg, prelabel, monkeypatch):
 
     monkeypatch.setattr(second, "_read_label_info", boom)
     monkeypatch.setattr(second, "_read_prelabel_info", boom)
+    monkeypatch.setattr(second, "_read_transform_info", boom)
     second.startup()
     assert second.summary(VID).label_state == "prelabeled"
 
@@ -373,3 +377,76 @@ def test_accept_pcd_resets_bad_data(store, prelabel, dirs):
     store.save(VID, edit(doc, status="bad_data"), etag(doc))
     write_pcd(dirs["pcd"] / f"{VID}.pcd", make_points(seed=1))
     assert store.accept_pcd(VID).doc.review.status == "unreviewed"
+
+
+# --- vehicle class --------------------------------------------------------------------------------
+
+
+def test_vehicle_class_from_transform(cfg, dirs, vehicle, frames):
+    transform = {"params": {}, "config": {}, "vehicle_class": "LkwAnh", "speed": 37.4}
+    (dirs["pcd"] / f"{vehicle}.transform.json").write_text(json.dumps(transform))
+    for vid, content in [
+        ("veh-0002", json.dumps({"params": {}, "vehicle_class": None})),
+        ("veh-0003", "not json"),
+        ("veh-0004", None),
+    ]:
+        write_pcd(dirs["pcd"] / f"{vid}.pcd", make_points())
+        if content is not None:
+            (dirs["pcd"] / f"{vid}.transform.json").write_text(content)
+    store = Store(cfg)
+    store.startup()
+    classes = {s.id: s.vehicle_class for s in store.summaries()}
+    assert classes == {VID: "LkwAnh", "veh-0002": None, "veh-0003": None, "veh-0004": None}
+    assert store.summaries()[2].error is None  # an unreadable transform.json is no error
+    assert {f.vehicle_class for f in store.frames(VID)} == {"LkwAnh"}
+    assert store.summary(VID, SELECTED).vehicle_class == "LkwAnh"
+
+    # read again on rescan once the file changed
+    transform["vehicle_class"] = "Sattelkraftfahrzeuge"
+    (dirs["pcd"] / f"{vehicle}.transform.json").write_text(json.dumps(transform))
+    store.rescan()
+    assert store.summary(VID).vehicle_class == "Sattelkraftfahrzeuge"
+
+
+# --- selected_frames.pcd and its prelabel ------------------------------------------------------
+
+
+def test_selected_points(store, selected_frames):
+    points, index = store.selected_points(VID)
+    n = len(make_points())
+    assert len(points) == len(index) == 2 * n
+    assert set(index[:n]) == {SELECTED} and set(index[n:]) == {OTHER_SELECTED}
+    # not a single frame of its own
+    assert [f.frame_index for f in store.frames(VID)] == [SELECTED, UNSELECTED]
+
+
+def test_selected_points_missing_or_without_frame_index(store, frames):
+    with pytest.raises(NotFoundError):
+        store.selected_points(VID)
+    write_pcd(frames / "selected_frames.pcd", make_points())  # no frame_index field
+    with pytest.raises(InvalidError):
+        store.selected_points(VID)
+
+
+def test_selected_prelabel(store, prelabel, selected_frames, dirs):
+    assert store.selected_prelabel(VID) == (None, [])
+    path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(selected_prelabel_doc(sha256_file(selected_frames))))
+    doc, warnings = store.selected_prelabel(VID)
+    assert warnings == [] and [a.y for a in doc.axles] == [9.15, 5.0]
+
+    # compared only: neither imported nor listed, the aggregate keeps its own prelabel
+    opened = store.open(VID).doc
+    assert len(opened.prelabel.document["axles"]) == 3
+    store.rescan()
+    assert store.summary(VID).error is None
+    assert [f.frame_index for f in store.frames(VID)] == [SELECTED, UNSELECTED]
+
+    path.write_text(json.dumps(selected_prelabel_doc("0" * 64)))
+    doc, warnings = store.selected_prelabel(VID)
+    assert doc is not None and "another version" in warnings[0]
+
+    path.write_text(json.dumps(selected_prelabel_doc(frame_index=SELECTED)))
+    doc, warnings = store.selected_prelabel(VID)
+    assert doc is None and warnings[0].startswith("selected-frames prelabel frame_index")

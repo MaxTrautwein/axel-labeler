@@ -13,10 +13,14 @@ export interface ViewSettings {
   /** The same for single frames (they have far more points). */
   framePointSize: number;
   showPrelabel: boolean;
+  /** Overlay of the prelabel of selected_frames.pcd (aggregate only). */
+  showSelectedPrelabel: boolean;
   leftCollapsed: boolean;
   bottomTab: 'section' | '3d' | 'axles';
   /** Axles (frames) tab: colour the points by frame instead of the colour channel. */
   colorFrames: boolean;
+  /** Points the aggregate is shown with: its own, or those of selected_frames.pcd. */
+  aggregatePoints: 'aggregate' | 'selected_frames';
   /** Single frames with fewer points are folded away in the list (selected frames never are). */
   minFramePoints: number;
 }
@@ -35,9 +39,11 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   pointSize: 1,
   framePointSize: 0.5,
   showPrelabel: false,
+  showSelectedPrelabel: false,
   leftCollapsed: false,
   bottomTab: 'section',
   colorFrames: false,
+  aggregatePoints: 'aggregate',
   minFramePoints: 2000,
 };
 
@@ -85,9 +91,11 @@ export function parseSettings(raw: unknown): ViewSettings {
     pointSize: num(r['pointSize'], d.pointSize, 0.25, 5),
     framePointSize: num(r['framePointSize'], d.framePointSize, 0.25, 5),
     showPrelabel: bool(r['showPrelabel'], d.showPrelabel),
+    showSelectedPrelabel: bool(r['showSelectedPrelabel'], d.showSelectedPrelabel),
     leftCollapsed: bool(r['leftCollapsed'], d.leftCollapsed),
     bottomTab: oneOf(r['bottomTab'], ['section', '3d', 'axles'] as const, d.bottomTab),
     colorFrames: bool(r['colorFrames'], d.colorFrames),
+    aggregatePoints: oneOf(r['aggregatePoints'], ['aggregate', 'selected_frames'] as const, d.aggregatePoints),
     minFramePoints: Math.round(num(r['minFramePoints'], d.minFramePoints, 0, 10_000_000)),
   };
 }
@@ -115,6 +123,14 @@ export class SettingsStore {
   readonly view = signal<ViewSettings>(this.defaults());
   readonly modified = computed(() => JSON.stringify(this.view()) !== JSON.stringify(this.defaults()));
   readonly palette = computed(() => PALETTES[this.view().theme]);
+  /** The colour-relevant part of the view settings; JSON equality so other setting changes don't recolour. */
+  readonly colorSpec = computed(
+    () => {
+      const v = this.view();
+      return { colorBy: v.colorBy, scale: v.colorBy === 'reflectivity' ? v.scales.reflectivity : v.scales.x };
+    },
+    { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
   readonly lut = computed(() => buildLut(this.view().colormap, this.view().reverseColormap));
 
   constructor() {

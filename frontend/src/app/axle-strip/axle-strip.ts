@@ -4,12 +4,12 @@ import { FRAME_COLORS } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
 import { SettingsStore } from '../core/settings';
-import { VehicleStore } from '../core/vehicles';
 import { AxleView } from './axle-view';
 
 /**
- * Axles (frames) tab of the aggregate: one close-up per axle, front to back, drawn from the
- * selected single frames; each frame can be switched off to check how well they line up.
+ * Axles (frames) tab of the aggregate: one close-up per axle, front to back, drawn from
+ * `selected_frames.pcd` (the selected single frames in one cloud); each frame can be switched off
+ * to check how well they line up.
  */
 @Component({
   selector: 'app-axle-strip',
@@ -33,10 +33,12 @@ import { AxleView } from './axle-view';
           </label>
           <span class="muted ms-auto">{{ set.points.count.toLocaleString('en-US') }} pts · wheel: zoom · drag: pan · click: select · double-click: fit</span>
         } @else {
-          <span class="muted">This vehicle has no selected single frames.</span>
+          <span class="muted">selected_frames.pcd of this vehicle has no points.</span>
         }
       } @else if (fp.loading()) {
-        <span class="muted">loading {{ fp.loading() }} frames…</span>
+        <span class="muted">loading the selected frames…</span>
+      } @else if (fp.missing()) {
+        <span class="muted">This vehicle has no selected_frames.pcd.</span>
       } @else if (fp.error(); as err) {
         <span class="text-danger">{{ err }}</span>
         <button type="button" class="btn btn-outline-secondary chip" (click)="load()">retry</button>
@@ -70,16 +72,10 @@ export class AxleStrip {
   readonly ed = inject(EditorStore);
   readonly fp = inject(FramePointsStore);
   readonly settings = inject(SettingsStore);
-  private readonly vehicles = inject(VehicleStore);
   readonly colorFrames = computed(() => this.settings.view().colorFrames);
 
-  /** The open aggregate and its selected frames with a PCD (null while its frame list is not there). */
-  private readonly target = computed(() => {
-    const id = this.ed.id();
-    if (!id || this.ed.frame() !== null || this.vehicles.framesOf() !== id) return null;
-    const frames = this.vehicles.frames().filter((f) => f.selected && f.has_pcd).map((f) => f.frame_index!);
-    return { id, frames };
-  });
+  /** The open aggregate (null while a single frame is open). */
+  private readonly target = computed(() => (this.ed.frame() === null ? this.ed.id() : null));
 
   constructor() {
     effect(() => {
@@ -89,8 +85,8 @@ export class AxleStrip {
   }
 
   load(): void {
-    const t = this.target();
-    if (t) void this.fp.load(t.id, t.frames);
+    const id = this.target();
+    if (id) void this.fp.load(id);
   }
 
   frameColor(k: number): string {

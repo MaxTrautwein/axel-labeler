@@ -1,8 +1,17 @@
 import json
 import logging
 
+import numpy as np
 import pytest
-from conftest import SELECTED, UNSELECTED, VID, make_points, write_pcd
+from conftest import (
+    OTHER_SELECTED,
+    SELECTED,
+    UNSELECTED,
+    VID,
+    make_points,
+    selected_prelabel_doc,
+    write_pcd,
+)
 from fastapi.testclient import TestClient
 
 from axel_labler.server import create_app
@@ -175,3 +184,58 @@ def test_export_with_frames(client, frames, dirs):
 
     bad = client.post("/api/export", json={"review_status": "bad_data"}).json()["manifest"]
     assert [(i["vehicle_id"], i["frame_index"]) for i in bad["items"]] == [(VID, None)]
+
+
+def test_selected_frames_points(client, selected_frames):
+    r = client.get(f"/api/vehicles/{VID}/selected-frames/points")
+    assert r.status_code == 200
+    n = 2 * len(make_points())
+    assert int(r.headers["x-point-count"]) == n
+    assert r.headers["x-frames"] == f"{OTHER_SELECTED},{SELECTED}"  # sorted
+    assert len(r.content) == n * 16 + n * 2
+    position = np.frombuffer(r.content, dtype="<u2", offset=n * 16)
+    half = n // 2  # frame 1001 first, then frame 1000 (positions 1 and 0 in X-Frames)
+    assert set(position[:half]) == {1} and set(position[half:]) == {0}
+
+
+def test_selected_frames_same_transform(client, selected_frames, dirs):
+    url = f"/api/vehicles/{VID}/selected-frames/points"
+    assert client.get(url).headers["x-same-transform"] == "0"  # no matrix in either file
+    matrix = [[-1.0, 0.0, 0.0, 1.5], [0.0, -1.0, 0.0, -2.1], [0.0, 0.0, 1.0, 2.0], [0, 0, 0, 1]]
+    (dirs["pcd"] / f"{VID}.transform.json").write_text(json.dumps({"matrix": matrix}))
+    assert client.get(url).headers["x-same-transform"] == "0"  # frames: other transform
+    (selected_frames.parent / "transform.json").write_text(json.dumps({"matrix": matrix}))
+    assert client.get(url).headers["x-same-transform"] == "1"
+
+
+def test_autodepth_on_selected_frames(client, selected_frames):
+    url = f"/api/vehicles/{VID}/autodepth"
+    wheel = {"y": 9.137, "z": 0.512, "radius": 0.5}
+    agg = client.post(url, json=wheel).json()
+    dense = client.post(url, params={"selected_frames": True}, json=wheel).json()
+    assert dense["n_points"] > agg["n_points"]  # two frames' worth of wheel points
+    r = client.post(url, params={"selected_frames": True, "frame": SELECTED}, json=wheel)
+    assert r.status_code == 422
+
+
+def test_selected_frames_points_missing(client, frames):
+    assert client.get(f"/api/vehicles/{VID}/selected-frames/points").status_code == 404
+
+
+def test_selected_prelabel_in_aggregate_response(client, selected_frames, dirs):
+    url = f"/api/vehicles/{VID}"
+    assert client.get(url).json()["selected_prelabel"] is None
+    path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(selected_prelabel_doc("0" * 64)))
+    body = client.get(url).json()
+    assert [a["y"] for a in body["selected_prelabel"]["axles"]] == [9.15, 5.0]
+    assert any("another version of selected_frames.pcd" in w for w in body["warnings"])
+    assert body["doc"]["prelabel"]["document"]["pcd"]["file"] == f"{VID}.pcd"  # not imported
+    frame = client.get(url, params={"frame": SELECTED}).json()
+    assert frame["selected_prelabel"] is None and frame["warnings"] == []
+
+    path.write_text("not json")
+    body = client.get(url).json()
+    assert body["selected_prelabel"] is None
+    assert any(w.startswith("selected-frames prelabel file invalid") for w in body["warnings"])

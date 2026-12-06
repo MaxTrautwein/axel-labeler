@@ -34,7 +34,12 @@ export class View3d implements AfterViewInit, OnDestroy {
   constructor() {
     effect(() => {
       const p = this.ed.points();
-      untracked(() => this.setPoints(p));
+      // the camera is reset for a newly loaded item, not when only the point source changes
+      const loaded = this.ed.loadedPoints();
+      untracked(() => {
+        this.setPoints(p, loaded !== this.cameraFor);
+        this.cameraFor = loaded;
+      });
     });
     effect(() => {
       this.ed.pointColors();
@@ -62,6 +67,7 @@ export class View3d implements AfterViewInit, OnDestroy {
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(this.host.nativeElement);
     this.setPoints(this.ed.points());
+    this.cameraFor = this.ed.loadedPoints();
     this.setAxles();
     this.resize();
   }
@@ -77,7 +83,10 @@ export class View3d implements AfterViewInit, OnDestroy {
     this.renderer?.dispose();
   }
 
-  private setPoints(p: Points | null): void {
+  /** The loaded points the camera was last placed for. */
+  private cameraFor: Points | null = null;
+
+  private setPoints(p: Points | null, placeCamera = true): void {
     if (!this.renderer) return;
     if (this.cloud) {
       this.scene.remove(this.cloud);
@@ -96,6 +105,7 @@ export class View3d implements AfterViewInit, OnDestroy {
     this.cloud = new THREE.Points(geo, new THREE.PointsMaterial({ size: POINT_SIZE_M, vertexColors: true }));
     this.scene.add(this.cloud);
     this.updateColors();
+    if (!placeCamera) return this.render();
     const b = p.bounds;
 
     const center = new THREE.Vector3((b.xMin + b.xMax) / 2, (b.yMin + b.yMax) / 2, (b.zMin + b.zMax) / 2);

@@ -148,6 +148,8 @@ export interface Palette {
   axle: string;
   liftAxle: string;
   prelabel: string;
+  /** Prelabel of selected_frames.pcd. */
+  sfPrelabel: string;
   gt: string;
   histBg: string;
   histBar: string;
@@ -166,6 +168,7 @@ export const PALETTES: Record<Theme, Palette> = {
     axle: '#3fb950',
     liftAxle: '#d2a8ff',
     prelabel: '#f0883e',
+    sfPrelabel: '#f778ba',
     gt: '#58a6ff',
     histBg: '#30363d',
     histBar: '#8b949e',
@@ -182,6 +185,7 @@ export const PALETTES: Record<Theme, Palette> = {
     axle: '#1a7f37',
     liftAxle: '#8250df',
     prelabel: '#bc4c00',
+    sfPrelabel: '#bf3989',
     gt: '#0969da',
     histBg: '#eaeef2',
     histBar: '#57606a',
