@@ -89,30 +89,31 @@ nginx proxies `/api`.
    the selected axle) for the lateral depth. The **3D** tab is for checking the result.
    - The blue dashed circles show where the ground truth expects the regular axles. They are anchored
      at the selected regular axle, otherwise at the front-most one.
-   - **Snap GT** (`G`) moves the other regular axles onto the guide. **Fill from GT** does the same
-     and adds missing axles. With **follow GT** (GT panel) on, moving a regular axle moves the others
-     along at the ground-truth spacing.
+   - **Snap to GT** (`G`) moves the other regular axles onto the guide. **Fill from GT** does the
+     same and adds missing axles. With **Follow GT** (GT panel) on, moving a regular axle moves the
+     others along at the ground-truth spacing.
    - The original prelabel stays in the label file as a reference. **P** shows it as an overlay,
-     and the axle table shows the change against it. **↺** in the axle table reverts one axle;
-     **Reset to prelabel** (prelabel panel) reverts all of them.
-   - **points: aggregate | selected frames** (toolbar, `S`) shows the aggregate with the points of
-     `<uuid>/selected_frames.pcd` instead of its own: the selected frames in one cloud, about nine
-     times denser. You still edit the aggregate's labels, and **Depth** fits on the points you see.
+     and the axle table shows the change against it. The revert button next to it reverts one
+     axle; **Reset to the prelabel** (prelabel panel) reverts all of them.
+   - **Aggregate | Selected frames** (view tools on the side view, `S`) shows the aggregate with the
+     points of `<uuid>/selected_frames.pcd` instead of its own: the selected frames in one cloud,
+     about nine times denser. You still edit the aggregate's labels, and **Fit depth** fits on the
+     points you see.
      Both clouds share their coordinates when the transform step gives the frames the aggregate's
-     transform. If it did not (older output), the side-view legend shows **⚠ other transform**: the
+     transform. If it did not (older output), the side-view legend warns **Other transform**: the
      labels can then be off by a few cm on the selected frames. The choice is a view setting
-     (**Save view as default** keeps it).
+     (**Keep**, under the view tools, makes it the default).
 3. **Single frames.** If the vehicle has single frames, its row in the vehicle list unfolds into
    the aggregate and the frames worth labeling: those with at least the minimum of points (2000 by
-   default; **Settings**) and every selected frame, marked `sel`. The rest, mostly frames with only
+   default; **Settings**) and every selected frame, marked **Selected**. The rest, mostly frames with only
    a few points, is folded away below. Both are ordered by point count, most first. Each row shows
    the review status, the point count and the axle count. `←` / `→` step through the aggregate and
    the listed frames in that order.
-   - The **Axles (frames)** tab (aggregate only) shows one close-up per axle, front to back, in the
+   - The **Axle close-ups** tab (aggregate only) shows one close-up per axle, front to back, in the
      side-view projection. The points come from `<uuid>/selected_frames.pcd`, the selected frames in
      one cloud as the transform step writes it, instead of the aggregate. Use it to check how well
      the frames line up: each point carries its frame, so the chips switch single frames off
-     (**Shift+click** shows only that frame), and **colour by frame** gives each frame its own
+     (**Shift+click** shows only that frame), and **Colour by frame** gives each frame its own
      colour. The close-ups are read-only: wheel zooms, drag pans, a click selects the axle. Many
      axles scroll horizontally.
    - **Selected-frames prelabel.** If the prelabeler also wrote a prelabel for
@@ -123,10 +124,10 @@ nginx proxies `/api`.
      this prelabel. It also pairs each of its axles with the nearest label axle (within 50 cm along
      y) and shows Δy, Δz and Δr; a click on a row selects that label axle.
 
-     If it is the better one, **Use as prelabel** imports it as the aggregate's prelabel: it
+     If it is the better one, **Use as the prelabel** imports it as the aggregate's prelabel: it
      replaces the axles (asking first if they were edited) and becomes the label file's prelabel
      reference, so the change against it is tracked as with any prelabel. The prelabel panel then
-     says "from selected_frames.pcd" and offers **Use the aggregate prelabel** to switch back.
+     says "From selected_frames.pcd" and offers **Use the aggregate prelabel** to switch back.
    - **Copy from aggregate** (Axles panel) puts the aggregate's axles into the open frame (`Ctrl+Z`
      undoes it). In selected frames they fit as they are. In unselected frames the vehicle is
      somewhere else: **Ctrl+drag** an axle to move all axles together.
@@ -138,15 +139,16 @@ nginx proxies `/api`.
    last two. A later edit of the axles resets OK / Not OK to *unreviewed*; Bad data stays. Each frame
    is reviewed independently of its aggregate, so a good frame of a bad aggregate can still be OK.
 
-   The vehicle list filters with chips for the vehicle class (`vehicle_class` of
-   `<uuid>.transform.json`; **–** = none or unknown), review status, label state, ground-truth match
-   and flags (**F frames**: vehicles with labeled single frames; the badge `F<n>` counts them).
-   Each chip shows how many vehicles it would match. Chips in one row combine with *or*, rows with
-   *and*, and the filter is kept in the URL. `↑`/`↓` walk through the filtered list.
+   **Filters** in the vehicle list unfolds chips for the review status, label state, ground-truth
+   match, vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = none or unknown)
+   and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
+   them). Each chip shows how many vehicles it would match. Chips in one group combine with *or*,
+   groups with *and*, and the filter is kept in the URL. Folded, the chosen chips stay visible and
+   a click removes one. `↑`/`↓` walk through the filtered list.
 
    Vehicles without a PCD are hidden; the count line says how many. Such an entry is a label file
    left over after its PCD was removed (opening a vehicle creates its label file; a single frame's
-   is written on its first save). The **no PCD** chip shows them. The files stay on disk, and the
+   is written on its first save). The **PCD missing** chip shows them. The files stay on disk, and the
    export skips them.
 5. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
@@ -155,12 +157,12 @@ nginx proxies `/api`.
    Only label files with the chosen review status (default OK) are exported. Items whose PCD has
    changed since labeling are skipped, and the manifest lists them.
 
-**Settings** (menu ☰, top left) holds the defaults of the view, stored per browser: dark or light
-theme, colormap, point size (one for the aggregate, one for single frames), and the colour scale for lateral x and reflectivity: *auto* stretches
+**Settings** (top bar) holds the defaults of the view, stored per browser: dark, light or the
+system's theme, colormap, point size (one for the aggregate, one for single frames), and the colour scale for lateral x and reflectivity: *auto* stretches
 over the percentiles of each vehicle (reflectivity: logarithmic by default, so a few retroreflectors
-don't wash out the rest); *fixed* uses one range for all vehicles. Changes made in the toolbar last
-for the session unless you click **Save view as default**. The minimum of points for the frame
-list is set there as well.
+don't wash out the rest); *fixed* uses one range for all vehicles. Changes made with the view tools
+of the labeling view last for the session unless you click **Keep** under them. The minimum of
+points for the frame list and the layout (hidden columns, unfolded filters) are set there as well.
 
 Changes are saved with `Ctrl+S`, and automatically when you switch vehicles. If a label file was
 changed elsewhere (for example by the CLI), saving reports a conflict. You can then reload the file
@@ -179,11 +181,12 @@ or overwrite it with your version.
 | `G` | move the other regular axles onto the GT guide |
 | `P`, `Shift+P` | prelabel overlay, selected-frames prelabel overlay |
 | `S` | aggregate: show its own points / the points of `selected_frames.pcd` |
-| `F`, `L` | fit the view, hide/show the vehicle list |
+| `F`, `L`, `R` | fit the view, hide/show the vehicle list, hide/show the label panels |
 | `O`, `N`, `B` | review OK (saves) / Not OK / Bad data (both focus the comment) |
 | `,` `.` | previous / next item of the open vehicle, even with an axle selected |
 | `PageDown` / `PageUp` | next / previous vehicle, even with an axle selected |
 | `Ctrl+S`, `Ctrl+Z`, `Ctrl+Shift+Z` | save, undo, redo |
+| `?` | this list, in the app (also **Shortcuts** in the top bar) |
 
 ## CLI
 

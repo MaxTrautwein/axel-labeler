@@ -2,6 +2,14 @@
 
 Angular UI of Axel Labler. Build, run and test it via Docker; see the repository README.
 
-Styling: Bootstrap 5 (CSS only, bundled from npm through `angular.json`; no Bootstrap JS). Angular
-signals toggle its dropdown, modal and toast classes. `src/styles.css` maps the dark/light theme
-(`data-bs-theme`) and the app colour tokens onto it.
+Styling: Bootstrap 5 (CSS only, bundled from npm through `angular.json`; no Bootstrap JS) with the
+colours, sizes and component looks of the Clear design system in its compact variant (14 px text,
+32 px controls, status always in words or icons, not colour alone).
+
+- `src/styles.css` maps Clear's tokens per theme (`data-bs-theme`: dark, light, or following the
+  system) onto Bootstrap's variables and holds the shared classes: `.c-badge`, `.c-alert`, `.panel`,
+  `.fbar` (floating tool groups), `.seg`. The canvas colours are in `core/colors.ts` `PALETTES`.
+- Icons: `<app-icon name="…">` (`core/icon.ts`), inline outline SVGs; no icon font, no glyphs.
+- Dialogs: `<app-dialog>` and `ConfirmService` (`core/dialog.ts`) instead of `window.confirm()`.
+
+Ideas for later UI work: `UI-NOTES.md`.
