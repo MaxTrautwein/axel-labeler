@@ -18,6 +18,8 @@ export interface ViewSettings {
   leftCollapsed: boolean;
   /** The label panels (right column) are hidden. */
   rightCollapsed: boolean;
+  /** The filter groups of the vehicle list are unfolded. */
+  filtersOpen: boolean;
   bottomTab: 'section' | '3d' | 'axles';
   /** Axles (frames) tab: colour the points by frame instead of the colour channel. */
   colorFrames: boolean;
@@ -44,6 +46,7 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   showSelectedPrelabel: false,
   leftCollapsed: false,
   rightCollapsed: false,
+  filtersOpen: false,
   bottomTab: 'section',
   colorFrames: false,
   aggregatePoints: 'aggregate',
@@ -97,6 +100,7 @@ export function parseSettings(raw: unknown): ViewSettings {
     showSelectedPrelabel: bool(r['showSelectedPrelabel'], d.showSelectedPrelabel),
     leftCollapsed: bool(r['leftCollapsed'], d.leftCollapsed),
     rightCollapsed: bool(r['rightCollapsed'], d.rightCollapsed),
+    filtersOpen: bool(r['filtersOpen'], d.filtersOpen),
     bottomTab: oneOf(r['bottomTab'], ['section', '3d', 'axles'] as const, d.bottomTab),
     colorFrames: bool(r['colorFrames'], d.colorFrames),
     aggregatePoints: oneOf(r['aggregatePoints'], ['aggregate', 'selected_frames'] as const, d.aggregatePoints),

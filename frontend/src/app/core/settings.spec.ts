@@ -29,6 +29,7 @@ describe('parseSettings', () => {
     expect(s.colorFrames).toBe(BUILTIN_SETTINGS.colorFrames);
     expect(s.rightCollapsed).toBe(true);
     expect(parseSettings({ rightCollapsed: 'no' }).rightCollapsed).toBe(false);
+    expect(parseSettings({ filtersOpen: true }).filtersOpen).toBe(true);
     expect(parseSettings({ bottomTab: 'nope', colorFrames: true })).toMatchObject({ bottomTab: 'section', colorFrames: true });
     expect(parseSettings({ aggregatePoints: 'selected_frames' }).aggregatePoints).toBe('selected_frames');
     expect(parseSettings({ aggregatePoints: 'frames' }).aggregatePoints).toBe('aggregate');
