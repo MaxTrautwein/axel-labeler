@@ -1,10 +1,18 @@
 """Runtime configuration from AXEL_* environment variables (Docker) with CLI overrides."""
 
+import logging
 import os
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 ENV_PREFIX = "AXEL_"
+
+
+def setup_logging() -> None:
+    """Log INFO and up to stderr. uvicorn configures only its own loggers, not the root."""
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
 
 
 @dataclass(frozen=True)

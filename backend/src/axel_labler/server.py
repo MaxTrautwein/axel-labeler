@@ -1,11 +1,14 @@
 """FastAPI app (API only; the Angular build is served by nginx)."""
 
+import logging
+import time
+
 from fastapi import Body, FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from axel_labler import __version__
-from axel_labler.config import Config
+from axel_labler.config import Config, setup_logging
 from axel_labler.export import run_export
 from axel_labler.model import (
     ExportManifest,
@@ -15,6 +18,8 @@ from axel_labler.model import (
     VehicleSummary,
 )
 from axel_labler.store import NEW_ETAG, OpenResult, Store, StoreError, etag
+
+log = logging.getLogger(__name__)
 
 
 class VehicleResponse(BaseModel):
@@ -55,9 +60,21 @@ class ExportResponse(BaseModel):
 
 
 def create_app(cfg: Config | None = None) -> FastAPI:
+    # uvicorn logs nothing until this factory returns, and the first scan of a share can be slow
+    setup_logging()
+    t0 = time.monotonic()
     cfg = cfg or Config.from_env()
+    log.info(
+        "axel-labler %s starting: pcd %s, labels %s, prelabels %s, cache %s",
+        __version__,
+        cfg.pcd_dir,
+        cfg.labels_dir,
+        cfg.prelabel_dir,
+        cfg.cache_dir,
+    )
     store = Store(cfg)
     store.startup()
+    log.info("ready: %d vehicles in %.1f s", len(store.summaries()), time.monotonic() - t0)
     app = FastAPI(title="axel-labler", version=__version__)
     app.state.store = store
 

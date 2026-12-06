@@ -72,6 +72,7 @@ VEHICLE_META = "vehicle.json"
 EPS_M = 0.001  # geometry closer than 1 mm counts as unchanged
 FALLBACK_DEPTH_M = 0.3
 READ_THREADS = 16  # small files on a CIFS share: latency-bound, parallel reads are ~15x faster
+PROGRESS_EVERY = 1000  # log progress while reading uncached files
 
 Key = tuple[str, int | None]
 """(vehicle id, frame index); frame None = the aggregate."""
@@ -106,7 +107,7 @@ class OpenResult:
 # ETag of a single frame's doc that has no label file yet; saving with it creates the file
 NEW_ETAG = "new"
 
-log = logging.getLogger("uvicorn.error")  # shows up in the uvicorn log of the container
+log = logging.getLogger(__name__)
 
 
 def etag(doc: LabelDoc) -> str:
@@ -320,6 +321,11 @@ class Store:
     # --- setup / paths ----------------------------------------------------------------------
 
     def startup(self) -> None:
+        log.info(
+            "startup: %d cached file infos; cleaning temp files in %s",
+            len(self._cache.data),
+            self.cfg.labels_dir,
+        )
         self.cfg.labels_dir.mkdir(parents=True, exist_ok=True)
         cleanup_tmp(self.cfg.labels_dir)
         for d in _subdirs(self.cfg.labels_dir):
@@ -376,11 +382,16 @@ class Store:
     # --- index --------------------------------------------------------------------------------
 
     def rescan(self) -> None:
+        t0 = time.monotonic()
+        cfg = self.cfg
         with self.lock:
-            pcds = _scan(self.cfg.pcd_dir, PCD_SUFFIX)
+            log.info("rescan: listing PCDs in %s", cfg.pcd_dir)
+            pcds = _scan(cfg.pcd_dir, PCD_SUFFIX)
             seen: set[str] = set()
-            cfg = self.cfg
+            log.info("rescan: %d PCDs; indexing label files in %s", len(pcds), cfg.labels_dir)
             labels = self._index(cfg.labels_dir, "L", LABEL_SUFFIX, self._read_label_info, seen)
+            if cfg.prelabel_dir is not None:
+                log.info("rescan: indexing prelabel files in %s", cfg.prelabel_dir)
             prelabels = self._index(
                 cfg.prelabel_dir, "P", PRELABEL_SUFFIX, self._read_prelabel_info, seen
             )
@@ -395,6 +406,13 @@ class Store:
                     self._frame_labels.setdefault(vid, set()).add(frame)
             ids = self._pcd_ids | {vid for vid, _ in labels}
             self._summaries = {vid: self._summary((vid, None)) for vid in ids}
+        log.info(
+            "rescan: %d vehicles, %d label / %d prelabel files in %.1f s",
+            len(ids),
+            len(labels),
+            len(prelabels),
+            time.monotonic() - t0,
+        )
 
     def _index(
         self,
@@ -407,7 +425,8 @@ class Store:
         """Info per item in `directory`: from the cache, files not in it are read in parallel."""
         out: dict[Key, dict[str, Any]] = {}
         todo: list[tuple[Key, str, os.stat_result, Path]] = []
-        for key, entry in _scan_items(directory, suffix).items():
+        items = _scan_items(directory, suffix)
+        for key, entry in items.items():
             cache_key = f"{prefix}:{_rel(key, suffix)}"
             seen.add(cache_key)
             try:
@@ -422,13 +441,15 @@ class Store:
                 out[key] = info
         if not todo:
             return out
-        log.info("index: reading %d uncached %s files", len(todo), suffix)
+        log.info("index: reading %d of %d %s files (not cached)", len(todo), len(items), suffix)
         t0 = time.monotonic()
         with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
-            infos = list(pool.map(lambda t: reader(t[3], t[0]), todo))
-        for (key, cache_key, st, _), info in zip(todo, infos, strict=True):
-            self._cache.put(cache_key, st, info)
-            out[key] = info
+            infos = pool.map(lambda t: reader(t[3], t[0]), todo)
+            for i, ((key, cache_key, st, _), info) in enumerate(zip(todo, infos, strict=True), 1):
+                self._cache.put(cache_key, st, info)
+                out[key] = info
+                if i % PROGRESS_EVERY == 0:
+                    log.info("index: read %d / %d %s files", i, len(todo), suffix)
         log.info("index: done in %.1f s", time.monotonic() - t0)
         return out
 

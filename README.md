@@ -46,6 +46,9 @@ docker compose up -d --build
 docker compose down         # stop everything
 ```
 
+`docker compose logs -f api` shows each startup step. The first start on a large share (empty
+cache) can take a while before the UI responds.
+
 `.env` settings:
 
 | Variable | Meaning |

@@ -1,4 +1,5 @@
 import json
+import logging
 
 import pytest
 from conftest import SELECTED, UNSELECTED, VID, make_points, write_pcd
@@ -10,6 +11,14 @@ from axel_labler.server import create_app
 @pytest.fixture
 def client(cfg, prelabel):
     return TestClient(create_app(cfg))
+
+
+def test_startup_logs(cfg, vehicle, caplog):
+    caplog.set_level(logging.INFO)
+    create_app(cfg)
+    assert "starting" in caplog.text
+    assert "rescan: 1 PCDs" in caplog.text
+    assert "ready: 1 vehicles" in caplog.text
 
 
 def test_health_and_config(client):

@@ -2,14 +2,17 @@
 
 import argparse
 import json
+import logging
 from pathlib import Path
 from typing import get_args
 
-from axel_labler.config import Config
+from axel_labler.config import Config, setup_logging
 from axel_labler.model import ReviewStatus, json_schemas
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_SCHEMA_DIR = Path(__file__).resolve().parents[3] / "docs" / "schema"
+
+log = logging.getLogger(__name__)
 
 
 def _add_dirs(p: argparse.ArgumentParser) -> None:
@@ -38,6 +41,7 @@ def write_schemas(out: Path) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    setup_logging()
     parser = argparse.ArgumentParser(prog="axel-labler", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -60,7 +64,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.cmd == "schema":
         for path in write_schemas(args.out):
-            print(f"wrote {path}")
+            log.info("wrote %s", path)
         return
 
     cfg = _config(args)
@@ -70,7 +74,7 @@ def main(argv: list[str] | None = None) -> None:
         from axel_labler.server import create_app
 
         if args.host not in LOCAL_HOSTS:
-            print(f"WARNING: listening on {args.host} without authentication")
+            log.warning("listening on %s without authentication", args.host)
         uvicorn.run(create_app(cfg), host=args.host, port=args.port, workers=1)
         return
 
@@ -80,15 +84,15 @@ def main(argv: list[str] | None = None) -> None:
     store.startup()
     if args.cmd == "import-prelabels":
         result = store.import_all()
-        print(f"imported {result['imported']} prelabel(s)")
+        log.info("imported %d prelabel(s)", result["imported"])
         for f in result["failed"]:
             frame = "" if f["frame_index"] is None else f" frame {f['frame_index']}"
-            print(f"  failed {f['vehicle_id']}{frame}: {f['error']}")
+            log.warning("failed %s%s: %s", f["vehicle_id"], frame, f["error"])
     elif args.cmd == "export":
         from axel_labler.export import run_export
 
         manifest, _folder = run_export(store, args.status)
-        print(f"exported {manifest.count} label file(s) to {manifest.roots.export}")
+        log.info("exported %d label file(s) to %s", manifest.count, manifest.roots.export)
         for s in manifest.skipped:
             frame = "" if s.frame_index is None else f" frame {s.frame_index}"
-            print(f"  skipped {s.vehicle_id}{frame}: {s.reason}")
+            log.warning("skipped %s%s: %s", s.vehicle_id, frame, s.reason)
