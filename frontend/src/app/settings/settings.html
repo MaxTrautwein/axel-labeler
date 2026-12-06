@@ -1,153 +1,166 @@
 <div class="page">
-  <div class="form">
-    <h2>Settings</h2>
-    <p class="muted">
-      Defaults for the labeling view, stored in this browser. Changes apply at once. Changes made in the labeling
-      toolbar only last for the session, unless you keep them there with <i>Save view as default</i>.
-    </p>
+  <nav class="toc" aria-label="Settings sections">
+    @for (s of sections; track s.id) {
+      <a [href]="'#' + s.id" (click)="go($event, s.id)">{{ s.label }}</a>
+    }
+  </nav>
 
-    <section class="card card-body p-2">
-      <h3>Appearance</h3>
-      <div class="field">
-        <span class="name">Theme</span>
-        <div class="btn-group btn-group-sm" role="group" aria-label="Theme">
-          @for (t of themes; track t) {
-            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="d().theme === t" [attr.aria-pressed]="d().theme === t" (click)="set('theme', t)">{{ t }}</button>
+  <div class="form">
+    <div>
+      <h1>Settings</h1>
+      <p class="muted">Defaults for the labeling view, stored in this browser. Changes apply at once. Changes made with the
+        view tools in the labeling view last for the session, unless you choose “Keep” there.</p>
+    </div>
+
+    <section id="appearance" class="panel" tabindex="-1" aria-labelledby="h-appearance">
+      <h2 id="h-appearance">Appearance</h2>
+      <fieldset class="fs">
+        <legend>Theme</legend>
+        <div class="segr">
+          @for (t of themes; track t.value) {
+            <label><input type="radio" name="theme" [checked]="d().theme === t.value" (change)="set('theme', t.value)" /><span>{{ t.label }}</span></label>
           }
         </div>
+      </fieldset>
+      <div class="sizes">
+        <label for="ps-agg">Point size, aggregate</label>
+        <input id="ps-agg" type="range" min="0.25" max="3" step="0.25" [value]="d().pointSize" (input)="set('pointSize', num($event))" />
+        <span class="mono">× {{ d().pointSize.toFixed(2) }}</span>
+        <label for="ps-frame">Point size, frames</label>
+        <input id="ps-frame" type="range" min="0.25" max="3" step="0.25" [value]="d().framePointSize" (input)="set('framePointSize', num($event))" />
+        <span class="mono">× {{ d().framePointSize.toFixed(2) }}</span>
       </div>
-      <label class="field">
-        <span class="name">Point size</span>
-        <input type="range" min="0.25" max="3" step="0.25" [value]="d().pointSize" (input)="set('pointSize', num($event))" />
-        <span class="mono">× {{ d().pointSize }}</span> aggregate
-      </label>
-      <label class="field">
-        <span class="name"></span>
-        <input type="range" min="0.25" max="3" step="0.25" [value]="d().framePointSize" (input)="set('framePointSize', num($event))" />
-        <span class="mono">× {{ d().framePointSize }}</span> single frames
-      </label>
     </section>
 
-    <section class="card card-body p-2">
-      <h3>Point colours</h3>
-      <label class="field">
-        <span class="name">Colour by</span>
-        <select class="form-select form-select-sm w-auto" [value]="d().colorBy" (change)="set('colorBy', $any($event.target).value)">
-          <option value="x">lateral x</option>
-          <option value="reflectivity">reflectivity</option>
-          <option value="none">none</option>
-        </select>
-      </label>
-      <div class="field">
-        <span class="name">Colormap</span>
+    <section id="colours" class="panel" tabindex="-1" aria-labelledby="h-colours">
+      <h2 id="h-colours">Point colours</h2>
+      <fieldset class="fs">
+        <legend>Colour points by</legend>
+        <label class="check"><input type="radio" name="colorBy" [checked]="d().colorBy === 'x'" (change)="set('colorBy', 'x')" />
+          Lateral x <span class="muted">(across the vehicle)</span></label>
+        <label class="check"><input type="radio" name="colorBy" [checked]="d().colorBy === 'reflectivity'" (change)="set('colorBy', 'reflectivity')" />
+          Reflectivity</label>
+        <label class="check"><input type="radio" name="colorBy" [checked]="d().colorBy === 'none'" (change)="set('colorBy', 'none')" />
+          One colour</label>
+      </fieldset>
+      <fieldset class="fs">
+        <legend>Colour map</legend>
         <div class="maps">
           @for (m of colormaps(); track m.name) {
-            <button type="button" class="btn btn-sm btn-outline-secondary map" [class.active]="d().colormap === m.name" (click)="set('colormap', m.name)">
-              <span class="swatch" [style.background]="m.gradient"></span>{{ m.name }}
-            </button>
+            <label class="map" [class.on]="d().colormap === m.name">
+              <input type="radio" name="colormap" [checked]="d().colormap === m.name" (change)="set('colormap', m.name)" />
+              <span class="mname">{{ m.label }}</span>
+              <span class="swatch" [style.background]="m.gradient" aria-hidden="true"></span>
+            </label>
           }
         </div>
-      </div>
-      <label class="field">
-        <span class="name"></span>
-        <input type="checkbox" [checked]="d().reverseColormap" (change)="set('reverseColormap', checked($event))" />
-        reversed
-      </label>
-      <p class="muted small">On the light background the bright end of viridis and plasma is hard to see: use turbo or reverse the map.</p>
+      </fieldset>
+      <label class="check"><input type="checkbox" [checked]="d().reverseColormap" (change)="set('reverseColormap', checked($event))" />
+        Reverse the colour map</label>
+      <p class="muted">On the light theme the bright end of Viridis and Plasma is hard to see. Use Turbo, or reverse the map.</p>
     </section>
 
-    @for (ch of channels; track ch.key) {
-      @let sc = d().scales[ch.key];
-      <section class="card card-body p-2">
-        <h3>{{ ch.label }} scale</h3>
-        <div class="field">
-          <span class="name">Range</span>
-          <div class="btn-group btn-group-sm" role="group" aria-label="Range">
-            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="sc.mode === 'auto'" (click)="scale(ch.key, { mode: 'auto' })"
-              title="Stretch the colours over this vehicle's values">auto (per vehicle)</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="sc.mode === 'fixed'" (click)="scale(ch.key, { mode: 'fixed' })"
-              title="Same range for every vehicle: a colour always means the same value">fixed (all vehicles)</button>
-          </div>
+    <section id="scales" class="panel" tabindex="-1" aria-labelledby="h-scales">
+      <h2 id="h-scales">Colour scales</h2>
+      @for (ch of channels; track ch.key; let last = $last) {
+        @let sc = d().scales[ch.key];
+        <div class="scale">
+          <h3>{{ ch.label }}</h3>
+          <fieldset class="fs">
+            <legend class="visually-hidden">{{ ch.label }} range</legend>
+            <div class="segr">
+              <label title="Stretch the colours over the values of the open vehicle">
+                <input type="radio" [name]="'mode-' + ch.key" [checked]="sc.mode === 'auto'" (change)="scale(ch.key, { mode: 'auto' })" /><span>Per vehicle</span>
+              </label>
+              <label title="The same range for every vehicle: a colour always means the same value">
+                <input type="radio" [name]="'mode-' + ch.key" [checked]="sc.mode === 'fixed'" (change)="scale(ch.key, { mode: 'fixed' })" /><span>Same for all vehicles</span>
+              </label>
+            </div>
+          </fieldset>
+          @if (sc.mode === 'auto') {
+            <div class="inline">
+              <label [for]="'lo-' + ch.key" class="fw-bold">Percentiles</label>
+              <input [id]="'lo-' + ch.key" type="number" class="form-control form-control-sm w-num" min="0" max="100" step="0.5" [value]="sc.lowPct"
+                (change)="scale(ch.key, { lowPct: num($event) })" />
+              <span>to</span>
+              <input type="number" class="form-control form-control-sm w-num" min="0" max="100" step="0.5" [value]="sc.highPct"
+                [attr.aria-label]="ch.label + ' high percentile'" (change)="scale(ch.key, { highPct: num($event) })" />
+              <span class="muted">%. Values outside get the end colours.</span>
+            </div>
+          } @else {
+            <div class="inline">
+              <label [for]="'min-' + ch.key" class="fw-bold">Range</label>
+              <input [id]="'min-' + ch.key" type="number" class="form-control form-control-sm w-num" step="any" [value]="sc.min"
+                (change)="scale(ch.key, { min: num($event) })" />
+              <span>to</span>
+              <input type="number" class="form-control form-control-sm w-num" step="any" [value]="sc.max"
+                [attr.aria-label]="ch.label + ' maximum'" (change)="scale(ch.key, { max: num($event) })" />
+              <span>{{ ch.unit }}</span>
+            </div>
+          }
+          @if (ch.log) {
+            <label class="check"><input type="checkbox" [checked]="sc.log" (change)="scale(ch.key, { log: checked($event) })" />
+              Logarithmic, to keep the common low values apart when a few parts are very reflective</label>
+          }
+          @if (stats(); as st) {
+            <span class="small muted mono">Open vehicle: p1 {{ fmt(ch.key, st[ch.key].p1) }} · median {{ fmt(ch.key, st[ch.key].p50) }} ·
+              p99 {{ fmt(ch.key, st[ch.key].p99) }} · max {{ fmt(ch.key, st[ch.key].max) }} {{ ch.unit }}</span>
+          }
         </div>
-        @if (sc.mode === 'auto') {
-          <label class="field">
-            <span class="name">Percentiles</span>
-            <input type="number" class="form-control form-control-sm" min="0" max="100" step="0.5" [value]="sc.lowPct" (change)="scale(ch.key, { lowPct: num($event) })" />
-            –
-            <input type="number" class="form-control form-control-sm" min="0" max="100" step="0.5" [value]="sc.highPct" (change)="scale(ch.key, { highPct: num($event) })" />
-            <span class="muted small">% (values outside get the end colours)</span>
-          </label>
-        } @else {
-          <label class="field">
-            <span class="name">Min – max</span>
-            <input type="number" class="form-control form-control-sm" step="any" [value]="sc.min" (change)="scale(ch.key, { min: num($event) })" />
-            –
-            <input type="number" class="form-control form-control-sm" step="any" [value]="sc.max" (change)="scale(ch.key, { max: num($event) })" />
-            <span class="muted small">{{ ch.unit }}</span>
-          </label>
+        @if (!last) {
+          <hr />
         }
-        @if (ch.log) {
-          <label class="field">
-            <span class="name"></span>
-            <input type="checkbox" [checked]="sc.log" (change)="scale(ch.key, { log: checked($event) })" />
-            logarithmic <span class="muted small">(keeps the common low values apart when a few parts are very reflective)</span>
-          </label>
-        }
-        @if (stats(); as st) {
-          <p class="muted small">
-            Open vehicle: p1 {{ fmt(ch.key, st[ch.key].p1) }} · median {{ fmt(ch.key, st[ch.key].p50) }} ·
-            p99 {{ fmt(ch.key, st[ch.key].p99) }} · max {{ fmt(ch.key, st[ch.key].max) }} {{ ch.unit }}
-          </p>
-        }
-      </section>
-    }
-
-    <section class="card card-body p-2">
-      <h3>Single frames</h3>
-      <label class="field">
-        <span class="name">Minimum points</span>
-        <input type="number" class="form-control form-control-sm w-auto" min="0" step="100" [value]="d().minFramePoints"
-          (change)="minPoints($event)" />
-      </label>
-      <p class="muted small">Frames with fewer points are folded away in the vehicle list and skipped by
-        <kbd>←</kbd> <kbd>→</kbd>. Selected frames (fused into the aggregate) are always listed.</p>
+      }
     </section>
 
-    <section class="card card-body p-2">
-      <h3>Layout</h3>
-      <label class="field">
-        <input type="checkbox" [checked]="d().leftCollapsed" (change)="set('leftCollapsed', checked($event))" />
-        hide the vehicle list <kbd>L</kbd>
-      </label>
-      <label class="field">
-        <input type="checkbox" [checked]="d().showPrelabel" (change)="set('showPrelabel', checked($event))" />
-        show the prelabel overlay <kbd>P</kbd>
-      </label>
-      <label class="field">
-        <input type="checkbox" [checked]="d().colorFrames" (change)="set('colorFrames', checked($event))" />
-        colour the axle close-ups by frame
-      </label>
-      <label class="field">
-        <span class="name">Bottom view</span>
-        <select class="form-select form-select-sm w-auto" [value]="d().bottomTab" (change)="set('bottomTab', $any($event.target).value)">
+    <section id="frames" class="panel" tabindex="-1" aria-labelledby="h-frames">
+      <h2 id="h-frames">Single frames</h2>
+      <div class="field">
+        <label for="min-points" class="fw-bold">Minimum points</label>
+        <input id="min-points" type="number" class="form-control form-control-sm w-wide" min="0" step="100" [value]="d().minFramePoints"
+          aria-describedby="min-points-hint" (change)="minPoints($event)" />
+        <span id="min-points-hint" class="muted">Frames with fewer points fold away in the vehicle list and <kbd>←</kbd> <kbd>→</kbd>
+          skip them. Selected frames (fused into the aggregate) are always listed.</span>
+      </div>
+    </section>
+
+    <section id="layout" class="panel" tabindex="-1" aria-labelledby="h-layout">
+      <h2 id="h-layout">Layout</h2>
+      <label class="check"><input type="checkbox" [checked]="d().leftCollapsed" (change)="set('leftCollapsed', checked($event))" />
+        Hide the vehicle list <kbd>L</kbd></label>
+      <label class="check"><input type="checkbox" [checked]="d().rightCollapsed" (change)="set('rightCollapsed', checked($event))" />
+        Hide the label panels <kbd>R</kbd></label>
+      <label class="check"><input type="checkbox" [checked]="d().filtersOpen" (change)="set('filtersOpen', checked($event))" />
+        Unfold the filters of the vehicle list</label>
+      <label class="check"><input type="checkbox" [checked]="d().showPrelabel" (change)="set('showPrelabel', checked($event))" />
+        Show the prelabel overlay <kbd>P</kbd></label>
+      <label class="check"><input type="checkbox" [checked]="d().colorFrames" (change)="set('colorFrames', checked($event))" />
+        Colour the axle close-ups by frame</label>
+      <div class="inline">
+        <label for="lower-view" class="fw-bold">Lower view</label>
+        <select id="lower-view" class="form-select form-select-sm w-auto" [value]="d().bottomTab" (change)="set('bottomTab', $any($event.target).value)">
           <option value="section">Section (depth)</option>
           <option value="3d">3D</option>
-          <option value="axles">Axles (frames)</option>
+          <option value="axles">Axle close-ups</option>
         </select>
-      </label>
+      </div>
     </section>
 
-    <div class="d-flex justify-content-end">
+    <div class="foot">
+      <span class="muted">Saved in this browser only.</span>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="resetAll()">Reset all to built-in defaults</button>
     </div>
   </div>
 
-  <div class="preview">
-    <div class="preview-head muted small">Preview{{ ed.id() ? ': ' + ed.id() : '' }}</div>
-    @if (ed.points()) {
-      <app-side-view class="pv" [tools]="false" />
-    } @else {
-      <div class="empty muted">Open a vehicle in the labeling view to see a preview here.</div>
-    }
-  </div>
+  <aside class="preview" aria-labelledby="h-preview">
+    <h2 id="h-preview">Preview</h2>
+    <span class="small muted mono">{{ previewName() }}</span>
+    <div class="pv-box">
+      @if (ed.points()) {
+        <app-side-view class="pv" [tools]="false" />
+      } @else {
+        <div class="empty muted">Open a vehicle in the labeling view to see a preview here.</div>
+      }
+    </div>
+  </aside>
 </div>

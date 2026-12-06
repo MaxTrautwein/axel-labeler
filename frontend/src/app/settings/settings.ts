@@ -3,7 +3,7 @@ import { Component, computed, inject } from '@angular/core';
 import { COLORMAP_NAMES, ChannelScale, buildLut, channelStats } from '../core/colors';
 import { ConfirmService } from '../core/dialog';
 import { EditorStore } from '../core/editor';
-import { ScaleChannel, SettingsStore, ViewSettings } from '../core/settings';
+import { ScaleChannel, SettingsStore, ThemeSetting, ViewSettings } from '../core/settings';
 import { SideView } from '../side-view/side-view';
 
 /** Defaults of the labeling view, stored in this browser; the side view of the open vehicle is the preview. */
@@ -19,18 +19,49 @@ export class Settings {
   private readonly confirm = inject(ConfirmService);
   readonly d = this.settings.defaults;
 
-  readonly themes = ['dark', 'light'] as const;
+  readonly sections = [
+    { id: 'appearance', label: 'Appearance' },
+    { id: 'colours', label: 'Point colours' },
+    { id: 'scales', label: 'Colour scales' },
+    { id: 'frames', label: 'Single frames' },
+    { id: 'layout', label: 'Layout' },
+  ];
+  readonly themes: { value: ThemeSetting; label: string }[] = [
+    { value: 'system', label: 'Follow the system' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ];
   readonly channels = [
     { key: 'reflectivity', label: 'Reflectivity', unit: '', log: true },
     { key: 'x', label: 'Lateral x', unit: 'm', log: false },
   ] as const;
   readonly colormaps = computed(() =>
-    COLORMAP_NAMES.map((name) => ({ name, gradient: buildLut(name, this.d().reverseColormap).gradient })),
+    COLORMAP_NAMES.map((name) => ({
+      name,
+      label: name[0].toUpperCase() + name.slice(1),
+      gradient: buildLut(name, this.d().reverseColormap).gradient,
+    })),
   );
   readonly stats = computed(() => {
     const p = this.ed.points();
     return p ? { x: channelStats(p, 'x'), reflectivity: channelStats(p, 'reflectivity') } : null;
   });
+
+  /** "3f9a2c71 · aggregate" of the open item. */
+  readonly previewName = computed(() => {
+    const id = this.ed.id();
+    if (!id) return '';
+    const f = this.ed.frame();
+    return `${id.slice(0, 8)} · ${f === null ? 'aggregate' : `frame ${f}`}`;
+  });
+
+  /** Section menu: scroll there (a plain #fragment link would go through the router). */
+  go(e: Event, id: string): void {
+    e.preventDefault();
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    el?.focus({ preventScroll: true });
+  }
 
   set<K extends keyof ViewSettings>(key: K, value: ViewSettings[K]): void {
     this.settings.patchDefaults({ [key]: value } as Partial<ViewSettings>);

@@ -2,8 +2,11 @@ import { Injectable, computed, effect, signal } from '@angular/core';
 
 import { COLORMAP_NAMES, ChannelScale, ColorBy, ColormapName, PALETTES, Theme, buildLut } from './colors';
 
+/** `system`: follow the operating system (prefers-color-scheme). */
+export type ThemeSetting = Theme | 'system';
+
 export interface ViewSettings {
-  theme: Theme;
+  theme: ThemeSetting;
   colormap: ColormapName;
   reverseColormap: boolean;
   colorBy: ColorBy;
@@ -86,7 +89,7 @@ export function parseSettings(raw: unknown): ViewSettings {
   const scales = r['scales'] as Record<string, Raw> | undefined;
   const d = BUILTIN_SETTINGS;
   return {
-    theme: oneOf(r['theme'], ['dark', 'light'] as const, d.theme),
+    theme: oneOf(r['theme'], ['dark', 'light', 'system'] as const, d.theme),
     colormap: oneOf(r['colormap'], COLORMAP_NAMES, d.colormap),
     reverseColormap: bool(r['reverseColormap'], d.reverseColormap),
     colorBy: oneOf(r['colorBy'], ['x', 'reflectivity', 'none'] as const, d.colorBy),
@@ -130,7 +133,14 @@ export class SettingsStore {
   readonly defaults = signal<ViewSettings>(load());
   readonly view = signal<ViewSettings>(this.defaults());
   readonly modified = computed(() => JSON.stringify(this.view()) !== JSON.stringify(this.defaults()));
-  readonly palette = computed(() => PALETTES[this.view().theme]);
+  /** The OS asks for a dark theme (tracked live; dark when the browser cannot tell). */
+  private readonly systemDark = signal(true);
+  /** The theme in use: the setting, or the OS's for `system`. */
+  readonly theme = computed<Theme>(() => {
+    const t = this.view().theme;
+    return t === 'system' ? (this.systemDark() ? 'dark' : 'light') : t;
+  });
+  readonly palette = computed(() => PALETTES[this.theme()]);
   /** The colour-relevant part of the view settings; JSON equality so other setting changes don't recolour. */
   readonly colorSpec = computed(
     () => {
@@ -142,8 +152,13 @@ export class SettingsStore {
   readonly lut = computed(() => buildLut(this.view().colormap, this.view().reverseColormap));
 
   constructor() {
+    const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    if (media) {
+      this.systemDark.set(media.matches);
+      media.addEventListener('change', (e) => this.systemDark.set(e.matches));
+    }
     effect(() => {
-      document.documentElement.dataset['bsTheme'] = this.view().theme;
+      document.documentElement.dataset['bsTheme'] = this.theme();
     });
   }
 

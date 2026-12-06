@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 
 import { BUILTIN_SETTINGS, STORAGE_KEY, SettingsStore, parseSettings } from './settings';
 
@@ -30,6 +31,8 @@ describe('parseSettings', () => {
     expect(s.rightCollapsed).toBe(true);
     expect(parseSettings({ rightCollapsed: 'no' }).rightCollapsed).toBe(false);
     expect(parseSettings({ filtersOpen: true }).filtersOpen).toBe(true);
+    expect(parseSettings({ theme: 'system' }).theme).toBe('system');
+    expect(parseSettings({ theme: 'blue' }).theme).toBe('dark');
     expect(parseSettings({ bottomTab: 'nope', colorFrames: true })).toMatchObject({ bottomTab: 'section', colorFrames: true });
     expect(parseSettings({ aggregatePoints: 'selected_frames' }).aggregatePoints).toBe('selected_frames');
     expect(parseSettings({ aggregatePoints: 'frames' }).aggregatePoints).toBe('aggregate');
@@ -56,6 +59,26 @@ describe('SettingsStore', () => {
     store.saveViewAsDefault();
     expect(store.modified()).toBe(false);
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).colorBy).toBe('reflectivity');
+  });
+
+  it('follows the system theme when asked to', () => {
+    let listener: ((e: { matches: boolean }) => void) | undefined;
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: (_: string, fn: (e: { matches: boolean }) => void) => (listener = fn),
+    });
+    try {
+      const store = TestBed.inject(SettingsStore);
+      expect(store.theme()).toBe('dark');
+      store.patchView({ theme: 'system' });
+      expect(store.theme()).toBe('light');
+      listener!({ matches: true });
+      expect(store.theme()).toBe('dark');
+      expect(store.palette().background).toBe('#0a0c0f');
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('applies default changes to the live view and persists them', () => {

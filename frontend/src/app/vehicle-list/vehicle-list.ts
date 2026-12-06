@@ -226,7 +226,7 @@ function badgesOf(v: VehicleSummary): Badge[] {
   `,
   styles: `
     :host { display: flex; flex-direction: column; min-height: 0; }
-    .filters { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; max-height: 60%; overflow-y: auto; flex: none; }
+    .filters { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; max-height: 60%; overflow-y: auto; flex: none; }
     .search { position: relative; }
     .search app-icon { position: absolute; left: 10px; top: 8px; color: var(--muted); pointer-events: none; }
     .search input { padding-left: 32px; }
@@ -244,7 +244,7 @@ function badgesOf(v: VehicleSummary): Badge[] {
     .chip .n { font: 12px var(--mono); color: var(--muted); }
     .count { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
     .count b { color: var(--fg); }
-    .list { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); }
+    .list { position: relative; flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); }
     .row, .sub, .more {
       display: flex; width: 100%; border: 0; background: none; color: var(--fg); text-align: left; padding: 8px 12px;
     }

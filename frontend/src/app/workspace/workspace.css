@@ -1,6 +1,7 @@
 :host { display: block; height: 100%; }
 /* three full-height columns; on a narrow window the right one drops below the views (the page scrolls) */
-.ws { display: flex; flex-wrap: wrap; align-content: flex-start; height: 100%; overflow-y: auto; }
+/* scroll containers are positioned, so absolutely positioned descendants (.visually-hidden) stay inside */
+.ws { position: relative; display: flex; flex-wrap: wrap; align-content: flex-start; height: 100%; overflow-y: auto; }
 .left, .center, .right { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .left { flex: 1 0 300px; max-width: 100%; border-right: 1px solid var(--border); background: var(--bg-raised); }
 .center { flex: 999 1 560px; min-width: 0; }
@@ -9,7 +10,7 @@
 .left app-vehicle-list { flex: 1; min-height: 0; }
 .col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 0; }
 .col-head h2 { margin: 0; font-size: 16px; line-height: 24px; }
-.panels { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.panels { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 
 /* item header: one line; the ID gives way (ellipsis) */
 .item-head {
