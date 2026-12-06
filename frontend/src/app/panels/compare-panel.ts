@@ -39,8 +39,8 @@ interface SummaryRow {
           <h3 title="Prelabel of selected_frames.pcd, the selected single frames in one cloud (compared only, never imported)">
             Selected-frames prelabel
           </h3>
-          <label class="form-check small mb-0">
-            <input type="checkbox" class="form-check-input" [checked]="settings.view().showSelectedPrelabel"
+          <label class="check small">
+            <input type="checkbox" [checked]="settings.view().showSelectedPrelabel"
               (change)="settings.patchView({ showSelectedPrelabel: !settings.view().showSelectedPrelabel })" />
             overlay <kbd>⇧P</kbd>
           </label>

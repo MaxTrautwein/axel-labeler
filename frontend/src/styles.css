@@ -1,53 +1,85 @@
 /*
- * Bootstrap (CSS only, bundled from npm via angular.json) provides the components. Here:
- * - Bootstrap's surface colours per theme (data-bs-theme, set by SettingsStore),
- * - app tokens: aliases of Bootstrap's variables plus the domain colours,
- * - small app-wide rules. The canvas colours are in core/colors.ts PALETTES.
+ * Bootstrap (CSS only, bundled from npm via angular.json) provides the base components. Here:
+ * - the Clear design tokens per theme (data-bs-theme, set by SettingsStore), mapped onto
+ *   Bootstrap's variables and the app's own aliases,
+ * - small app-wide rules (compact variant: 14 px body, 32 px controls).
+ * The canvas colours are in core/colors.ts PALETTES.
  */
 [data-bs-theme='dark'] {
-  --bs-body-bg: #0d1117;
-  --bs-body-bg-rgb: 13, 17, 23;
-  --bs-body-color: #e6edf3;
-  --bs-body-color-rgb: 230, 237, 243;
-  --bs-emphasis-color: #ffffff;
-  --bs-secondary-color: #8b949e;
-  --bs-secondary-bg: #1c2128;
-  --bs-tertiary-bg: #161b22;
-  --bs-border-color: #30363d;
-  --bs-link-color: #58a6ff;
-  --bs-link-hover-color: #79c0ff;
-  --bs-link-color-rgb: 88, 166, 255;
-  --bs-link-hover-color-rgb: 121, 192, 255;
+  --bs-body-bg: #0f1216;
+  --bs-body-bg-rgb: 15, 18, 22;
+  --bs-body-color: #e8ebef;
+  --bs-body-color-rgb: 232, 235, 239;
+  --bs-emphasis-color: #e8ebef;
+  --bs-heading-color: inherit;
+  --bs-secondary-color: #a1aab6;
+  --bs-secondary-bg: #0a0c0f;
+  --bs-tertiary-bg: #181c22;
+  --bs-border-color: #2c323b;
+  --bs-border-color-translucent: #2c323b;
+  --bs-primary: #6ea2ff;
+  --bs-primary-rgb: 110, 162, 255;
+  --bs-link-color: #6ea2ff;
+  --bs-link-hover-color: #8db6ff;
+  --bs-link-color-rgb: 110, 162, 255;
+  --bs-link-hover-color-rgb: 141, 182, 255;
 
-  --bg-sel: #1f2a37;
-  --accent: #58a6ff;
-  --good: #3fb950;
-  --bad: #f85149;
-  --warn: #d29922;
-  --lift: #d2a8ff;
-  --on-status: #0d1117;
-  --canvas-bg: #0d1117;
-  --overlay-bg: rgba(13, 17, 23, 0.75);
+  --border-strong: #6c7583;
+  --accent: #6ea2ff;
+  --accent-hover: #8db6ff;
+  --on-accent: #0a1424;
+  --bg-sel: #1a2840;
+  --focus: #8db6ff;
+  --good: #4dc48b;
+  --bad: #ff8b7b;
+  --warn: #f0b84a;
+  --good-soft: #12291e;
+  --bad-soft: #3a1915;
+  --warn-soft: #2d2310;
+  --on-danger: #1f0a07;
+  --lift: #c4a3ff;
+  --on-status: #0a1424;
+  --canvas-bg: #0a0c0f;
+  --overlay-bg: rgba(24, 28, 34, 0.85);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 [data-bs-theme='light'] {
-  --bs-body-bg: #f6f8fa;
-  --bs-body-bg-rgb: 246, 248, 250;
-  --bs-body-color: #1f2328;
-  --bs-body-color-rgb: 31, 35, 40;
-  --bs-secondary-color: #656d76;
-  --bs-secondary-bg: #eaeef2;
+  --bs-body-bg: #f6f7f9;
+  --bs-body-bg-rgb: 246, 247, 249;
+  --bs-body-color: #14181e;
+  --bs-body-color-rgb: 20, 24, 30;
+  --bs-emphasis-color: #14181e;
+  --bs-heading-color: inherit;
+  --bs-secondary-color: #515a67;
+  --bs-secondary-bg: #eceef2;
   --bs-tertiary-bg: #ffffff;
-  --bs-border-color: #d0d7de;
+  --bs-border-color: #d6dae1;
+  --bs-border-color-translucent: #d6dae1;
+  --bs-primary: #1a5fd0;
+  --bs-primary-rgb: 26, 95, 208;
+  --bs-link-color: #1a5fd0;
+  --bs-link-hover-color: #154ea9;
+  --bs-link-color-rgb: 26, 95, 208;
+  --bs-link-hover-color-rgb: 21, 78, 169;
 
-  --bg-sel: #ddf4ff;
-  --accent: #0969da;
-  --good: #1a7f37;
-  --bad: #cf222e;
-  --warn: #9a6700;
-  --lift: #8250df;
+  --border-strong: #7d8695;
+  --accent: #1a5fd0;
+  --accent-hover: #154ea9;
+  --on-accent: #ffffff;
+  --bg-sel: #e7eefc;
+  --focus: #1a5fd0;
+  --good: #17754b;
+  --bad: #c2311e;
+  --warn: #8a5600;
+  --good-soft: #e3f3ea;
+  --bad-soft: #fcebe8;
+  --warn-soft: #fcf1d9;
+  --on-danger: #ffffff;
+  --lift: #7a4fc9;
   --on-status: #ffffff;
-  --canvas-bg: #ffffff;
+  --canvas-bg: #eceef2;
   --overlay-bg: rgba(255, 255, 255, 0.85);
+  --shadow-raised: 0 1px 2px rgba(20, 24, 30, 0.08), 0 2px 8px rgba(20, 24, 30, 0.06);
 }
 [data-bs-theme] {
   --bg: var(--bs-body-bg);
@@ -59,47 +91,97 @@
   --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
-/* compact: all Bootstrap sizes are rem-based */
+/* compact: all Bootstrap sizes are rem-based; 14/20 body, 12/16 captions */
 html { font-size: 14px; }
 html, body { height: 100%; }
-body { --bs-body-line-height: 1.4; }
+body { --bs-body-line-height: 1.4286; }
+h1, h2, h3, h4, h5, h6 { font-weight: 700; }
+b, strong, th { font-weight: 700; }
 
-/* the neutral button of the app: body text colour, app border, selected = accent */
+/* one focus ring for everything; Bootstrap's focus shadows would double it */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.btn:focus-visible, .form-control:focus, .form-select:focus, .btn-close:focus { box-shadow: none; }
+input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--accent); }
+input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; margin: 0; flex: none; }
+/* a checkbox with its text */
+.check { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+
+/* buttons: bold, 8 px radius; small = 32 px tall at 14 px */
+.btn { white-space: nowrap; --bs-btn-font-weight: 700; --bs-btn-border-radius: 8px; }
+.btn-sm { --bs-btn-padding-y: 5px; --bs-btn-padding-x: 12px; --bs-btn-font-size: 14px; --bs-btn-border-radius: 8px; line-height: 20px; }
+.btn-primary {
+  --bs-btn-color: var(--on-accent);
+  --bs-btn-bg: var(--accent);
+  --bs-btn-border-color: var(--accent);
+  --bs-btn-hover-color: var(--on-accent);
+  --bs-btn-hover-bg: var(--accent-hover);
+  --bs-btn-hover-border-color: var(--accent-hover);
+  --bs-btn-active-color: var(--on-accent);
+  --bs-btn-active-bg: var(--accent-hover);
+  --bs-btn-active-border-color: var(--accent-hover);
+  --bs-btn-disabled-color: var(--on-accent);
+  --bs-btn-disabled-bg: var(--accent);
+  --bs-btn-disabled-border-color: var(--accent);
+}
+.btn-danger {
+  --bs-btn-color: var(--on-danger);
+  --bs-btn-bg: var(--bad);
+  --bs-btn-border-color: var(--bad);
+  --bs-btn-hover-color: var(--on-danger);
+  --bs-btn-hover-bg: var(--bad);
+  --bs-btn-hover-border-color: var(--bad);
+  --bs-btn-active-color: var(--on-danger);
+  --bs-btn-active-bg: var(--bad);
+  --bs-btn-active-border-color: var(--bad);
+}
+.btn-danger:hover { filter: brightness(0.92); }
+/* the neutral button of the app: body text colour, strong edge, selected = accent */
 .btn-outline-secondary {
   --bs-btn-color: var(--fg);
-  --bs-btn-border-color: var(--border);
+  --bs-btn-bg: var(--bg-raised);
+  --bs-btn-border-color: var(--border-strong);
   --bs-btn-hover-color: var(--fg);
   --bs-btn-hover-bg: var(--bg-hover);
-  --bs-btn-hover-border-color: var(--muted);
+  --bs-btn-hover-border-color: var(--border-strong);
   --bs-btn-active-color: var(--fg);
   --bs-btn-active-bg: var(--bg-sel);
   --bs-btn-active-border-color: var(--accent);
   --bs-btn-disabled-color: var(--fg);
-  --bs-btn-disabled-border-color: var(--border);
+  --bs-btn-disabled-bg: var(--bg-raised);
+  --bs-btn-disabled-border-color: var(--border-strong);
 }
-.btn { white-space: nowrap; }
+.btn-link { --bs-btn-font-weight: 400; }
+
+/* inputs: strong edge, 32 px (sm) */
+.form-control, .form-select {
+  background-color: var(--bg-raised); border-color: var(--border-strong); color: var(--fg); border-radius: 8px;
+}
+.form-control:focus, .form-select:focus { background-color: var(--bg-raised); border-color: var(--border-strong); color: var(--fg); }
+.form-control-sm { min-height: 32px; padding: 5px 8px; font-size: 14px; line-height: 20px; border-radius: 8px; }
+.form-select-sm { padding: 5px 32px 5px 8px; font-size: 14px; line-height: 20px; border-radius: 8px; background-position: right 8px center; }
+.form-control::placeholder { color: var(--muted); }
 
 input[type='number'] { font-family: var(--mono); appearance: textfield; -moz-appearance: textfield; }
 input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 code, .mono { font-family: var(--mono); }
 code { color: inherit; }
 kbd {
-  font-family: var(--mono); font-size: 11px; padding: 0 3px; border-radius: 3px;
-  border: 1px solid var(--border); background: none; color: var(--muted);
+  font-family: var(--mono); font-size: 12px; line-height: 16px; padding: 0 4px; border-radius: 4px;
+  border: 1px solid var(--border-strong); background: none; color: var(--muted); font-weight: 400;
 }
-.small { font-size: 12px; }
+.small { font-size: 12px; line-height: 16px; }
 .muted { color: var(--muted); }
 .warn { color: var(--warn); }
 
 /* side panels */
 .panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.panel-head h3 { margin: 0; font-size: 1rem; font-weight: 600; flex: 1; }
+.panel-head h3 { margin: 0; font-size: 1rem; font-weight: 700; flex: 1; }
 .card p { margin: 4px 0; }
 .table { --bs-table-bg: transparent; --bs-table-color: var(--fg); --bs-table-active-bg: var(--bg-sel); --bs-table-hover-bg: var(--bg-hover); }
-.notice { border: 1px solid var(--warn); border-radius: 5px; padding: 6px 8px; margin-top: 6px; color: var(--warn); }
+.notice { border: 1px solid var(--warn); border-radius: 8px; padding: 6px 8px; margin-top: 6px; color: var(--warn); }
 
 /* domain badges (vehicle list, GT panel, filter chips) */
-.badge { font-weight: 500; border: 1px solid var(--border); color: var(--muted); }
+.badge { font-weight: 700; border: 1px solid var(--border); color: var(--muted); border-radius: 4px; }
 .gt-match { color: var(--good); border-color: var(--good); }
 .gt-count_mismatch, .gt-gap_mismatch, .gt-mismatch { color: var(--bad); border-color: var(--bad); }
 .gt-invalid { color: var(--warn); border-color: var(--warn); }

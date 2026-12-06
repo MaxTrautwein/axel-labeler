@@ -12,8 +12,8 @@ import { confirmReplace } from './compare-panel';
     <section class="card card-body p-2">
       <header class="panel-head">
         <h3>Prelabel</h3>
-        <label class="form-check small mb-0">
-          <input type="checkbox" class="form-check-input" [checked]="settings.view().showPrelabel"
+        <label class="check small">
+          <input type="checkbox" [checked]="settings.view().showPrelabel"
             (change)="settings.patchView({ showPrelabel: !settings.view().showPrelabel })" />
           overlay <kbd>P</kbd>
         </label>

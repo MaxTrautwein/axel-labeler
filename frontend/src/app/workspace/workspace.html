@@ -55,9 +55,9 @@
       @if (ed.points()) {
         <label class="small xfilter d-flex align-items-center gap-1" title="Show only points in this lateral range (hides far-side clutter)">
           x
-          <input type="range" class="form-range" [min]="xRange().min" [max]="xRange().max" step="0.01"
+          <input type="range" [min]="xRange().min" [max]="xRange().max" step="0.01"
             [value]="ed.xFilter()?.[0] ?? xRange().min" (input)="setXFilter(0, $event)" />
-          <input type="range" class="form-range" [min]="xRange().min" [max]="xRange().max" step="0.01"
+          <input type="range" [min]="xRange().min" [max]="xRange().max" step="0.01"
             [value]="ed.xFilter()?.[1] ?? xRange().max" (input)="setXFilter(1, $event)" />
           <span class="mono">{{ (ed.xFilter()?.[0] ?? xRange().min).toFixed(2) }}–{{ (ed.xFilter()?.[1] ?? xRange().max).toFixed(2) }}</span>
         </label>

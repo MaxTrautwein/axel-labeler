@@ -44,8 +44,8 @@ const STATE_LABEL = {
               title="Move/create regular axles at the GT spacing, anchored like the guide (selected axle, else the front-most)">
               Fill from GT
             </button>
-            <label class="form-check small mb-0" title="Moving a regular axle moves the other regular axles along at the GT spacing">
-              <input type="checkbox" class="form-check-input" [checked]="ed.followGt()" (change)="ed.followGt.set(!ed.followGt())" />
+            <label class="check small" title="Moving a regular axle moves the other regular axles along at the GT spacing">
+              <input type="checkbox" [checked]="ed.followGt()" (change)="ed.followGt.set(!ed.followGt())" />
               follow GT
             </label>
             <span class="muted small">tolerance ±{{ (app.config().gt_tolerance_m * 100).toFixed(0) }} cm</span>

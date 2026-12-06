@@ -155,7 +155,7 @@ export class SectionView extends CanvasView {
     });
 
     // edges
-    ctx.font = '11px ui-monospace, monospace';
+    ctx.font = '12px ui-monospace, monospace';
     for (const [edge, sx] of [['x_min', x0], ['x_max', x1]] as const) {
       ctx.strokeStyle = pal.selected;
       ctx.lineWidth = 2;

@@ -240,7 +240,7 @@ export class SideView extends CanvasView {
     ctx.strokeStyle = this.pal().gt;
     ctx.fillStyle = this.pal().gt;
     ctx.lineWidth = 1.2;
-    ctx.font = '11px ui-monospace, monospace';
+    ctx.font = '12px ui-monospace, monospace';
     const [, gy] = this.vp.toScreen(0, 0);
     guide.positions.forEach((y, i) => {
       const [sx, sy, sr] = this.circle(ctx, y, guide.z, guide.radius);

@@ -71,7 +71,7 @@ type Field = 'y' | 'z' | 'radius' | 'x_min' | 'x_max';
     table.axles { font-size: 12px; margin: 0; }
     table.axles input { width: 4.6em; font-size: 12px; padding: 1px 3px; }
     table.axles select { width: 4.6em; font-size: 12px; padding: 1px 18px 1px 3px; background-position: right 3px center; }
-    table.axles th { white-space: nowrap; color: var(--muted); font-weight: 500; }
+    table.axles th { white-space: nowrap; color: var(--muted); font-weight: 700; }
     table.axles td, table.axles th { padding: 2px; vertical-align: middle; }
     td.delta { font-family: var(--mono); color: var(--muted); white-space: nowrap; }
     td.actions { white-space: nowrap; }

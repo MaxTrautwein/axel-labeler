@@ -18,12 +18,12 @@
       </div>
       <label class="field">
         <span class="name">Point size</span>
-        <input type="range" class="form-range w-auto" min="0.25" max="3" step="0.25" [value]="d().pointSize" (input)="set('pointSize', num($event))" />
+        <input type="range" min="0.25" max="3" step="0.25" [value]="d().pointSize" (input)="set('pointSize', num($event))" />
         <span class="mono">× {{ d().pointSize }}</span> aggregate
       </label>
       <label class="field">
         <span class="name"></span>
-        <input type="range" class="form-range w-auto" min="0.25" max="3" step="0.25" [value]="d().framePointSize" (input)="set('framePointSize', num($event))" />
+        <input type="range" min="0.25" max="3" step="0.25" [value]="d().framePointSize" (input)="set('framePointSize', num($event))" />
         <span class="mono">× {{ d().framePointSize }}</span> single frames
       </label>
     </section>
@@ -50,7 +50,7 @@
       </div>
       <label class="field">
         <span class="name"></span>
-        <input type="checkbox" class="form-check-input m-0" [checked]="d().reverseColormap" (change)="set('reverseColormap', checked($event))" />
+        <input type="checkbox" [checked]="d().reverseColormap" (change)="set('reverseColormap', checked($event))" />
         reversed
       </label>
       <p class="muted small">On the light background the bright end of viridis and plasma is hard to see: use turbo or reverse the map.</p>
@@ -89,7 +89,7 @@
         @if (ch.log) {
           <label class="field">
             <span class="name"></span>
-            <input type="checkbox" class="form-check-input m-0" [checked]="sc.log" (change)="scale(ch.key, { log: checked($event) })" />
+            <input type="checkbox" [checked]="sc.log" (change)="scale(ch.key, { log: checked($event) })" />
             logarithmic <span class="muted small">(keeps the common low values apart when a few parts are very reflective)</span>
           </label>
         }
@@ -116,15 +116,15 @@
     <section class="card card-body p-2">
       <h3>Layout</h3>
       <label class="field">
-        <input type="checkbox" class="form-check-input m-0" [checked]="d().leftCollapsed" (change)="set('leftCollapsed', checked($event))" />
+        <input type="checkbox" [checked]="d().leftCollapsed" (change)="set('leftCollapsed', checked($event))" />
         hide the vehicle list <kbd>L</kbd>
       </label>
       <label class="field">
-        <input type="checkbox" class="form-check-input m-0" [checked]="d().showPrelabel" (change)="set('showPrelabel', checked($event))" />
+        <input type="checkbox" [checked]="d().showPrelabel" (change)="set('showPrelabel', checked($event))" />
         show the prelabel overlay <kbd>P</kbd>
       </label>
       <label class="field">
-        <input type="checkbox" class="form-check-input m-0" [checked]="d().colorFrames" (change)="set('colorFrames', checked($event))" />
+        <input type="checkbox" [checked]="d().colorFrames" (change)="set('colorFrames', checked($event))" />
         colour the axle close-ups by frame
       </label>
       <label class="field">

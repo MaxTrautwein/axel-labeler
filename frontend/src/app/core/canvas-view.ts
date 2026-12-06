@@ -84,7 +84,7 @@ export function drawSideGrid(ctx: CanvasRenderingContext2D, vp: Viewport, width:
   const [u1] = vp.toWorld(width, 0);
   ctx.strokeStyle = pal.grid;
   ctx.fillStyle = pal.gridLabel;
-  ctx.font = '11px ui-monospace, monospace';
+  ctx.font = '12px ui-monospace, monospace';
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let u = Math.ceil(u0 / step) * step; u <= u1; u += step) {
@@ -122,7 +122,7 @@ export function drawProposals(
     ctx.lineTo(sx - 4, sy + 4);
   };
   ctx.save();
-  ctx.font = 'bold 11px ui-monospace, monospace';
+  ctx.font = 'bold 12px ui-monospace, monospace';
   [...axles].sort((a, b) => b.y - a.y).forEach((a, i) => {
     const [sx, sy] = vp.toScreen(a.y, a.z);
     const sr = a.radius * vp.scale;

@@ -27,7 +27,7 @@ import { AxleView } from './axle-view';
           }
           <button type="button" class="btn btn-outline-secondary chip" [disabled]="fp.hidden().size === 0" (click)="fp.showAll()">all</button>
           <label class="d-flex align-items-center gap-1 ms-2">
-            <input type="checkbox" class="form-check-input m-0" [checked]="colorFrames()"
+            <input type="checkbox" [checked]="colorFrames()"
               (change)="settings.patchView({ colorFrames: $any($event.target).checked }); $any($event.target).blur()" />
             colour by frame
           </label>

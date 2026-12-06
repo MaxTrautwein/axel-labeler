@@ -170,7 +170,7 @@ const num = (n: number) => n.toLocaleString('en-US');
     .vals { display: flex; flex-wrap: wrap; gap: 3px; }
     .chip { --bs-btn-padding-x: 5px; --bs-btn-padding-y: 0; --bs-btn-font-size: 12px; }
     .chip.empty:not(.active) { opacity: 0.5; }
-    .chip .n { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-left: 4px; }
+    .chip .n { color: var(--muted); font-family: var(--mono); font-size: 12px; margin-left: 4px; }
     .count { display: flex; gap: 4px; padding: 0 8px 4px; align-items: baseline; }
     .list-group { overflow-y: auto; flex: 1; --bs-list-group-bg: transparent; --bs-list-group-item-padding-y: 3px;
       --bs-list-group-item-padding-x: 8px; --bs-list-group-action-hover-bg: var(--bg-hover);
@@ -184,7 +184,7 @@ const num = (n: number) => n.toLocaleString('en-US');
     .sub { --bs-list-group-item-padding-y: 1px; }
     .sub:hover, button.group:hover { background: var(--bg-hover); }
     .sub.active { background: var(--bg-sel); }
-    .group { color: var(--muted); font-size: 11px; padding-top: 3px; padding-bottom: 0; cursor: default; }
+    .group { color: var(--muted); font-size: 12px; padding-top: 3px; padding-bottom: 0; cursor: default; }
     button.group { text-align: left; cursor: pointer; }
     .name { font-family: var(--mono); }
     .sub.gone .name { text-decoration: line-through; }
@@ -194,7 +194,7 @@ const num = (n: number) => n.toLocaleString('en-US');
     .id { font-family: var(--mono); }
     .cls { color: var(--muted); font-size: 12px; white-space: nowrap; }
     .badges { margin-left: auto; display: flex; gap: 3px; }
-    .badge { font-size: 11px; padding: 1px 4px; }
+    .badge { font-size: 12px; padding: 1px 4px; }
     .review { width: 1em; text-align: center; }
   `,
 })

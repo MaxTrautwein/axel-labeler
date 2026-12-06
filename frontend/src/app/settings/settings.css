@@ -6,7 +6,7 @@
 .form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .form h2 { margin: 0; font-size: 16px; }
 .form > p { margin: 0; }
-.card h3 { margin: 0 0 4px; font-size: 1rem; font-weight: 600; }
+.card h3 { margin: 0 0 4px; font-size: 1rem; font-weight: 700; }
 .field { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
 .name { width: 90px; color: var(--muted); }
 .field input[type='number'] { width: 6em; }
