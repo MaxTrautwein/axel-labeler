@@ -11,6 +11,15 @@ export interface GapRow {
   ok: boolean | null;
 }
 
+/** The GT state in words, with the badge tone that repeats it. */
+export const GT_WORD: Record<GtState, { text: string; tone: 'success' | 'danger' | 'warning' | 'neutral' }> = {
+  match: { text: 'Match', tone: 'success' },
+  gap_mismatch: { text: 'Gap off', tone: 'danger' },
+  count_mismatch: { text: 'Count off', tone: 'danger' },
+  missing: { text: 'No GT', tone: 'neutral' },
+  invalid: { text: 'Unreadable', tone: 'warning' },
+};
+
 export interface GtComparison {
   state: GtState;
   values: number[] | null;

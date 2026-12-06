@@ -180,24 +180,31 @@ kbd {
 .muted { color: var(--muted); }
 .warn { color: var(--warn); }
 
-/* side panels */
-.panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.panel-head h3 { margin: 0; font-size: 1rem; font-weight: 700; flex: 1; }
-.card p { margin: 4px 0; }
-.table { --bs-table-bg: transparent; --bs-table-color: var(--fg); --bs-table-active-bg: var(--bg-sel); --bs-table-hover-bg: var(--bg-hover); }
-.notice { border: 1px solid var(--warn); border-radius: 8px; padding: 6px 8px; margin-top: 6px; color: var(--warn); }
+/* side panels: Clear cards (border, no shadow) */
+.panel {
+  display: flex; flex-direction: column; gap: 8px; padding: 16px;
+  background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px;
+}
+.panel p { margin: 0; }
+.panel-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.panel-head h3 { margin: 0; font-size: 16px; line-height: 24px; flex: 1; min-width: 0; }
+/* disclosure heading (a button inside the heading, as in an accordion) */
+.panel-head h3 .disc {
+  position: relative; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; width: 100%;
+  padding: 0 0 0 24px; border: 0; background: none; color: var(--fg); font-weight: 700; text-align: left;
+}
+.disc app-icon { position: absolute; left: 0; top: 4px; }
+.disc .t { white-space: nowrap; }
+.disc .sum { font-weight: 400; color: var(--muted); }
+.table { --bs-table-bg: transparent; --bs-table-color: var(--fg); --bs-table-active-bg: var(--bg-sel); --bs-table-hover-bg: var(--bg-hover); margin: 0; }
+.table > thead th { background: var(--bg-hover); border-bottom-color: var(--border-strong); font-weight: 700; white-space: nowrap; }
+.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.st { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.st.good { color: var(--good); }
+.st.bad { color: var(--bad); }
+.st.warn { color: var(--warn); }
 
-/* domain badges (vehicle list, GT panel, filter chips) */
-.badge { font-weight: 700; border: 1px solid var(--border); color: var(--muted); border-radius: 4px; }
-.gt-match { color: var(--good); border-color: var(--good); }
-.gt-count_mismatch, .gt-gap_mismatch, .gt-mismatch { color: var(--bad); border-color: var(--bad); }
-.gt-invalid { color: var(--warn); border-color: var(--warn); }
-.l-prelabel_available { color: var(--accent); border-color: var(--accent); }
-.l-prelabeled { color: var(--fg); }
-.l-edited { color: var(--good); }
-.t-lift { color: var(--lift); border-color: var(--lift); }
-.t-warn { color: var(--warn); border-color: var(--warn); }
-.t-bad { color: var(--bad); border-color: var(--bad); }
+/* review status colours (icons in the vehicle list) */
 .r-ok { color: var(--good); }
 .r-not_ok { color: var(--bad); }
 .r-unreviewed { color: var(--muted); }
