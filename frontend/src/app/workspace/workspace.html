@@ -17,15 +17,6 @@
         <span class="small frame-label" [class.sel]="ed.summary()?.selected">
           frame {{ ed.frame() }}{{ ed.summary()?.selected ? ' · selected' : ' · unselected' }}{{ pointCount() }}
         </span>
-      } @else if (ed.showsSelectedFrames()) {
-        <span class="small frame-label sel" title="The aggregate's labels, shown on the points of selected_frames.pcd">
-          selected frames{{ pointCount() }}
-        </span>
-        @if (!fp.set()?.sameTransform) {
-          <span class="badge t-warn" title="selected_frames.pcd was transformed separately from the aggregate: the labels can be off by a few cm here until the transform step gives the frames the aggregate's transform">
-            ⚠ other transform
-          </span>
-        }
       }
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="next(1)" title="Next vehicle (↓ without a selected axle, PgDn)">▶</button>
       <span class="sep"></span>
@@ -49,10 +40,9 @@
           <button type="button" class="btn btn-outline-secondary" [class.active]="source === 'aggregate'"
             (click)="setAggregatePoints('aggregate'); $any($event.currentTarget).blur()">aggregate</button>
           <button type="button" class="btn btn-outline-secondary" [class.active]="source === 'selected_frames'"
-            [disabled]="fp.missing()" [title]="fp.missing() ? 'This vehicle has no selected_frames.pcd' : ''"
-            (click)="setAggregatePoints('selected_frames'); $any($event.currentTarget).blur()">
-            selected frames{{ source === 'selected_frames' && fp.loading() ? ' …' : '' }}
-          </button>
+            [disabled]="fp.missing()"
+            [title]="fp.missing() ? 'This vehicle has no selected_frames.pcd' : fp.loading() ? 'loading the selected frames…' : ''"
+            (click)="setAggregatePoints('selected_frames'); $any($event.currentTarget).blur()">selected frames</button>
         </div>
       }
       <label class="small d-flex align-items-center gap-1">colour

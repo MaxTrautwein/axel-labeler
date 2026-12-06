@@ -239,3 +239,19 @@ def test_selected_prelabel_in_aggregate_response(client, selected_frames, dirs):
     body = client.get(url).json()
     assert body["selected_prelabel"] is None
     assert any(w.startswith("selected-frames prelabel file invalid") for w in body["warnings"])
+
+
+def test_reimport_selected_prelabel(client, selected_frames, dirs):
+    url = f"/api/vehicles/{VID}"
+    client.get(url)
+    path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(selected_prelabel_doc()))
+    r = client.post(f"{url}/reimport-prelabel", json={"selected_frames": True})
+    assert r.status_code == 200
+    assert r.json()["doc"]["prelabel"]["document"]["pcd"]["file"] == "selected_frames.pcd"
+    assert [a["y"] for a in r.json()["doc"]["axles"]] == [9.15, 5.0]
+    r = client.post(
+        f"{url}/reimport-prelabel", params={"frame": SELECTED}, json={"selected_frames": True}
+    )
+    assert r.status_code == 422

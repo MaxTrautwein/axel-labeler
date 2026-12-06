@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 
-import { CanvasView, drawSideGrid, pointPx } from '../core/canvas-view';
+import { CanvasView, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
 import { FRAME_COLORS } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
@@ -128,7 +128,7 @@ export class AxleView extends CanvasView {
     this.drawPoints(ctx);
     if (this.settings.view().showPrelabel) this.drawPrelabel(ctx, this.ed.prelabelAxles(), pal.prelabel, [3, 4]);
     if (this.settings.view().showSelectedPrelabel) {
-      this.drawPrelabel(ctx, this.ed.selectedPrelabelAxles(), pal.sfPrelabel, [1, 3]);
+      drawProposals(ctx, this.vp, this.ed.selectedPrelabelAxles(), pal.sfPrelabel, pal.background, false);
     }
     this.drawAxles(ctx);
   }

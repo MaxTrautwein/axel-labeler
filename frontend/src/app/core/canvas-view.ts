@@ -101,3 +101,57 @@ export function drawSideGrid(ctx: CanvasRenderingContext2D, vp: Viewport, width:
   ctx.lineTo(width, gy);
   ctx.stroke();
 }
+
+/**
+ * Circles of the second set of proposals (the selected-frames prelabel), clearly visible on dense
+ * points: a thick long-dashed stroke on a halo in the background colour, and a centre ×. `labels`:
+ * SF1… front to back, below each circle (the GT guide labels are above).
+ */
+export function drawProposals(
+  ctx: CanvasRenderingContext2D,
+  vp: Viewport,
+  axles: readonly { y: number; z: number; radius: number }[],
+  color: string,
+  halo: string,
+  labels: boolean,
+): void {
+  const cross = (sx: number, sy: number) => {
+    ctx.moveTo(sx - 4, sy - 4);
+    ctx.lineTo(sx + 4, sy + 4);
+    ctx.moveTo(sx + 4, sy - 4);
+    ctx.lineTo(sx - 4, sy + 4);
+  };
+  ctx.save();
+  ctx.font = 'bold 11px ui-monospace, monospace';
+  [...axles].sort((a, b) => b.y - a.y).forEach((a, i) => {
+    const [sx, sy] = vp.toScreen(a.y, a.z);
+    const sr = a.radius * vp.scale;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    cross(sx, sy);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.7;
+    ctx.strokeStyle = halo;
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    cross(sx, sy);
+    ctx.stroke();
+    ctx.setLineDash([10, 5]);
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.stroke();
+    if (labels) {
+      const text = `SF${i + 1}`;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = halo;
+      ctx.strokeText(text, sx + 3, sy + sr + 14);
+      ctx.fillStyle = color;
+      ctx.fillText(text, sx + 3, sy + sr + 14);
+    }
+  });
+  ctx.restore();
+}

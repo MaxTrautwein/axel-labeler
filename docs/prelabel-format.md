@@ -18,8 +18,8 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
   `"frame_index": n`. A single frame without a prelabel file gets the ground truth of its aggregate.
 - Optionally one file for the selected frames in one cloud:
   `<prelabel_dir>/<vehicle_id>/selected_frames.prelabel.json` for `<vehicle_id>/selected_frames.pcd`,
-  with `"frame_index": null` (or missing) and `pcd.file` `selected_frames.pcd`. It is **only shown
-  for comparison** next to the aggregate and never imported (section 3).
+  with `"frame_index": null` (or missing) and `pcd.file` `selected_frames.pcd`. It is shown for
+  comparison next to the aggregate and imported **only on request** (section 3).
 - The directory is on a CIFS share that axel-labler reads concurrently. **Write atomically**: write
   to a temporary file in the same directory whose name starts with `.` and contains `.tmp-`
   (e.g. `.<vehicle_id>.prelabel.json.tmp-<random>`), then rename it over the target. Such temporary
@@ -86,8 +86,10 @@ Numbers must be finite (no NaN/Infinity). Unknown keys outside `tool_meta` make 
   prelabel and the final labels can be evaluated later.
 - Invalid files are reported in the UI and ignored; manual labeling keeps working.
 - A `selected_frames.prelabel.json` is read each time its aggregate is opened and shown next to it
-  (overlay and comparison with the labels); nothing of it is stored. If its `pcd.sha256` differs
-  from the current `selected_frames.pcd`, a warning is shown.
+  (overlay and comparison with the labels). If its `pcd.sha256` differs from the current
+  `selected_frames.pcd`, a warning is shown. It is stored only when the user imports it as the
+  aggregate's prelabel ("Use as prelabel"); it then takes the place of `<vehicle_id>.prelabel.json`
+  as described above, and a later change of the file is offered for re-import.
 
 ## 4. Implementation notes (informative)
 

@@ -73,6 +73,7 @@ FRAMES_TRANSFORM = "transform.json"
 VEHICLE_META = "vehicle.json"
 # the selected frames in one cloud (per-point frame_index), and the prelabel computed on it
 SELECTED_FRAMES = "selected_frames"
+SELECTED_FRAMES_PCD = f"{SELECTED_FRAMES}{PCD_SUFFIX}"
 EPS_M = 0.001  # geometry closer than 1 mm counts as unchanged
 FALLBACK_DEPTH_M = 0.3
 # small files on a CIFS share: latency-bound, parallel reads (and stats, listings) are ~15x faster
@@ -291,6 +292,14 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def from_selected_frames(doc: LabelDoc) -> bool:
+    """The aggregate's imported prelabel is the one of `<id>/selected_frames.pcd` (told by the
+    stored document's `pcd.file`), not `<id>.prelabel.json`."""
+    if doc.single_frame is not None or doc.prelabel is None:
+        return False
+    return (doc.prelabel.document.get("pcd") or {}).get("file") == SELECTED_FRAMES_PCD
+
+
 def _label_info(doc: LabelDoc) -> dict[str, Any]:
     return {
         "valid": True,
@@ -298,6 +307,7 @@ def _label_info(doc: LabelDoc) -> dict[str, Any]:
         "gt": doc.ground_truth.axle_space if doc.ground_truth else None,
         "unchanged": unchanged_from_prelabel(doc),
         "prelabel_sha": doc.prelabel.file_sha256 if doc.prelabel else None,
+        "prelabel_selected": from_selected_frames(doc),
         "review": doc.review.status,
         "updated_at": doc.updated_at.isoformat(),
     }
@@ -372,7 +382,12 @@ class Store:
         return self.cfg.pcd_dir / vid / FRAMES_TRANSFORM
 
     def selected_frames_path(self, vid: str) -> Path:
-        return self.cfg.pcd_dir / vid / f"{SELECTED_FRAMES}{PCD_SUFFIX}"
+        return self.cfg.pcd_dir / vid / SELECTED_FRAMES_PCD
+
+    def selected_prelabel_path(self, vid: str) -> Path | None:
+        if self.cfg.prelabel_dir is None:
+            return None
+        return self.cfg.prelabel_dir / vid / f"{SELECTED_FRAMES}{PRELABEL_SUFFIX}"
 
     def frame_meta_path(self, vid: str, frame: int) -> Path:
         return self.cfg.pcd_dir / _rel((vid, frame), FRAME_META_SUFFIX)
@@ -556,7 +571,9 @@ class Store:
             if li["axles"] or imported:
                 s.label_state = "prelabeled" if imported and li["unchanged"] else "edited"
                 axles = li["axles"]
-            s.prelabel_updated = imported and has_prelabel and pi["sha"] != li["prelabel_sha"]
+            # a selected-frames prelabel in use is not indexed: opening the vehicle checks it
+            own = imported and has_prelabel and not li.get("prelabel_selected")
+            s.prelabel_updated = own and pi["sha"] != li["prelabel_sha"]
         if s.label_state == "none" and has_prelabel:
             s.label_state = "prelabel_available"
             axles, gt = pi["axles"], pi["gt"]
@@ -763,8 +780,14 @@ class Store:
         )
 
     def _apply_prelabel(
-        self, doc: LabelDoc, raw: bytes, pdoc: PrelabelDoc, keep_axles: bool = False
+        self,
+        doc: LabelDoc,
+        raw: bytes,
+        pdoc: PrelabelDoc,
+        keep_axles: bool = False,
+        points: np.ndarray | None = None,
     ) -> None:
+        """`points`: for the depth fit of axles without depth (default: the item's PCD)."""
         doc.prelabel = PrelabelRef(
             imported_at=utc_now(), file_sha256=sha256_bytes(raw), document=json.loads(raw)
         )
@@ -772,13 +795,16 @@ class Store:
         if keep_axles:
             doc.axles = [a.model_copy(update={"prelabel_index": None}) for a in doc.axles]
         else:
-            points = load_points(self.pcd_path(*key_of(doc)))
+            if points is None:
+                points = load_points(self.pcd_path(*key_of(doc)))
             doc.axles = sort_axles(
                 [self._axle_from_prelabel(i, p, points) for i, p in enumerate(pdoc.axles)]
             )
 
     def _prelabel_updated(self, key: Key, doc: LabelDoc) -> bool:
-        path = self.prelabel_path(*key)
+        """The prelabel file the doc's prelabel was imported from has changed since."""
+        sf = from_selected_frames(doc)
+        path = self.selected_prelabel_path(key[0]) if sf else self.prelabel_path(*key)
         if doc.prelabel is None or path is None or not path.exists():
             return False
         return sha256_file(path) != doc.prelabel.file_sha256
@@ -822,7 +848,14 @@ class Store:
                 exists = True
             pre_doc = doc.prelabel.document if doc.prelabel else {}
             pre_sha = (pre_doc.get("pcd") or {}).get("sha256")
-            if pre_sha and pre_sha != pcd_sha:
+            if from_selected_frames(doc):
+                with contextlib.suppress(OSError):
+                    if pre_sha and pre_sha != sha256_file(self.selected_frames_path(vid)):
+                        warnings.append(
+                            "the prelabel was computed on a different version of "
+                            f"{SELECTED_FRAMES_PCD}"
+                        )
+            elif pre_sha and pre_sha != pcd_sha:
                 warnings.append("the prelabel was computed on a different version of this PCD")
             stale = doc.pcd.sha256 != pcd_sha
             self._stale[key] = stale
@@ -870,18 +903,36 @@ class Store:
             self._write_doc(doc)
             return doc
 
-    def reimport_prelabel(self, vid: str, keep_axles: bool, frame: int | None = None) -> OpenResult:
+    def reimport_prelabel(
+        self,
+        vid: str,
+        keep_axles: bool,
+        frame: int | None = None,
+        selected_frames: bool = False,
+    ) -> OpenResult:
+        """Import the item's prelabel file again; `selected_frames` (aggregate only): import the
+        prelabel of `selected_frames.pcd` instead, with the depths fitted on its points."""
         self.check_id(vid, frame)
         key = (vid, frame)
+        if selected_frames and frame is not None:
+            raise InvalidError("the selected-frames prelabel is only for the aggregate")
         with self.lock:
             doc = self.read_doc(vid, frame)
             if doc is None:
                 raise NotFoundError(f"no label file for {_describe(key)}")
-            pre = self._load_prelabel(key)
-            if pre is None:
-                raise NotFoundError(f"no prelabel file for {_describe(key)}")
+            points = None
+            if selected_frames:
+                pre = self._load_selected_prelabel(vid)
+                if pre is None:
+                    raise NotFoundError(f"no selected-frames prelabel for vehicle {vid}")
+                with contextlib.suppress(StoreError):
+                    points = self.selected_points(vid)[0]
+            else:
+                pre = self._load_prelabel(key)
+                if pre is None:
+                    raise NotFoundError(f"no prelabel file for {_describe(key)}")
             before = _dump_axles(doc.axles)
-            self._apply_prelabel(doc, *pre, keep_axles=keep_axles)
+            self._apply_prelabel(doc, *pre, keep_axles=keep_axles, points=points)
             if _dump_axles(doc.axles) != before:
                 doc.review = Review(comment=doc.review.comment)
             doc.updated_at = utc_now()
@@ -927,19 +978,15 @@ class Store:
         Returns (document or None, warnings).
         """
         self.check_id(vid)
-        if self.cfg.prelabel_dir is None:
-            return None, []
-        path = self.cfg.prelabel_dir / vid / f"{SELECTED_FRAMES}{PRELABEL_SUFFIX}"
         try:
-            raw = path.read_bytes()
-        except FileNotFoundError:
-            return None, []
+            pre = self._load_selected_prelabel(vid)
         except OSError as exc:
             return None, [f"selected-frames prelabel unreadable: {exc}"]
-        try:
-            pdoc = _read_prelabel(raw, (vid, None))
         except InvalidError as exc:
             return None, [f"selected-frames {exc}"]
+        if pre is None:
+            return None, []
+        pdoc = pre[1]
         if pdoc.pcd.sha256:
             try:
                 current = sha256_file(self.selected_frames_path(vid))
@@ -951,6 +998,20 @@ class Store:
                     f"{SELECTED_FRAMES}{PCD_SUFFIX}"
                 ]
         return pdoc, []
+
+    def _load_selected_prelabel(self, vid: str) -> tuple[bytes, PrelabelDoc] | None:
+        """The validated `<id>/selected_frames.prelabel.json`, None if there is none.
+
+        Raises InvalidError for an invalid file, OSError if it cannot be read.
+        """
+        path = self.selected_prelabel_path(vid)
+        if path is None:
+            return None
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            return None
+        return raw, _read_prelabel(raw, (vid, None))
 
     def selected_frames_aligned(self, vid: str) -> bool:
         """True if `<id>/transform.json` has the same `matrix` as `<id>.transform.json`, i.e. the

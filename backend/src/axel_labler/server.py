@@ -191,8 +191,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         response: Response,
         frame: int | None = None,
         keep_axles: bool = Body(False, embed=True),
+        selected_frames: bool = Body(False, embed=True),
     ) -> VehicleResponse:
-        result = store.reimport_prelabel(vid, keep_axles, frame)
+        result = store.reimport_prelabel(vid, keep_axles, frame, selected_frames)
         return vehicle_response(vid, frame, result, response)
 
     @app.post("/api/vehicles/{vid}/accept-pcd")

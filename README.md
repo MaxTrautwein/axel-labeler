@@ -99,9 +99,9 @@ nginx proxies `/api`.
      `<uuid>/selected_frames.pcd` instead of its own: the selected frames in one cloud, about nine
      times denser. You still edit the aggregate's labels, and **Depth** fits on the points you see.
      Both clouds share their coordinates when the transform step gives the frames the aggregate's
-     transform. If it did not (older output), the toolbar shows **⚠ other transform**: the labels
-     can then be off by a few cm on the selected frames. The choice is a view setting (**Save view
-     as default** keeps it).
+     transform. If it did not (older output), the side-view legend shows **⚠ other transform**: the
+     labels can then be off by a few cm on the selected frames. The choice is a view setting
+     (**Save view as default** keeps it).
 3. **Single frames.** If the vehicle has single frames, its row in the vehicle list unfolds into
    the aggregate and the frames worth labeling: those with at least the minimum of points (2000 by
    default; **Settings**) and every selected frame, marked `sel`. The rest, mostly frames with only
@@ -117,11 +117,16 @@ nginx proxies `/api`.
      axles scroll horizontally.
    - **Selected-frames prelabel.** If the prelabeler also wrote a prelabel for
      `selected_frames.pcd` (`PRELABEL_DIR/<uuid>/selected_frames.prelabel.json`), the aggregate
-     shows it for comparison: **Shift+P** draws it as a dotted overlay in the side view and the
-     close-ups. The **Selected-frames prelabel** panel lists the axle count and GT check of the
-     labels, the aggregate's prelabel and this prelabel. It also pairs each of its axles with the
-     nearest label axle (within 50 cm along y) and shows Δy, Δz and Δr; a click on a row selects
-     that label axle. It is never imported or stored.
+     shows it for comparison: **Shift+P** draws it in magenta (thick dashes with a halo, a × at the
+     wheel centre, `SF1`… below) in the side view and the close-ups. The **Selected-frames
+     prelabel** panel lists the axle count and GT check of the labels, the aggregate's prelabel and
+     this prelabel. It also pairs each of its axles with the nearest label axle (within 50 cm along
+     y) and shows Δy, Δz and Δr; a click on a row selects that label axle.
+
+     If it is the better one, **Use as prelabel** imports it as the aggregate's prelabel: it
+     replaces the axles (asking first if they were edited) and becomes the label file's prelabel
+     reference, so the change against it is tracked as with any prelabel. The prelabel panel then
+     says "from selected_frames.pcd" and offers **Use the aggregate prelabel** to switch back.
    - **Copy from aggregate** (Axles panel) puts the aggregate's axles into the open frame (`Ctrl+Z`
      undoes it). In selected frames they fit as they are. In unselected frames the vehicle is
      somewhere else: **Ctrl+drag** an axle to move all axles together.

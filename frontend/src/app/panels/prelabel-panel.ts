@@ -3,6 +3,7 @@ import { Component, computed, inject } from '@angular/core';
 
 import { EditorStore } from '../core/editor';
 import { SettingsStore } from '../core/settings';
+import { confirmReplace } from './compare-panel';
 
 @Component({
   selector: 'app-prelabel-panel',
@@ -19,6 +20,9 @@ import { SettingsStore } from '../core/settings';
       </header>
       @if (ed.doc()?.prelabel; as p) {
         <div class="small">
+          @if (ed.prelabelSource() === 'selected_frames') {
+            <span class="badge sf" title="Imported from the prelabel of selected_frames.pcd">from selected_frames.pcd</span>
+          }
           {{ p.document.tool.name }} {{ p.document.tool.version ?? '' }} ·
           created {{ p.document.created_at | date: 'short' }} · imported {{ p.imported_at | date: 'short' }}
         </div>
@@ -43,6 +47,12 @@ import { SettingsStore } from '../core/settings';
       } @else {
         <p class="muted">No prelabel imported – labels are manual.</p>
       }
+      @if (ed.prelabelSource() === 'selected_frames' && ed.summary()?.has_prelabel) {
+        <div class="d-flex flex-wrap gap-2 mt-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="useOwn()"
+            title="Import the aggregate's own prelabel again and replace the axles by it">Use the aggregate prelabel</button>
+        </div>
+      }
       @if (offerImport()) {
         <div class="notice">
           {{ ed.doc()?.prelabel ? 'The prelabel file has changed since it was imported.' : 'A prelabel file is available.' }}
@@ -56,11 +66,16 @@ import { SettingsStore } from '../core/settings';
   `,
   styles: `
     .removed { color: var(--warn); }
+    .badge.sf { color: var(--accent); border: 1px solid var(--accent); font-weight: normal; }
   `,
 })
 export class PrelabelPanel {
   readonly ed = inject(EditorStore);
   readonly settings = inject(SettingsStore);
+
+  useOwn(): void {
+    if (confirmReplace(this.ed, "the aggregate's prelabel")) void this.ed.reimport(false, 'own');
+  }
 
   readonly offerImport = computed(() => {
     if (this.ed.prelabelUpdated()) return true;

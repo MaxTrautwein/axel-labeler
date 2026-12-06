@@ -28,6 +28,9 @@ const MIN_RADIUS = 0.05;
 const MIN_Z = 0.01;
 const MIN_DEPTH = 0.01;
 
+/** `own`: the item's prelabel file; `selected_frames`: the aggregate's selected-frames prelabel. */
+export type PrelabelSource = 'own' | 'selected_frames';
+
 export function round4(v: number): number {
   return Math.round(v * 1e4) / 1e4;
 }
@@ -163,7 +166,17 @@ export class EditorStore {
   /** Front to back. */
   readonly sortedAxles = computed(() => [...this.axles()].sort((a, b) => b.y - a.y));
   readonly prelabelAxles = computed<PrelabelAxle[]>(() => this.doc()?.prelabel?.document.axles ?? []);
-  /** Aggregate only: the prelabel of selected_frames.pcd, for comparison (never imported). */
+  /**
+   * Where the imported prelabel comes from: the item's own prelabel file, or (aggregate only) the
+   * prelabel of selected_frames.pcd. Null without an imported prelabel.
+   */
+  readonly prelabelSource = computed((): PrelabelSource | null => {
+    const doc = this.doc();
+    if (!doc?.prelabel) return null;
+    const own = doc.single_frame != null || doc.prelabel.document.pcd.file !== 'selected_frames.pcd';
+    return own ? 'own' : 'selected_frames';
+  });
+  /** Aggregate only: the prelabel of selected_frames.pcd, compared and imported on request. */
   readonly selectedPrelabel = signal<AxelPrelabel | null>(null);
   readonly selectedPrelabelAxles = computed<PrelabelAxle[]>(() => this.selectedPrelabel()?.axles ?? []);
   readonly gt = computed(() =>
@@ -310,12 +323,15 @@ export class EditorStore {
     }
   }
 
-  async reimport(keepAxles: boolean): Promise<void> {
+  /** Import a prelabel file (again); by default the one the current prelabel comes from. */
+  async reimport(keepAxles: boolean, source: PrelabelSource = this.prelabelSource() ?? 'own'): Promise<void> {
     const id = this.id();
     if (id === null || !(await this.save())) return;
+    const selected = source === 'selected_frames';
     try {
-      this.apply(await this.api.reimport(id, this.frame(), keepAxles));
-      this.notify.info(keepAxles ? 'Prelabel reference updated' : 'Prelabel re-imported');
+      this.apply(await this.api.reimport(id, this.frame(), keepAxles, selected));
+      const what = selected ? 'Selected-frames prelabel' : 'Prelabel';
+      this.notify.info(keepAxles ? `${what}: reference updated` : `${what} imported`);
     } catch (err) {
       this.notify.error(errorMessage(err));
     }

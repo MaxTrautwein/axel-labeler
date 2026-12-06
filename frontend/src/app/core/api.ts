@@ -155,11 +155,14 @@ export class Api {
     return firstValueFrom(this.http.post<DepthFit>(this.url(id, '/autodepth'), { y, z, radius }, { params }));
   }
 
-  async reimport(id: string, frame: number | null, keepAxles: boolean): Promise<WithEtag<VehicleResponse>> {
+  /** `selectedFrames`: import the aggregate's selected-frames prelabel instead of its own. */
+  async reimport(
+    id: string, frame: number | null, keepAxles: boolean, selectedFrames = false,
+  ): Promise<WithEtag<VehicleResponse>> {
     const r = await firstValueFrom(
       this.http.post<VehicleResponse>(
         this.url(id, '/reimport-prelabel'),
-        { keep_axles: keepAxles },
+        { keep_axles: keepAxles, selected_frames: selectedFrames },
         { params: this.params(frame), observe: 'response' },
       ),
     );

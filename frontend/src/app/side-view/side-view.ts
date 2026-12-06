@@ -1,7 +1,8 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 
-import { CanvasView, drawSideGrid, pointPx } from '../core/canvas-view';
+import { CanvasView, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
 import { EditorStore } from '../core/editor';
+import { FramePointsStore } from '../core/frame-points';
 import { SettingsStore } from '../core/settings';
 import { EditAxle, PrelabelAxle, STRIDE } from '../core/models';
 import { Viewport } from '../core/viewport';
@@ -52,7 +53,10 @@ interface Drag {
         </span>
       }
       @if (ed.showsSelectedFrames()) {
-        <span title="The aggregate is shown with the points of selected_frames.pcd (S)">points: selected frames</span>
+        <span>points: selected frames · {{ ed.points()?.count?.toLocaleString('en-US') }} pts</span>
+        @if (!fp.set()?.sameTransform) {
+          <span class="warn">⚠ other transform</span>
+        }
       }
       <span [style.color]="pal().axle">axle</span><span [style.color]="pal().liftAxle">lift axle</span>
       @if (ed.gtGuide()) {
@@ -86,6 +90,7 @@ interface Drag {
 })
 export class SideView extends CanvasView {
   readonly ed = inject(EditorStore);
+  readonly fp = inject(FramePointsStore);
   readonly settings = inject(SettingsStore);
   readonly pal = this.settings.palette;
   readonly colorbar = computed(() => {
@@ -213,7 +218,8 @@ export class SideView extends CanvasView {
     this.drawGtGuide(ctx);
     if (this.settings.view().showPrelabel) this.drawPrelabel(ctx, this.ed.prelabelAxles(), this.pal().prelabel, [3, 4]);
     if (this.settings.view().showSelectedPrelabel) {
-      this.drawPrelabel(ctx, this.ed.selectedPrelabelAxles(), this.pal().sfPrelabel, [1, 3]);
+      const pal = this.pal();
+      drawProposals(ctx, this.vp, this.ed.selectedPrelabelAxles(), pal.sfPrelabel, pal.background, true);
     }
     this.drawAxles(ctx);
   }

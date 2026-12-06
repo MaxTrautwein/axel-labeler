@@ -175,6 +175,13 @@ automatic proposal and the final labels can always be evaluated:
 If an axle's prelabel had no `x_min`/`x_max`, the labeler filled them by fitting the points; the
 reference copy still contains `null`.
 
+For an aggregate the imported prelabel is usually `<vehicle_id>.prelabel.json`. On request it can
+instead be the prelabel of `<vehicle_id>/selected_frames.pcd`
+(`<vehicle_id>/selected_frames.prelabel.json`); `prelabel.document.pcd.file` is then
+`selected_frames.pcd`, and missing depths were fitted on those points. Its axles are in the
+aggregate's coordinates when the transform step applies one transform to the aggregate and its
+frames.
+
 ## 6. Review
 
 | Field | Type | Meaning |

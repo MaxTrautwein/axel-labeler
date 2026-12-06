@@ -48,6 +48,16 @@ interface SummaryRow {
         <div class="small muted">
           {{ sf.tool.name }} {{ sf.tool.version ?? '' }} · created {{ sf.created_at | date: 'short' }}
         </div>
+        <div class="d-flex align-items-center gap-2 my-1">
+          @if (ed.prelabelSource() === 'selected_frames') {
+            <span class="badge in-use" title="The aggregate's prelabel is this one (prelabel panel: switch back)">in use as the prelabel</span>
+          } @else {
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="use()" [disabled]="ed.saving()"
+              title="Import this prelabel as the aggregate's prelabel and replace the axles by it (the label file records it as the prelabel)">
+              Use as prelabel
+            </button>
+          }
+        </div>
         <table class="table table-sm small mb-1">
           <thead><tr><th></th><th>axles</th><th>GT</th></tr></thead>
           <tbody>
@@ -96,6 +106,7 @@ interface SummaryRow {
     .axles td:first-child, .axles th:first-child { text-align: left; }
     .axles td[colspan] { text-align: left; }
     tr.pick { cursor: pointer; }
+    .badge.in-use { color: var(--accent); border: 1px solid var(--accent); font-weight: normal; }
   `,
 })
 export class ComparePanel {
@@ -118,21 +129,37 @@ export class ComparePanel {
       gt: compareGt(axleSpace, axles.filter((a) => a.type === 'axle').map((a) => a.y), tol).state,
     });
     const rows = [row('labels', 'the current axles of the aggregate', this.ed.axles())];
-    if (this.ed.doc()?.prelabel) rows.push(row('prelabel', "the aggregate's imported prelabel", this.ed.prelabelAxles()));
-    rows.push(row('SF prelabel', 'the prelabel of selected_frames.pcd', this.ed.selectedPrelabelAxles()));
+    const source = this.ed.prelabelSource();
+    if (source === 'own') rows.push(row('prelabel', "the aggregate's imported prelabel", this.ed.prelabelAxles()));
+    if (source === 'selected_frames') {
+      rows.push(row('prelabel (SF)', 'the imported prelabel, from selected_frames.pcd', this.ed.prelabelAxles()));
+    } else {
+      rows.push(row('SF prelabel', 'the prelabel of selected_frames.pcd', this.ed.selectedPrelabelAxles()));
+    }
     return rows;
   });
 
+  /** Make the selected-frames prelabel the aggregate's prelabel (replaces the axles). */
+  use(): void {
+    if (confirmReplace(this.ed, 'the selected-frames prelabel')) void this.ed.reimport(false, 'selected_frames');
+  }
+
   cm(m: number | null): string {
     if (m === null) return '–';
-    const v = m * 100;
-    return (v > 0 ? '+' : '') + v.toFixed(1);
+    const v = Math.round(m * 1000) / 10; // cm, 1 decimal; no sign for rounding noise
+    return (v > 0 ? '+' : '') + (v === 0 ? 0 : v).toFixed(1);
   }
 
   /** More than the GT tolerance off. */
   far(m: number | null): boolean {
     return m !== null && Math.abs(m) > this.app.config().gt_tolerance_m;
   }
+}
+
+/** Ask before replacing edited axles by a prelabel (the label file is rewritten: no undo). */
+export function confirmReplace(ed: EditorStore, what: string): boolean {
+  if (ed.summary()?.label_state !== 'edited' && !ed.dirty()) return true;
+  return confirm(`Replace the edited axles by ${what}? This cannot be undone.`);
 }
 
 function axleText(axles: Axles): string {

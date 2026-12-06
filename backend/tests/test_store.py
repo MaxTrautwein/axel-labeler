@@ -1,5 +1,6 @@
 import json
 
+import numpy as np
 import pytest
 from conftest import (
     AXLE_SPACE,
@@ -450,3 +451,37 @@ def test_selected_prelabel(store, prelabel, selected_frames, dirs):
     path.write_text(json.dumps(selected_prelabel_doc(frame_index=SELECTED)))
     doc, warnings = store.selected_prelabel(VID)
     assert doc is None and warnings[0].startswith("selected-frames prelabel frame_index")
+
+
+def test_use_selected_prelabel(store, prelabel, selected_frames, dirs):
+    store.open(VID)  # imports the aggregate's own prelabel
+    with pytest.raises(NotFoundError):
+        store.reimport_prelabel(VID, False, selected_frames=True)
+    path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(selected_prelabel_doc(sha256_file(selected_frames))))
+
+    r = store.reimport_prelabel(VID, False, selected_frames=True)
+    assert r.doc.prelabel.document["pcd"]["file"] == "selected_frames.pcd"
+    assert [(a.y, a.prelabel_index) for a in r.doc.axles] == [(9.15, 0), (5.0, 1)]
+    assert all(a.x_max - a.x_min > 0.1 for a in r.doc.axles)  # depth fitted on the points
+    # in use and unchanged: nothing to re-import, no warning about another PCD version
+    assert not r.prelabel_updated and r.warnings == []
+    assert store.summary(VID).label_state == "prelabeled"
+    store.rescan()
+    assert not store.summary(VID).prelabel_updated
+
+    # a changed selected-frames prelabel is reported when the aggregate is opened
+    changed = selected_prelabel_doc(sha256_file(selected_frames), tool_meta={"run": 2})
+    path.write_text(json.dumps(changed))
+    assert store.open(VID).prelabel_updated
+    # the imported one no longer matches a regenerated selected_frames.pcd
+    points = make_points(seed=9)
+    write_pcd(selected_frames, points, np.full(len(points), SELECTED))
+    assert any("selected_frames.pcd" in w for w in store.open(VID).warnings)
+
+    # back to the aggregate's own prelabel
+    r = store.reimport_prelabel(VID, False)
+    assert r.doc.prelabel.document["pcd"]["file"] == f"{VID}.pcd" and len(r.doc.axles) == 3
+    with pytest.raises(InvalidError):
+        store.reimport_prelabel(VID, False, frame=SELECTED, selected_frames=True)
