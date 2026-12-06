@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, untracked } from '@angular/
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { AxleStrip } from '../axle-strip/axle-strip';
+import { AppState } from '../core/app-state';
 import { EditorStore } from '../core/editor';
 import { Icon } from '../core/icon';
 import { ReviewStatus } from '../core/models';
@@ -26,6 +27,7 @@ import { View3d } from '../view-3d/view-3d';
 })
 export class Workspace {
   readonly ed = inject(EditorStore);
+  private readonly app = inject(AppState);
   readonly vehicles = inject(VehicleStore);
   readonly settings = inject(SettingsStore);
   readonly view = this.settings.view;
@@ -186,6 +188,7 @@ export class Workspace {
     else if (k === ',') this.stepFrame(-1);
     else if (k === '.') this.stepFrame(1);
     else if (k === 'Escape') this.ed.select(null);
+    else if (k === '?') this.app.shortcutsOpen.set(true);
     // arrows nudge the selected axle; without a selection ←/→ step through the vehicle's frames
     // and ↑/↓ switch vehicles (no auto-repeat: every switch reads a PCD from the share)
     else if (k.startsWith('Arrow') && !this.ed.selected()) {

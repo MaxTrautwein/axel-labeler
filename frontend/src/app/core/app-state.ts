@@ -15,6 +15,8 @@ export class AppState {
   });
   readonly health = signal<Health | null>(null);
   readonly healthError = signal<string | null>(null);
+  /** The keyboard shortcut sheet is open (top bar button, or ? in the workspace). */
+  readonly shortcutsOpen = signal(false);
 
   async init(): Promise<void> {
     try {

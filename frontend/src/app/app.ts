@@ -12,10 +12,11 @@ import { ExportResponse, ReviewStatus } from './core/models';
 import { Notify } from './core/notify';
 import { SettingsStore } from './core/settings';
 import { VehicleStore, filterToParams } from './core/vehicles';
+import { ShortcutsDialog } from './workspace/shortcuts-dialog';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog],
+  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog],
   host: {
     '(window:beforeunload)': 'beforeUnload($event)',
   },

@@ -19,6 +19,9 @@
   @if (app.config().export_enabled) {
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)"><app-icon name="download" />Export…</button>
   }
+  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="app.shortcutsOpen.set(true)" title="Keyboard shortcuts (?)">
+    <app-icon name="keyboard" />Shortcuts <kbd>?</kbd>
+  </button>
 </header>
 
 <div class="content">
@@ -90,6 +93,10 @@
       </div>
     }
   </app-dialog>
+}
+
+@if (app.shortcutsOpen()) {
+  <app-shortcuts-dialog (closed)="app.shortcutsOpen.set(false)" />
 }
 
 <app-confirm-dialog />
