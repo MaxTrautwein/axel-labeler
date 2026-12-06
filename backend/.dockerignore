@@ -1,5 +1,8 @@
-.venv
-.pytest_cache
-.ruff_cache
+# Whitelist: ignore everything, allow only what backend/Dockerfile copies.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!src
 **/__pycache__
-tests

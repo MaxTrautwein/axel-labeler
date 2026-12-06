@@ -1,10 +1,12 @@
-.git
-**/node_modules
-**/.venv
-**/__pycache__
-**/.pytest_cache
-**/.ruff_cache
-frontend/dist
-frontend/.angular
+# Whitelist: ignore everything, allow only what frontend/Dockerfile copies (context: repo root).
+*
+!docs/schema
+!frontend/angular.json
+!frontend/nginx.conf
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/public
+!frontend/src
+!frontend/tsconfig*.json
+# generated from docs/schema by `npm run build`
 frontend/src/app/core/generated
-.env
