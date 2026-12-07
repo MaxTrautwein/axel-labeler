@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 
 import numpy as np
 import pytest
@@ -16,20 +17,47 @@ from conftest import (
 )
 from fastapi.testclient import TestClient
 
+from axel_labler import store as store_module
 from axel_labler.server import create_app
+
+
+def started(cfg):
+    """The app once its startup (in the background) is done."""
+    app = create_app(cfg)
+    assert app.state.store.ready.wait(10)
+    return app
 
 
 @pytest.fixture
 def client(cfg, prelabel):
-    return TestClient(create_app(cfg))
+    return TestClient(started(cfg))
 
 
 def test_startup_logs(cfg, vehicle, caplog):
     caplog.set_level(logging.INFO)
-    create_app(cfg)
+    started(cfg)
     assert "starting" in caplog.text
     assert "rescan: 1 day folders, 1 PCDs" in caplog.text
     assert "ready: 1 vehicles" in caplog.text
+
+
+def test_health_reports_the_startup(cfg, vehicle, monkeypatch):
+    gate = threading.Event()
+    real = store_module._day_dirs
+
+    def held(root):
+        assert gate.wait(10)
+        return real(root)
+
+    monkeypatch.setattr(store_module, "_day_dirs", held)
+    app = create_app(cfg)  # returns while the index is built
+    client = TestClient(app)
+    health = client.get("/api/health").json()
+    assert health["activity"]["task"] == "startup" and health["last_rescan_s"] is None
+    gate.set()
+    assert app.state.store.ready.wait(10)
+    assert client.get("/api/health").json()["activity"] is None
+    assert [v["id"] for v in client.get("/api/vehicles").json()] == [KEY]
 
 
 def test_health_and_config(client):

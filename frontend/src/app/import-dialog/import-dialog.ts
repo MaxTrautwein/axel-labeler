@@ -146,8 +146,8 @@ export class ImportDialog {
   readonly exports = signal<ExportInfo[] | null>(null);
   readonly loadError = signal<string | null>(null);
   readonly chosen = signal('');
-  /** A long task of this tab runs (this import, or one started before the dialog opened). */
-  readonly busy = computed(() => this.app.busy() !== null);
+  /** A long task runs (this import, or another one): Import waits. */
+  readonly busy = computed(() => this.app.running());
   /** ` (the last one took 1 min 40 s)`. */
   readonly lastRescan = computed(() => {
     const s = this.app.health()?.last_rescan_s;

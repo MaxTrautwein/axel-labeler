@@ -7,6 +7,7 @@ import { Activity, AppConfig, Health, TaskName } from './models';
 const POLL_MS = 1000;
 
 const TASK_TEXT: Record<TaskName, string> = {
+  startup: 'Starting up',
   rescan: 'Rescanning',
   import_prelabels: 'Importing prelabels',
   import: 'Importing',
@@ -56,15 +57,18 @@ export class AppState {
    * the buttons that start another one are off until it is done.
    */
   readonly busy = signal<TaskName | null>(null);
-  /** While `busy`: what runs and how far it is, from the polled health. */
+  /** A long task runs: one of this tab, or one the backend reports (its startup, another tab's). */
+  readonly running = computed(() => this.busy() !== null || !!this.health()?.activity);
+  /** While a task runs: what runs and how far it is, from the polled health. */
   readonly status = computed(() => {
-    const task = this.busy();
-    if (!task) return null;
     const a = this.health()?.activity;
-    return a ? { text: activityText(a), progress: activityProgress(a) } : { text: `${taskText(task)}…`, progress: '' };
+    if (a) return { text: activityText(a), progress: activityProgress(a) };
+    const task = this.busy();
+    return task ? { text: `${taskText(task)}…`, progress: '' } : null;
   });
   /** Only the answer to the latest health request counts (polls may overlap the final check). */
   private healthSeq = 0;
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
 
   async init(): Promise<void> {
     try {
@@ -87,23 +91,22 @@ export class AppState {
       this.health.set(null);
       this.healthError.set(errorMessage(err));
     }
+    this.poll(POLL_MS);
+  }
+
+  /** Ask for the health again in `ms` while a task runs, so its progress stays current. */
+  private poll(ms: number): void {
+    clearTimeout(this.pollTimer);
+    this.pollTimer = this.running() ? setTimeout(() => void this.checkHealth(), ms) : undefined;
   }
 
   /** Run a long task: `busy` meanwhile, and the health (with its progress) is polled. */
   async track<T>(task: TaskName, work: () => Promise<T>): Promise<T> {
     this.busy.set(task);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let running = true;
-    const poll = async () => {
-      await this.checkHealth();
-      if (running) timer = setTimeout(poll, POLL_MS);
-    };
-    timer = setTimeout(poll, POLL_MS / 2);
+    this.poll(POLL_MS / 2);
     try {
       return await work();
     } finally {
-      running = false;
-      clearTimeout(timer);
       this.busy.set(null);
       await this.checkHealth();
     }

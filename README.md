@@ -79,7 +79,9 @@ ignored. The app shows all days at once. The labels go to the day folder of thei
     done. That is why **Rescan** and **Import prelabels** ask first and say how long the last rescan
     took. While a rescan, import or export runs, the top bar shows its step and progress
     (`/api/health` reports it), and the buttons that start another one are off.
-  - The directory index is cached on a local volume.
+  - The directory index is cached on a local volume. After a start the API answers right away and
+    builds the index in the background: the top bar shows its progress (**Starting up**), and the
+    vehicle list fills in when it is done.
 - The top bar shows problems such as a missing directory or missing write permission.
 
 ### Before the day folders

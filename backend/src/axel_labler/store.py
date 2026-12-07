@@ -432,6 +432,8 @@ class Store:
         # long tasks per thread, read by `health()` without the lock (it answers during a scan)
         self._tasks: dict[int, Activity] = {}
         self.last_rescan_s: float | None = None
+        # set when the startup of `start_background` is done (also when it failed)
+        self.ready = threading.Event()
 
     # --- long tasks -------------------------------------------------------------------------
 
@@ -460,17 +462,43 @@ class Store:
     # --- setup / paths ----------------------------------------------------------------------
 
     def startup(self) -> None:
-        log.info(
-            "startup: %d cached file infos; cleaning temp files in %s",
-            len(self._cache.data),
-            self.cfg.labels_dir,
-        )
-        self.cfg.labels_dir.mkdir(parents=True, exist_ok=True)
-        for day in _day_dirs(self.cfg.labels_dir):
-            cleanup_tmp(Path(day.path))
-            for d in _subdirs(Path(day.path)):
-                cleanup_tmp(Path(d.path))
-        self.rescan()
+        with self.lock, self.task("startup") as act:
+            log.info(
+                "startup: %d cached file infos; cleaning temp files in %s",
+                len(self._cache.data),
+                self.cfg.labels_dir,
+            )
+            act.step_to("cleaning temp files")
+            self.cfg.labels_dir.mkdir(parents=True, exist_ok=True)
+            for day in _day_dirs(self.cfg.labels_dir):
+                cleanup_tmp(Path(day.path))
+                for d in _subdirs(Path(day.path)):
+                    cleanup_tmp(Path(d.path))
+            self.rescan()
+
+    def start_background(self) -> None:
+        """Run `startup` in a thread, so the API answers (and `health` reports the progress) while
+        the index is built. Returns once the thread holds the lock: every request that needs the
+        index waits for it."""
+        holding = threading.Event()
+
+        def run() -> None:
+            t0 = time.monotonic()
+            try:
+                with self.lock:
+                    holding.set()
+                    self.startup()
+                log.info(
+                    "ready: %d vehicles in %.1f s", len(self._summaries), time.monotonic() - t0
+                )
+            except Exception:
+                log.exception("startup failed; the API serves what it has (Rescan to retry)")
+            finally:
+                holding.set()
+                self.ready.set()
+
+        threading.Thread(target=run, name="startup", daemon=True).start()
+        holding.wait()
 
     def check_key(self, vid: str, frame: int | None = None) -> str:
         """`vid` must be a vehicle key `<day>/<id>`."""

@@ -207,7 +207,7 @@ function badgesOf(v: VehicleSummary): Badge[] {
           }
         </div>
       } @empty {
-        <div role="listitem" class="none muted">No vehicles match the filters.</div>
+        <div role="listitem" class="none muted">{{ store.loading() ? 'Loading the vehicles…' : 'No vehicles match the filters.' }}</div>
       }
     </div>
 

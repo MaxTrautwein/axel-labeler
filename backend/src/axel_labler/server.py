@@ -1,7 +1,6 @@
 """FastAPI app (API only; the Angular build is served by nginx)."""
 
 import logging
-import time
 
 import numpy as np
 from fastapi import Body, FastAPI, Header, Request, Response
@@ -68,9 +67,8 @@ class ExportResponse(BaseModel):
 
 
 def create_app(cfg: Config | None = None) -> FastAPI:
-    # uvicorn logs nothing until this factory returns, and the first scan of a share can be slow
+    # uvicorn logs nothing until this factory returns
     setup_logging()
-    t0 = time.monotonic()
     cfg = cfg or Config.from_env()
     log.info(
         "axel-labler %s starting: pcd %s, labels %s, prelabels %s, cache %s",
@@ -81,8 +79,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         cfg.cache_dir,
     )
     store = Store(cfg)
-    store.startup()
-    log.info("ready: %d vehicles in %.1f s", len(store.summaries()), time.monotonic() - t0)
+    # the first scan of a share can be slow: the API answers meanwhile, `health` reports it
+    store.start_background()
     app = FastAPI(title="axel-labler", version=__version__)
     app.state.store = store
 

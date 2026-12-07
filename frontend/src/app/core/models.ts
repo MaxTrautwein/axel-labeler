@@ -106,7 +106,7 @@ export interface Health {
   last_rescan_s: number | null;
 }
 
-export type TaskName = 'rescan' | 'import_prelabels' | 'import' | 'export';
+export type TaskName = 'startup' | 'rescan' | 'import_prelabels' | 'import' | 'export';
 
 /** Progress of a long task: `step` with `done` of `total` (total 0: no count). */
 export interface Activity {

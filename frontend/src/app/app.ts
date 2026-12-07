@@ -34,8 +34,8 @@ export class App {
   private readonly router = inject(Router);
   private readonly confirm = inject(ConfirmService);
 
-  /** A long task of this tab runs (the backend holds its lock). */
-  readonly busy = computed(() => this.app.busy() !== null);
+  /** A long task runs (the backend holds its lock): no button starts another one. */
+  readonly busy = computed(() => this.app.running());
   readonly exportOpen = signal(false);
   readonly importOpen = signal(false);
   readonly statuses = REVIEW_STATUSES;
@@ -74,9 +74,11 @@ export class App {
     const h = this.app.health();
     if (!h) return [];
     const out: string[] = [];
+    // during the startup the index is being built: nothing is counted yet
+    const counted = h.activity?.task !== 'startup';
     if (!h.pcd_dir) out.push('The PCD folder is missing. Is the share mounted?');
-    else if (h.day_folders === 0) out.push('The PCD folder has no YYYY-MM-DD day folders. Mount the folder above them.');
-    else if (h.pcd_count === 0) out.push('The day folders of the PCD folder have no PCD files.');
+    else if (counted && h.day_folders === 0) out.push('The PCD folder has no YYYY-MM-DD day folders. Mount the folder above them.');
+    else if (counted && h.pcd_count === 0) out.push('The day folders of the PCD folder have no PCD files.');
     if (!h.labels_dir_writable) out.push('The labels folder is not writable. Check its owner (UID/GID).');
     if (h.prelabel_dir === false) out.push('The prelabel folder is missing.');
     if (h.export_dir_writable === false) out.push('The export folder is not writable. Check its owner (UID/GID).');

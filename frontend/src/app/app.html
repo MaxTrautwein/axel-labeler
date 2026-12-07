@@ -9,11 +9,11 @@
   @for (p of problems(); track p) {
     <span class="c-badge c-badge--warning c-badge--icon problem"><app-icon name="alert-triangle" />{{ p }}</span>
   }
-  <span class="flex-grow-1"></span>
+  <!-- also the spacer before the buttons; its text is cut short rather than wrap the bar -->
   <span class="task-status" role="status">
     @if (app.status(); as st) {
       <span class="spinner" aria-hidden="true"></span>
-      <span>{{ st.text }}</span>
+      <span class="task-text">{{ st.text }}</span>
       @if (st.progress) { <span class="task-progress" aria-hidden="true">{{ st.progress }}</span> }
     }
   </span>

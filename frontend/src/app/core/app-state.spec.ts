@@ -54,4 +54,23 @@ describe('AppState.track', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(api.health.mock.calls.length).toBe(polls + 1); // the final check, then no more polls
   });
+
+  it('follows a task the backend reports (its startup) until it ends', async () => {
+    let current: Activity | null = { task: 'startup', step: 'reading prelabel files', done: 120, total: 1465, seconds: 12 };
+    const api = { health: vi.fn(async () => health(current)), config: vi.fn(async () => ({})) };
+    TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
+    const app = TestBed.inject(AppState);
+    await app.init();
+    expect(app.busy()).toBeNull();
+    expect(app.running()).toBe(true);
+    expect(app.status()).toEqual({ text: 'Starting up · reading prelabel files', progress: '120 / 1,465 · 12 s' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(api.health.mock.calls.length).toBe(4);
+    current = null;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(app.running()).toBe(false);
+    expect(app.status()).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.health.mock.calls.length).toBe(5);
+  });
 });

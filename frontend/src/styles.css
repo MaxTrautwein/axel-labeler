@@ -280,7 +280,8 @@ kbd {
 
 /* a running long task (rescan, import, export) and how far it is: top bar, export and import dialogs */
 .task-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--muted); }
-.task-progress { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.task-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-progress { flex: none; white-space: nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 /* in a dialog: a row of its own above the buttons */
 .modal-footer > .task-status { flex: 1 0 100%; }
 .spinner {

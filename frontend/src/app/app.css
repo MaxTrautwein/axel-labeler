@@ -27,3 +27,4 @@ fieldset.field legend { float: none; margin: 0 0 4px; font-size: inherit; }
   width: 420px; max-width: calc(100vw - 32px);
 }
 .toast-msg { align-items: center; background: var(--bg-raised); box-shadow: var(--shadow-raised); }
+.topbar > .task-status { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
