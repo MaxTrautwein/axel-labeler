@@ -10,7 +10,7 @@
     ]
   },
   "roots": {
-    "pcd": "/mnt/share/pcd/2000-01-01",
+    "pcd": "/mnt/share/pcd",
     "export": "/mnt/share/export/20000101-120000"
   },
   "count": 2,
@@ -43,6 +43,7 @@
   "skipped": [
     {
       "vehicle_id": "UUID",
+      "day": "2000-01-01",
       "frame_index": 1002,
       "reason": "stale_pcd"
     }

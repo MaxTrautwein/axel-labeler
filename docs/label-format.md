@@ -5,7 +5,7 @@ export. It is the contract for every application that consumes the labels.
 
 | Artifact | File | JSON Schema |
 |---|---|---|
-| Label file, one per vehicle (aggregate) and per labeled single frame | `<vehicle_id>.axles.json`, `<vehicle_id>/frame_<n>.axles.json` | [`schema/axel-labels.v1.schema.json`](schema/axel-labels.v1.schema.json) |
+| Label file, one per vehicle (aggregate) and per labeled single frame | `<day>/<vehicle_id>.axles.json`, `<day>/<vehicle_id>/frame_<n>.axles.json` | [`schema/axel-labels.v1.schema.json`](schema/axel-labels.v1.schema.json) |
 | Export manifest (version 2) | `manifest.json` | [`schema/axel-labels-export.v2.schema.json`](schema/axel-labels-export.v2.schema.json) |
 | Prelabel input (embedded copy) | see [prelabel-format.md](prelabel-format.md) | [`schema/axel-prelabel.v1.schema.json`](schema/axel-prelabel.v1.schema.json) |
 
@@ -17,6 +17,11 @@ All files are UTF-8 JSON. Timestamps are ISO 8601 in UTC (`2000-01-01T10:00:00Z`
 fractional seconds). Lengths are metres. Unknown keys are not allowed (the schemas use
 `additionalProperties: false`), except inside the verbatim copies `frame.transform`,
 `single_frame.metadata` and `prelabel.document.tool_meta`.
+
+**Day folders.** The PCD, prelabel and label directories each hold one folder per recording day,
+named `YYYY-MM-DD` (`<day>`); everything of a vehicle is inside its day folder, and a vehicle is
+identified by `<day>` and `vehicle_id` (the same id on two days is two vehicles). Paths in this
+document are relative to the vehicle's day folder unless they start with `<day>/` or a directory.
 
 ## 1. Coordinate frame `side_view`
 
@@ -60,7 +65,7 @@ position along y. Their `frame.transform` is a verbatim copy of
   "format_version": 1,
   "vehicle_id": "UUID",
   "single_frame": null,
-  "pcd": {"file": "UUID.pcd", "sha256": "5526f6…", "point_count": 8101},
+  "pcd": {"file": "2000-01-01/UUID.pcd", "sha256": "5526f6…", "point_count": 8101},
   "frame": {"name": "side_view", "transform": {"params": {…}, "config": {…}}},
   "ground_truth": {"axle_space": "0;411;133", "source": "DB.Table", "weighing_data_id": 4711},
   "prelabel": {"imported_at": "…", "file_sha256": "…", "document": {…verbatim prelabel file…}},
@@ -78,9 +83,9 @@ position along y. Their `frame.transform` is a verbatim copy of
 | Field | Type | Meaning |
 |---|---|---|
 | `format`, `format_version` | `"axel-labels"`, `1` | Format identification. |
-| `vehicle_id` | string | Vehicle id = PCD file stem (the lidar vehicle uuid); for a single frame the id of its aggregate. |
+| `vehicle_id` | string | Vehicle id = PCD file stem (the lidar vehicle uuid); for a single frame the id of its aggregate. The day is the first part of `pcd.file`. |
 | `single_frame` | object \| null | The single frame these labels are for (section 2.1); null for the aggregate. |
-| `pcd.file` | string | Path of the labeled PCD relative to the PCD directory: `<vehicle_id>.pcd` or `<vehicle_id>/frame_<n>.pcd`. |
+| `pcd.file` | string | Path of the labeled PCD relative to the PCD directory: `<day>/<vehicle_id>.pcd` or `<day>/<vehicle_id>/frame_<n>.pcd`. Files written before the day folders have no `<day>/` (see section 8). |
 | `pcd.sha256` | string | SHA-256 of the PCD **the labels refer to**. If the PCD on disk has a different hash, the labels are stale (the PCD was regenerated) and must not be used. |
 | `pcd.point_count` | int | Number of points used by the labeler. |
 | `frame.name` | `"side_view"` | See section 1. |
@@ -94,8 +99,8 @@ position along y. Their `frame.transform` is a verbatim copy of
 
 ### 2.1 Single frames
 
-The aggregate `<vehicle_id>.pcd` is fused from single frames of the vehicle. They are read from the
-PCD directory, if present:
+The aggregate `<vehicle_id>.pcd` is fused from single frames of the vehicle. They are read from its
+day folder in the PCD directory, if present:
 
 ```
 <vehicle_id>.pcd                    the aggregate
@@ -112,7 +117,7 @@ have been placed on those points; they still refer to the aggregate PCD (`pcd`),
 coordinates when the transform step applies one transform to the aggregate and its frames.
 
 Other files are ignored. Each single frame is labeled and reviewed on its own, in
-`<labels_dir>/<vehicle_id>/frame_<n>.axles.json`, with the same content as an aggregate's label file
+`<labels_dir>/<day>/<vehicle_id>/frame_<n>.axles.json`, with the same content as an aggregate's label file
 plus the fields below. Unlike an aggregate's, a frame's label file is only written once something
 was saved for it (axles or a review); merely viewing a frame leaves no file.
 
@@ -201,9 +206,9 @@ export contains.
 
 An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
 
-- `labels/<vehicle_id>.axles.json`, `labels/<vehicle_id>/frame_<n>.axles.json` — byte-identical
-  copies of the label files with one of the chosen review statuses, aggregates and single frames
-  alike (a frozen snapshot)
+- `labels/<day>/<vehicle_id>.axles.json`, `labels/<day>/<vehicle_id>/frame_<n>.axles.json` —
+  byte-identical copies of the label files with one of the chosen review statuses, aggregates and
+  single frames alike, of all days (a frozen snapshot)
 - `manifest.json` — the list of exported label files (`format_version` 2)
 
 ```json
@@ -213,7 +218,7 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
   "created_at": "2000-01-01T12:00:00.681094Z",
   "labeler_version": "0.1.0",
   "filter": {"review_status": ["ok", "bad_data"]},
-  "roots": {"pcd": "/mnt/share/pcd/2000-01-01", "export": "/mnt/share/export/20000101-120000"},
+  "roots": {"pcd": "/mnt/share/pcd", "export": "/mnt/share/export/20000101-120000"},
   "count": 2,
   "items": [
     {
@@ -241,7 +246,7 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
       "reviewed_at": "2000-01-01T12:10:00.512000Z"
     }
   ],
-  "skipped": [{"vehicle_id": "…", "frame_index": null, "reason": "stale_pcd"}]
+  "skipped": [{"vehicle_id": "…", "day": "2000-01-01", "frame_index": null, "reason": "stale_pcd"}]
 }
 ```
 
@@ -250,8 +255,7 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
   with `review_status: "ok"`.**
 - `items[].frame_index` / `items[].selected` are `single_frame.frame_index` / `.selected` of the
   label file, null for an aggregate.
-- `items[].day` is the name of the PCD folder if it is a date `YYYY-MM-DD` (the recording day; the
-  PCDs of one day are kept in a folder named after it), else null.
+- `items[].day` / `skipped[].day` is the day folder of the item (the recording day `YYYY-MM-DD`).
 - `items[].pcd` / `items[].labels` are absolute paths **as seen on the host** (not inside the
   container). `roots` gives the two base directories so a consumer with a different mount point can
   replace the prefix.
@@ -275,5 +279,10 @@ Version 1 was extended compatibly with single frames (`single_frame`, the export
 only uses `status: "ok"` is not affected.
 
 The export manifest is at version 2 (label files stay at version 1): an export can take several
-review statuses. Version 1 manifests have a single string `filter.review_status` and no
-`items[].review_status` / `items[].day`; all their items have the status of the filter.
+review statuses and spans several days. Version 1 manifests have a single string
+`filter.review_status`, no `items[].review_status` / `items[].day` and flat `labels/` (from before
+the day folders); all their items have the status of the filter, and their day is the name of
+`roots.pcd` if it is a date.
+
+Label files written before the day folders have `pcd.file` without the `<day>/`; the labeler adds
+it the next time it writes the file.

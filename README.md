@@ -23,12 +23,12 @@ Not OK / Bad data), and the OK ones are exported for downstream use.
   - JSON Schemas in [docs/schema/](docs/schema/), examples in [docs/examples/](docs/examples/)
 
 ```
- transform step                   prelabeler
-  <uuid>.pcd (+ .transform.json)    <uuid>.prelabel.json  (proposals + verbatim DB axle_space)
+ transform step                        prelabeler
+  <day>/<uuid>.pcd (+ .transform.json)   <day>/<uuid>.prelabel.json  (proposals + verbatim DB axle_space)
           │                                  │
           ▼  (read-only)                     ▼  (read-only)
  ┌──────────────── docker compose ────────────────┐
- │  web  (nginx + Angular)  ──/api──▶  api (FastAPI) │──▶ <uuid>.axles.json   (labels)
+ │  web  (nginx + Angular)  ──/api──▶  api (FastAPI) │──▶ <day>/<uuid>.axles.json   (labels)
  └──────────────────────────────────────────────────┘──▶ export/<timestamp>/  (manifest + copies)
 ```
 
@@ -51,11 +51,15 @@ cache) can take a while before the UI responds.
 
 `.env` settings:
 
+`PCD_DIR`, `PRELABEL_DIR` and `LABELS_DIR` hold one folder per recording day, named `YYYY-MM-DD`
+(`<day>` below); the files of a vehicle are in its day folder, and files outside a day folder are
+ignored. The app shows all days at once. The labels go to the day folder of their PCD.
+
 | Variable | Meaning |
 |---|---|
-| `PCD_DIR` | Transformed PCDs: the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. If the folder is named after the recording day (`YYYY-MM-DD`), exports record that day and the import matches vehicles by it. |
-| `PRELABEL_DIR` | Prelabel files from the prelabeler. Mounted read-only; it may stay empty. |
-| `LABELS_DIR` | Where the label files are written. |
+| `PCD_DIR` | Transformed PCDs: per day the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. |
+| `PRELABEL_DIR` | Prelabel files from the prelabeler, in the same day folders. Mounted read-only; it may stay empty. |
+| `LABELS_DIR` | Where the label files are written (`<day>/<uuid>.axles.json`). |
 | `EXPORT_DIR` | Where exports are written. |
 | `BIND_ADDR`, `PORT` | Where the UI is published. The default is `127.0.0.1:8080`. |
 | `GT_TOLERANCE_M`, `MAX_DEPTH_M` | Ground-truth gap tolerance (default 0.10 m) and the maximum automatic wheel-set depth (default 0.8 m). |
@@ -74,6 +78,14 @@ cache) can take a while before the UI responds.
   - The directory index is cached on a local volume.
 - The top bar shows problems such as a missing directory or missing write permission.
 
+### Before the day folders
+
+Older setups mounted a single day folder as `PCD_DIR` (and the labels next to it). Point
+`PCD_DIR`, `PRELABEL_DIR` and `LABELS_DIR` at the folders **above** the day folders instead; the
+existing label files are then found in their day folder as they are. Their `pcd.file` gets the day
+the next time they are saved. The first start reads every file once, since the cache is keyed by the
+paths.
+
 ### Exposing it on the network
 
 `BIND_ADDR=0.0.0.0` (or a LAN address) publishes the UI on the network. There is **no
@@ -82,7 +94,7 @@ nginx proxies `/api`.
 
 ## Workflow
 
-1. **Prelabels (optional).** The prelabeler writes `<uuid>.prelabel.json` into `PRELABEL_DIR`. A
+1. **Prelabels (optional).** The prelabeler writes `<day>/<uuid>.prelabel.json` into `PRELABEL_DIR`. A
    prelabel is imported automatically the first time you open a vehicle that has no labels yet. To
    import all of them at once, use **Import prelabels** (or the CLI).
 2. **Label.** Use the side view (y–z) for wheel position and radius, and the **Section** view (x–z of
@@ -117,7 +129,7 @@ nginx proxies `/api`.
      colour. The close-ups are read-only: wheel zooms, drag pans, a click selects the axle. Many
      axles scroll horizontally.
    - **Selected-frames prelabel.** If the prelabeler also wrote a prelabel for
-     `selected_frames.pcd` (`PRELABEL_DIR/<uuid>/selected_frames.prelabel.json`), the aggregate
+     `selected_frames.pcd` (`PRELABEL_DIR/<day>/<uuid>/selected_frames.prelabel.json`), the aggregate
      shows it for comparison: **Shift+P** draws it in magenta (thick dashes with a halo, a × at the
      wheel centre, `SF1`… below) in the side view and the close-ups. The **Selected-frames
      prelabel** panel lists the axle count and GT check of the labels, the aggregate's prelabel and
@@ -131,7 +143,7 @@ nginx proxies `/api`.
    - **Copy from aggregate** (Axles panel) puts the aggregate's axles into the open frame (`Ctrl+Z`
      undoes it). In selected frames they fit as they are. In unselected frames the vehicle is
      somewhere else: **Ctrl+drag** an axle to move all axles together.
-   - Every frame has its own label file (`LABELS_DIR/<uuid>/frame_<n>.axles.json`) and its own review.
+   - Every frame has its own label file (`LABELS_DIR/<day>/<uuid>/frame_<n>.axles.json`) and its own review.
      The file is written the first time you save something for the frame (axles or a review);
      viewing a frame leaves no file. The GT guide uses the aggregate's ground truth.
 4. **Review.** Mark the aggregate or frame **OK** (`O`), **Not OK** (`N`: the labels are wrong) or
@@ -152,7 +164,7 @@ nginx proxies `/api`.
    export skips them.
 5. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
-   - `labels/` with copies of the label files (frames under `labels/<uuid>/`)
+   - `labels/<day>/` with copies of the label files of all days (frames under `labels/<day>/<uuid>/`)
 
    Only label files with one of the chosen review statuses (default OK) are exported; the
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
@@ -162,16 +174,18 @@ nginx proxies `/api`.
    1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
    2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
       one.
-   3. **Import…** (top bar) lists the exports in `EXPORT_DIR`; pick one.
+   3. **Import…** (top bar) lists the exports in `EXPORT_DIR` and in its day folders
+      (`EXPORT_DIR/<day>/<timestamp>/`, from older setups); pick one.
 
-   Items are matched by day (the name `YYYY-MM-DD` of the PCD folder; for older exports the last
-   folder of the manifest's `roots.pcd`), vehicle id and frame:
+   Each item goes to its day folder and is matched by vehicle id and frame. The day comes from the
+   manifest; for exports from before the day folders it is the last folder of `roots.pcd`, and
+   without one there the item is skipped (*day unknown*):
    - **Unchanged PCD** (same SHA-256): the whole label file comes over (axles, review, prelabel
      reference), whatever its status. Its `frame` / `single_frame` copies are refreshed from the
      current PCD folder. If the new prelabel differs, the prelabel panel offers it as usual.
    - **Changed PCD:** only **Bad data** comes over, as the review (status, comment, time) of the
-     current labels; the label file is created as on opening the item, with the new prelabel. This
-     needs a known day on both sides. Everything else is skipped (*PCD changed*).
+     current labels; the label file is created as on opening the item, with the new prelabel.
+     Everything else is skipped (*PCD changed*).
    - Nothing already reviewed or edited in the new folder is overwritten, so running the import
      twice changes nothing. The result lists the skipped items with the reason.
 
@@ -211,7 +225,7 @@ or overwrite it with your version.
 ```bash
 docker compose run --rm api axel-labler import-prelabels
 docker compose run --rm api axel-labler export --status ok bad_data   # any of ok, not_ok, bad_data, unreviewed
-docker compose run --rm api axel-labler import-labels 20000101-120000   # an export folder in EXPORT_DIR
+docker compose run --rm api axel-labler import-labels 20000101-120000   # an export in EXPORT_DIR (or <day>/<timestamp>)
 ```
 
 ## Development

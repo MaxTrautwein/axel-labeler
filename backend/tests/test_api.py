@@ -4,6 +4,8 @@ import logging
 import numpy as np
 import pytest
 from conftest import (
+    DAY,
+    KEY,
     OTHER_SELECTED,
     SELECTED,
     UNSELECTED,
@@ -26,7 +28,7 @@ def test_startup_logs(cfg, vehicle, caplog):
     caplog.set_level(logging.INFO)
     create_app(cfg)
     assert "starting" in caplog.text
-    assert "rescan: 1 PCDs" in caplog.text
+    assert "rescan: 1 day folders, 1 PCDs" in caplog.text
     assert "ready: 1 vehicles" in caplog.text
 
 
@@ -36,8 +38,8 @@ def test_health_and_config(client):
 
 
 def test_vehicle_roundtrip(client):
-    assert [v["id"] for v in client.get("/api/vehicles").json()] == [VID]
-    r = client.get(f"/api/vehicles/{VID}")
+    assert [v["id"] for v in client.get("/api/vehicles").json()] == [KEY]
+    r = client.get(f"/api/vehicles/{KEY}")
     assert r.status_code == 200
     body = r.json()
     etag = r.headers["etag"]
@@ -46,31 +48,31 @@ def test_vehicle_roundtrip(client):
 
     edit = {"axles": body["doc"]["axles"], "review": {"status": "ok", "comment": ""}}
     edit["axles"][0]["radius"] = 0.52
-    assert client.put(f"/api/vehicles/{VID}", json=edit).status_code == 409  # no If-Match
-    r = client.put(f"/api/vehicles/{VID}", json=edit, headers={"If-Match": etag})
+    assert client.put(f"/api/vehicles/{KEY}", json=edit).status_code == 409  # no If-Match
+    r = client.put(f"/api/vehicles/{KEY}", json=edit, headers={"If-Match": etag})
     assert r.status_code == 200
     assert r.json()["doc"]["review"]["status"] == "ok"
     assert r.headers["etag"] != etag
     assert (
-        client.put(f"/api/vehicles/{VID}", json=edit, headers={"If-Match": etag}).status_code == 409
+        client.put(f"/api/vehicles/{KEY}", json=edit, headers={"If-Match": etag}).status_code == 409
     )
 
     bad = {"axles": [{**edit["axles"][0], "x_min": 3, "x_max": 1}], "review": edit["review"]}
-    r = client.put(f"/api/vehicles/{VID}", json=bad, headers={"If-Match": r.headers["etag"]})
+    r = client.put(f"/api/vehicles/{KEY}", json=bad, headers={"If-Match": r.headers["etag"]})
     assert r.status_code == 422
 
 
 def test_points(client):
-    r = client.get(f"/api/vehicles/{VID}/points")
+    r = client.get(f"/api/vehicles/{KEY}/points")
     n = len(make_points())
     assert int(r.headers["x-point-count"]) == n
     assert len(r.content) == n * 16
 
 
 def test_autodepth(client):
-    r = client.post(f"/api/vehicles/{VID}/autodepth", json={"y": 9.137, "z": 0.512, "radius": 0.5})
+    r = client.post(f"/api/vehicles/{KEY}/autodepth", json={"y": 9.137, "z": 0.512, "radius": 0.5})
     assert r.status_code == 200 and abs(r.json()["x_max"] - 2.01) < 0.02
-    r = client.post(f"/api/vehicles/{VID}/autodepth", json={"y": 50, "z": 0.5, "radius": 0.5})
+    r = client.post(f"/api/vehicles/{KEY}/autodepth", json={"y": 50, "z": 0.5, "radius": 0.5})
     assert r.status_code == 422
 
 
@@ -82,11 +84,11 @@ def test_unknown_vehicle(client):
 def test_export(client, dirs):
     write_pcd(dirs["pcd"] / "veh-0002.pcd", make_points(seed=2))
     for vid in (VID, "veh-0002"):
-        r = client.get(f"/api/vehicles/{vid}")
+        r = client.get(f"/api/vehicles/{DAY}/{vid}")
         doc = r.json()["doc"]
         edit = {"axles": doc["axles"], "review": {"status": "ok", "comment": ""}}
         assert client.put(
-            f"/api/vehicles/{vid}", json=edit, headers={"If-Match": r.headers["etag"]}
+            f"/api/vehicles/{DAY}/{vid}", json=edit, headers={"If-Match": r.headers["etag"]}
         )
     write_pcd(dirs["pcd"] / "veh-0002.pcd", make_points(seed=3))  # now stale
 
@@ -96,27 +98,27 @@ def test_export(client, dirs):
     assert manifest["format_version"] == 2 and manifest["filter"] == {"review_status": ["ok"]}
     assert manifest["count"] == 1
     item = manifest["items"][0]
-    assert item["pcd"] == f"/mnt/share/pcd/{VID}.pcd"
+    assert item["pcd"] == f"/mnt/share/pcd/{KEY}.pcd"
     assert item["labels"].startswith("/mnt/share/export/") and item["axle_count"] == 3
-    assert item["review_status"] == "ok" and item["day"] is None  # "pcd" is not a date
+    assert (item["vehicle_id"], item["day"], item["review_status"]) == (VID, DAY, "ok")
     assert manifest["skipped"] == [
-        {"vehicle_id": "veh-0002", "frame_index": None, "reason": "stale_pcd"}
+        {"vehicle_id": "veh-0002", "day": DAY, "frame_index": None, "reason": "stale_pcd"}
     ]
 
     folder = next(dirs["export"].iterdir())
     on_disk = json.loads((folder / "manifest.json").read_text())
     assert on_disk == manifest
-    copied = folder / "labels" / f"{VID}.axles.json"
+    copied = folder / "labels" / DAY / f"{VID}.axles.json"
     assert copied.read_bytes() == (dirs["labels"] / f"{VID}.axles.json").read_bytes()
 
 
 def test_frames_roundtrip(client, frames):
-    listed = client.get(f"/api/vehicles/{VID}/frames").json()
+    listed = client.get(f"/api/vehicles/{KEY}/frames").json()
     assert [(f["frame_index"], f["selected"]) for f in listed] == [
         (SELECTED, True),
         (UNSELECTED, False),
     ]
-    url = f"/api/vehicles/{VID}"
+    url = f"/api/vehicles/{KEY}"
     r = client.get(url, params={"frame": SELECTED})
     body = r.json()
     assert body["doc"]["single_frame"]["frame_index"] == SELECTED
@@ -160,7 +162,7 @@ def test_frames_roundtrip(client, frames):
 
 
 def test_export_with_frames(client, frames, dirs):
-    url = f"/api/vehicles/{VID}"
+    url = f"/api/vehicles/{KEY}"
     for frame, status in ((None, "bad_data"), (SELECTED, "ok"), (UNSELECTED, "ok")):
         params = {} if frame is None else {"frame": frame}
         r = client.get(url, params=params)
@@ -173,13 +175,13 @@ def test_export_with_frames(client, frames, dirs):
     assert manifest["count"] == 1  # the frame of a bad-data aggregate is exported on its own
     item = manifest["items"][0]
     assert (item["vehicle_id"], item["frame_index"], item["selected"]) == (VID, SELECTED, True)
-    assert item["pcd"] == f"/mnt/share/pcd/{VID}/frame_{SELECTED}.pcd"
-    assert item["labels"].endswith(f"/labels/{VID}/frame_{SELECTED}.axles.json")
+    assert item["pcd"] == f"/mnt/share/pcd/{KEY}/frame_{SELECTED}.pcd"
+    assert item["labels"].endswith(f"/labels/{KEY}/frame_{SELECTED}.axles.json")
     assert manifest["skipped"] == [
-        {"vehicle_id": VID, "frame_index": UNSELECTED, "reason": "stale_pcd"}
+        {"vehicle_id": VID, "day": DAY, "frame_index": UNSELECTED, "reason": "stale_pcd"}
     ]
     folder = next(dirs["export"].iterdir())
-    copied = folder / "labels" / VID / f"frame_{SELECTED}.axles.json"
+    copied = folder / "labels" / KEY / f"frame_{SELECTED}.axles.json"
     assert (
         copied.read_bytes() == (dirs["labels"] / VID / f"frame_{SELECTED}.axles.json").read_bytes()
     )
@@ -199,20 +201,35 @@ def test_export_needs_a_status(client):
     assert client.post("/api/export", json={"review_status": "ok"}).status_code == 422
 
 
-def test_export_day_from_pcd_folder(cfg, prelabel):
-    day_cfg = cfg.with_overrides(pcd_dir_host="/mnt/share/pcd/2000-01-01/")
-    client = TestClient(create_app(day_cfg))
-    assert client.get("/api/config").json()["day"] == "2000-01-01"
-    r = client.get(f"/api/vehicles/{VID}")
-    edit = {"axles": r.json()["doc"]["axles"], "review": {"status": "ok", "comment": ""}}
-    client.put(f"/api/vehicles/{VID}", json=edit, headers={"If-Match": r.headers["etag"]})
+def test_export_spans_the_days(client, roots, dirs):
+    """Same id on two days: two vehicles, exported to `labels/<day>/`."""
+    other = roots["pcd"] / "2000-01-02"
+    other.mkdir()
+    write_pcd(other / f"{VID}.pcd", make_points(seed=4))
+    client.get("/api/vehicles", params={"rescan": True})
+    for key in (KEY, f"2000-01-02/{VID}"):
+        r = client.get(f"/api/vehicles/{key}")
+        edit = {"axles": r.json()["doc"]["axles"], "review": {"status": "ok", "comment": ""}}
+        r = client.put(f"/api/vehicles/{key}", json=edit, headers={"If-Match": r.headers["etag"]})
+        assert r.status_code == 200
     manifest = client.post("/api/export", json={}).json()["manifest"]
-    assert manifest["roots"]["pcd"] == "/mnt/share/pcd/2000-01-01"
-    assert [i["day"] for i in manifest["items"]] == ["2000-01-01"]
+    assert [(i["day"], i["vehicle_id"]) for i in manifest["items"]] == [
+        (DAY, VID),
+        ("2000-01-02", VID),
+    ]
+    folder = next(roots["export"].iterdir())
+    for day in (DAY, "2000-01-02"):
+        assert (folder / "labels" / day / f"{VID}.axles.json").is_file()
+
+
+def test_invalid_vehicle_paths(client):
+    for path in ("veh-0001", "2000-1-01/veh-0001", f"{DAY}/.hidden", f"{DAY}/{VID}/x/frames"):
+        assert client.get(f"/api/vehicles/{path}").status_code == 404, path
+    assert client.get("/api/health").json()["day_folders"] == 1
 
 
 def test_selected_frames_points(client, selected_frames):
-    r = client.get(f"/api/vehicles/{VID}/selected-frames/points")
+    r = client.get(f"/api/vehicles/{KEY}/selected-frames/points")
     assert r.status_code == 200
     n = 2 * len(make_points())
     assert int(r.headers["x-point-count"]) == n
@@ -224,7 +241,7 @@ def test_selected_frames_points(client, selected_frames):
 
 
 def test_selected_frames_same_transform(client, selected_frames, dirs):
-    url = f"/api/vehicles/{VID}/selected-frames/points"
+    url = f"/api/vehicles/{KEY}/selected-frames/points"
     assert client.get(url).headers["x-same-transform"] == "0"  # no matrix in either file
     matrix = [[-1.0, 0.0, 0.0, 1.5], [0.0, -1.0, 0.0, -2.1], [0.0, 0.0, 1.0, 2.0], [0, 0, 0, 1]]
     (dirs["pcd"] / f"{VID}.transform.json").write_text(json.dumps({"matrix": matrix}))
@@ -234,7 +251,7 @@ def test_selected_frames_same_transform(client, selected_frames, dirs):
 
 
 def test_autodepth_on_selected_frames(client, selected_frames):
-    url = f"/api/vehicles/{VID}/autodepth"
+    url = f"/api/vehicles/{KEY}/autodepth"
     wheel = {"y": 9.137, "z": 0.512, "radius": 0.5}
     agg = client.post(url, json=wheel).json()
     dense = client.post(url, params={"selected_frames": True}, json=wheel).json()
@@ -244,11 +261,11 @@ def test_autodepth_on_selected_frames(client, selected_frames):
 
 
 def test_selected_frames_points_missing(client, frames):
-    assert client.get(f"/api/vehicles/{VID}/selected-frames/points").status_code == 404
+    assert client.get(f"/api/vehicles/{KEY}/selected-frames/points").status_code == 404
 
 
 def test_selected_prelabel_in_aggregate_response(client, selected_frames, dirs):
-    url = f"/api/vehicles/{VID}"
+    url = f"/api/vehicles/{KEY}"
     assert client.get(url).json()["selected_prelabel"] is None
     path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
     path.parent.mkdir()
@@ -267,7 +284,7 @@ def test_selected_prelabel_in_aggregate_response(client, selected_frames, dirs):
 
 
 def test_reimport_selected_prelabel(client, selected_frames, dirs):
-    url = f"/api/vehicles/{VID}"
+    url = f"/api/vehicles/{KEY}"
     client.get(url)
     path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
     path.parent.mkdir()

@@ -193,7 +193,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One prelabel file `<vehicle_id>.prelabel.json` (aggregate),\n`<vehicle_id>/frame_<n>.prelabel.json` (single frame) or\n`<vehicle_id>/selected_frames.prelabel.json` (the selected frames in one cloud, compared only),\nwritten by the prelabeler.",
+  "description": "One prelabel file `<day>/<vehicle_id>.prelabel.json` (aggregate),\n`<day>/<vehicle_id>/frame_<n>.prelabel.json` (single frame) or\n`<day>/<vehicle_id>/selected_frames.prelabel.json` (the selected frames in one cloud, compared\nonly), written by the prelabeler.",
   "properties": {
     "format": {
       "const": "axel-prelabel",

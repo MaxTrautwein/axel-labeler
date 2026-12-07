@@ -11,7 +11,7 @@
     }
   },
   "pcd": {
-    "file": "UUID/frame_1001.pcd",
+    "file": "2000-01-01/UUID/frame_1001.pcd",
     "sha256": "3c1e9a0f6b2d4e8f7a5c1b3d9e0f2a4c6b8d0e1f3a5c7b9d2e4f6a8c0b1d3e5f",
     "point_count": 9876
   },

@@ -21,7 +21,7 @@ from axel_labler.model import (
     ReviewStatus,
     VehicleSummary,
 )
-from axel_labler.store import NEW_ETAG, OpenResult, Store, StoreError, etag
+from axel_labler.store import NEW_ETAG, OpenResult, Store, StoreError, etag, make_key
 
 log = logging.getLogger(__name__)
 
@@ -121,7 +121,6 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             "max_depth_m": cfg.max_depth_m,
             "prelabel_enabled": cfg.prelabel_dir is not None,
             "export_enabled": cfg.export_dir is not None,
-            "day": cfg.pcd_day,
         }
 
     @app.get("/api/vehicles")
@@ -130,43 +129,50 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             store.rescan()
         return store.summaries()
 
-    # `frame` (query parameter) selects a single frame of the vehicle; omitted = the aggregate.
+    # A vehicle is `{day}/{vid}` (its day folder and id); `frame` (query parameter) selects a single
+    # frame of it, omitted = the aggregate.
 
-    @app.get("/api/vehicles/{vid}")
-    def get_vehicle(vid: str, response: Response, frame: int | None = None) -> VehicleResponse:
-        return vehicle_response(vid, frame, store.open(vid, frame), response)
+    @app.get("/api/vehicles/{day}/{vid}")
+    def get_vehicle(
+        day: str, vid: str, response: Response, frame: int | None = None
+    ) -> VehicleResponse:
+        key = make_key(day, vid)
+        return vehicle_response(key, frame, store.open(key, frame), response)
 
-    @app.put("/api/vehicles/{vid}")
+    @app.put("/api/vehicles/{day}/{vid}")
     def put_vehicle(
+        day: str,
         vid: str,
         edit: LabelEdit,
         response: Response,
         frame: int | None = None,
         if_match: str | None = Header(None),
     ) -> SaveResponse:
-        doc = store.save(vid, edit, if_match, frame)
+        key = make_key(day, vid)
+        doc = store.save(key, edit, if_match, frame)
         response.headers["ETag"] = f'"{etag(doc)}"'
-        return SaveResponse(doc=doc, summary=store.summary(vid, frame), vehicle=store.summary(vid))
+        return SaveResponse(doc=doc, summary=store.summary(key, frame), vehicle=store.summary(key))
 
-    @app.get("/api/vehicles/{vid}/frames")
-    def frames(vid: str) -> list[VehicleSummary]:
-        return store.frames(vid)
+    @app.get("/api/vehicles/{day}/{vid}/frames")
+    def frames(day: str, vid: str) -> list[VehicleSummary]:
+        return store.frames(make_key(day, vid))
 
-    @app.get("/api/vehicles/{vid}/points")
-    def points(vid: str, frame: int | None = None) -> Response:
-        pts = store.points(vid, frame)
+    @app.get("/api/vehicles/{day}/{vid}/points")
+    def points(day: str, vid: str, frame: int | None = None) -> Response:
+        pts = store.points(make_key(day, vid), frame)
         return Response(
             content=pts.astype("<f4").tobytes(),
             media_type="application/octet-stream",
             headers={"X-Point-Count": str(len(pts)), "X-Point-Fields": "x,y,z,reflectivity"},
         )
 
-    @app.get("/api/vehicles/{vid}/selected-frames/points")
-    def selected_points(vid: str) -> Response:
+    @app.get("/api/vehicles/{day}/{vid}/selected-frames/points")
+    def selected_points(day: str, vid: str) -> Response:
         """`<id>/selected_frames.pcd`: float32 [x, y, z, reflectivity] per point, then one uint16
         per point, the position of its frame in `X-Frames`. `X-Same-Transform` 1: it shares the
         aggregate's coordinates."""
-        pts, frame_index = store.selected_points(vid)
+        key = make_key(day, vid)
+        pts, frame_index = store.selected_points(key)
         frames, position = np.unique(frame_index, return_inverse=True)
         return Response(
             content=pts.astype("<f4").tobytes() + position.astype("<u2").tobytes(),
@@ -175,33 +181,43 @@ def create_app(cfg: Config | None = None) -> FastAPI:
                 "X-Point-Count": str(len(pts)),
                 "X-Point-Fields": "x,y,z,reflectivity",
                 "X-Frames": ",".join(str(n) for n in frames),
-                "X-Same-Transform": "1" if store.selected_frames_aligned(vid) else "0",
+                "X-Same-Transform": "1" if store.selected_frames_aligned(key) else "0",
             },
         )
 
-    @app.post("/api/vehicles/{vid}/autodepth")
+    @app.post("/api/vehicles/{day}/{vid}/autodepth")
     def autodepth(
-        vid: str, req: AutodepthRequest, frame: int | None = None, selected_frames: bool = False
+        day: str,
+        vid: str,
+        req: AutodepthRequest,
+        frame: int | None = None,
+        selected_frames: bool = False,
     ) -> AutodepthResponse:
-        fit = store.autodepth(vid, req.y, req.z, req.radius, frame, selected_frames)
+        key = make_key(day, vid)
+        fit = store.autodepth(key, req.y, req.z, req.radius, frame, selected_frames)
         return AutodepthResponse(
             x_min=fit.x_min, x_max=fit.x_max, n_points=fit.n_points, warning=fit.warning
         )
 
-    @app.post("/api/vehicles/{vid}/reimport-prelabel")
+    @app.post("/api/vehicles/{day}/{vid}/reimport-prelabel")
     def reimport(
+        day: str,
         vid: str,
         response: Response,
         frame: int | None = None,
         keep_axles: bool = Body(False, embed=True),
         selected_frames: bool = Body(False, embed=True),
     ) -> VehicleResponse:
-        result = store.reimport_prelabel(vid, keep_axles, frame, selected_frames)
-        return vehicle_response(vid, frame, result, response)
+        key = make_key(day, vid)
+        result = store.reimport_prelabel(key, keep_axles, frame, selected_frames)
+        return vehicle_response(key, frame, result, response)
 
-    @app.post("/api/vehicles/{vid}/accept-pcd")
-    def accept_pcd(vid: str, response: Response, frame: int | None = None) -> VehicleResponse:
-        return vehicle_response(vid, frame, store.accept_pcd(vid, frame), response)
+    @app.post("/api/vehicles/{day}/{vid}/accept-pcd")
+    def accept_pcd(
+        day: str, vid: str, response: Response, frame: int | None = None
+    ) -> VehicleResponse:
+        key = make_key(day, vid)
+        return vehicle_response(key, frame, store.accept_pcd(key, frame), response)
 
     @app.post("/api/prelabels/import")
     def import_prelabels() -> dict:
@@ -216,9 +232,10 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     def exports() -> list[ExportInfo]:
         return list_exports(store)
 
-    @app.post("/api/exports/{name}/import")
+    @app.post("/api/exports/{name:path}/import")
     def import_export(name: str) -> ImportReport:
-        """Take the export folder `name` over into the current labels folder."""
+        """Take the export folder `name` (`<timestamp>` or `<day>/<timestamp>`) over into the
+        current labels folder."""
         return run_import(store, export_folder(store, name))
 
     return app

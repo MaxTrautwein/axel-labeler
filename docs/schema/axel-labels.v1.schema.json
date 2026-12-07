@@ -156,7 +156,7 @@
       "additionalProperties": false,
       "properties": {
         "file": {
-          "description": "Path of the labeled PCD relative to the PCD directory: `<vehicle_id>.pcd` for the aggregate, `<vehicle_id>/frame_<n>.pcd` for a single frame.",
+          "description": "Path of the labeled PCD relative to the PCD directory: `<day>/<vehicle_id>.pcd` for the aggregate, `<day>/<vehicle_id>/frame_<n>.pcd` for a single frame (`<day>` = `YYYY-MM-DD`, the recording day).",
           "title": "File",
           "type": "string"
         },
@@ -289,7 +289,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One label file `<vehicle_id>.axles.json` (aggregate) or `<vehicle_id>/frame_<n>.axles.json`\n(single frame).",
+  "description": "One label file `<day>/<vehicle_id>.axles.json` (aggregate) or\n`<day>/<vehicle_id>/frame_<n>.axles.json` (single frame).",
   "properties": {
     "format": {
       "const": "axel-labels",

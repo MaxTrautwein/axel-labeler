@@ -4,6 +4,7 @@ import { COLORMAP_NAMES, ChannelScale, buildLut, channelStats } from '../core/co
 import { ConfirmService } from '../core/dialog';
 import { EditorStore } from '../core/editor';
 import { ScaleChannel, SettingsStore, ThemeSetting, ViewSettings } from '../core/settings';
+import { shortId } from '../core/keys';
 import { SideView } from '../side-view/side-view';
 
 /** Defaults of the labeling view, stored in this browser; the side view of the open vehicle is the preview. */
@@ -52,7 +53,7 @@ export class Settings {
     const id = this.ed.id();
     if (!id) return '';
     const f = this.ed.frame();
-    return `${id.slice(0, 8)} · ${f === null ? 'aggregate' : `frame ${f}`}`;
+    return `${shortId(id)} · ${f === null ? 'aggregate' : `frame ${f}`}`;
   });
 
   /** Section menu: scroll there (a plain #fragment link would go through the router). */

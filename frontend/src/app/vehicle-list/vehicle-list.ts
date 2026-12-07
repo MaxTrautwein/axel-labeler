@@ -4,6 +4,7 @@ import { Component, ElementRef, computed, effect, inject, input, output, untrack
 import { Icon } from '../core/icon';
 import { GtState, LabelState, VehicleSummary } from '../core/models';
 import { SettingsStore } from '../core/settings';
+import { shortId } from '../core/keys';
 import {
   CLASS_SHORT,
   EMPTY_FILTER,
@@ -158,7 +159,7 @@ function badgesOf(v: VehicleSummary): Badge[] {
             (click)="open.emit({ id: v.id, frame: null })" [title]="title(v)">
             <span class="line">
               <span class="review r-{{ v.review_status }}" role="img" [attr.aria-label]="reviewText[v.review_status]"><app-icon [name]="reviewIcon[v.review_status]" /></span>
-              <span class="mono">{{ v.id.slice(0, 8) }}</span>
+              <span class="mono">{{ shortId(v.id) }}</span>
               <span class="muted">{{ classText(v) }}</span>
               <span class="info">{{ axleText(v) }}</span>
             </span>
@@ -276,6 +277,7 @@ export class VehicleList {
   readonly open = output<{ id: string; frame: number | null }>();
   readonly filterChange = output<VehicleFilter>();
 
+  readonly shortId = shortId;
   readonly categories = CATEGORIES;
   readonly options = FILTER_OPTIONS as Record<FilterCategory, readonly string[]>;
   readonly categoryLabel = CATEGORY_LABEL;

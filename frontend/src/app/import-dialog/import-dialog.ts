@@ -1,10 +1,10 @@
 import { Component, computed, inject, output, signal } from '@angular/core';
 
 import { Api, errorMessage } from '../core/api';
-import { AppState } from '../core/app-state';
 import { DialogShell } from '../core/dialog';
 import { EditorStore } from '../core/editor';
 import { Icon } from '../core/icon';
+import { shortId } from '../core/keys';
 import { ExportInfo, ImportReport, ImportSkipReason, REVIEW_STATUS_TEXT, ReviewStatus } from '../core/models';
 import { Notify } from '../core/notify';
 import { VehicleStore } from '../core/vehicles';
@@ -13,9 +13,8 @@ import { VehicleStore } from '../core/vehicles';
 const REASONS: Record<ImportSkipReason, string> = {
   already_labeled: 'already reviewed or edited here (kept as it is)',
   pcd_changed: 'the PCD changed (only Bad data carries over to a new PCD)',
-  missing_pcd: 'no such PCD in the current PCD folder',
-  other_day: 'from another day',
-  day_unknown: 'the PCD changed and a day is unknown (PCD folder not named YYYY-MM-DD)',
+  missing_pcd: 'no such PCD in its day folder here',
+  day_unknown: 'the export does not say its day (an old export whose PCD folder is not named YYYY-MM-DD)',
   invalid: 'the exported label file is missing or invalid',
 };
 /** Items listed per reason; the rest are counted. */
@@ -51,7 +50,7 @@ const SHOWN = 20;
                     <summary>{{ g.count }} × {{ g.text }}</summary>
                     <ul class="skipped">
                       @for (s of g.items; track $index) {
-                        <li><code>{{ s.vehicle_id.slice(0, 8) }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }}</li>
+                        <li>{{ s.day ?? '' }} <code>{{ s.vehicle_id.slice(0, 8) }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }}</li>
                       }
                       @if (g.count > g.items.length) {
                         <li>and {{ g.count - g.items.length }} more</li>
@@ -69,7 +68,7 @@ const SHOWN = 20;
       } @else {
         <div class="modal-body">
           <p>Takes the label files of an earlier export over into the current labels folder, for example after switching to
-            fresh folders. Items are matched by day (the PCD folder's name <code>YYYY-MM-DD</code>), vehicle and frame.</p>
+            fresh folders. Each item goes to its day folder (<code>YYYY-MM-DD</code>) and is matched by vehicle and frame.</p>
           <ul class="rules">
             <li>Unchanged PCD: the whole label file comes over (axles and review).</li>
             <li>Changed PCD: only <b>Bad data</b> comes over, as the review of the new labels.</li>
@@ -96,12 +95,12 @@ const SHOWN = 20;
             } @else {
               <p class="muted">Loading…</p>
             }
-            <span id="im-export-hint" class="small muted">Day of the current PCD folder: {{ app.config().day ?? 'unknown' }}</span>
+            <span id="im-export-hint" class="small muted">Day folders here: {{ daysText() }}</span>
           </div>
           @if (ed.dirty()) {
             <div class="c-alert c-alert--info">
               <app-icon name="info" [size]="20" />
-              <div class="c-alert__body">Your unsaved changes to {{ ed.id()?.slice(0, 8) }} are saved first.</div>
+              <div class="c-alert__body">Your unsaved changes to {{ shortId(ed.id() ?? '') }} are saved first.</div>
             </div>
           }
         </div>
@@ -125,10 +124,16 @@ const SHOWN = 20;
 })
 export class ImportDialog {
   readonly closed = output<void>();
-  readonly app = inject(AppState);
   readonly ed = inject(EditorStore);
   private readonly api = inject(Api);
   private readonly vehicles = inject(VehicleStore);
+  readonly shortId = shortId;
+  /** The day folders of the vehicle list. */
+  readonly daysText = computed(() => {
+    const days = [...new Set(this.vehicles.all().map((v) => v.day))].sort();
+    if (days.length === 0) return 'none';
+    return days.length <= 3 ? days.join(', ') : `${days.length} (${days[0]} … ${days[days.length - 1]})`;
+  });
   private readonly notify = inject(Notify);
 
   readonly exports = signal<ExportInfo[] | null>(null);

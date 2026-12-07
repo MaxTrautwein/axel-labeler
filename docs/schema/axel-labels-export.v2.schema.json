@@ -61,16 +61,9 @@
           "title": "Selected"
         },
         "day": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "`YYYY-MM-DD` name of the PCD folder (the recording day); null if the folder is not named like a date.",
-          "title": "Day"
+          "description": "The recording day `YYYY-MM-DD` (the PCD's day folder).",
+          "title": "Day",
+          "type": "string"
         },
         "pcd": {
           "description": "Absolute (host) path of the PCD file.",
@@ -157,6 +150,10 @@
           "title": "Vehicle Id",
           "type": "string"
         },
+        "day": {
+          "title": "Day",
+          "type": "string"
+        },
         "frame_index": {
           "anyOf": [
             {
@@ -181,6 +178,7 @@
       },
       "required": [
         "vehicle_id",
+        "day",
         "frame_index",
         "reason"
       ],

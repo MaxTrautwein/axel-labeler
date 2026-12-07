@@ -69,7 +69,10 @@ def main(argv: list[str] | None = None) -> None:
     )
     _add_dirs(imp_labels)
     imp_labels.add_argument(
-        "folder", type=Path, help="an export folder; a bare name is one in the export directory"
+        "folder",
+        type=Path,
+        help="an export folder; a bare name (<timestamp> or <day>/<timestamp>) is one in the "
+        "export directory",
     )
 
     schema = sub.add_parser("schema", help="regenerate the JSON Schema files")
@@ -102,7 +105,7 @@ def main(argv: list[str] | None = None) -> None:
         log.info("imported %d prelabel(s)", result["imported"])
         for f in result["failed"]:
             frame = "" if f["frame_index"] is None else f" frame {f['frame_index']}"
-            log.warning("failed %s%s: %s", f["vehicle_id"], frame, f["error"])
+            log.warning("failed %s%s: %s", f["id"], frame, f["error"])
     elif args.cmd == "export":
         from axel_labler.export import run_export
 
@@ -110,15 +113,17 @@ def main(argv: list[str] | None = None) -> None:
         log.info("exported %d label file(s) to %s", manifest.count, manifest.roots.export)
         for s in manifest.skipped:
             frame = "" if s.frame_index is None else f" frame {s.frame_index}"
-            log.warning("skipped %s%s: %s", s.vehicle_id, frame, s.reason)
+            log.warning("skipped %s/%s%s: %s", s.day, s.vehicle_id, frame, s.reason)
     elif args.cmd == "import-labels":
         from axel_labler.export import export_folder, run_import
         from axel_labler.store import StoreError
 
         folder: Path = args.folder
         try:
-            if len(folder.parts) == 1 and cfg.export_dir and (cfg.export_dir / folder).is_dir():
-                folder = export_folder(store, folder.name)
+            # a bare name `<timestamp>` or `<day>/<timestamp>` is an export in the export directory
+            bare = not folder.is_absolute() and len(folder.parts) <= 2
+            if bare and cfg.export_dir and (cfg.export_dir / folder).is_dir():
+                folder = export_folder(store, folder.as_posix())
             report = run_import(store, folder)
         except StoreError as exc:
             raise SystemExit(f"import failed: {exc}") from exc
@@ -131,4 +136,4 @@ def main(argv: list[str] | None = None) -> None:
         )
         for s in report.skipped:
             frame = "" if s.frame_index is None else f" frame {s.frame_index}"
-            log.info("skipped %s%s: %s", s.vehicle_id, frame, s.reason)
+            log.info("skipped %s/%s%s: %s", s.day, s.vehicle_id, frame, s.reason)

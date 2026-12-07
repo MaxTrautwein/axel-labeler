@@ -21,7 +21,7 @@
           aria-label="Next vehicle" title="Next vehicle (PgDn, or ↓ without a selected axle)"><app-icon name="chevron-right" /></button>
       </div>
       <div class="item-title">
-        <h1 [title]="ed.id() ?? ''">{{ ed.id() ?? 'No vehicle selected' }}</h1>
+        <h1 [title]="ed.id() ?? ''">{{ title() ?? 'No vehicle selected' }}</h1>
         <span class="small muted">{{ caption() }}</span>
       </div>
       @if (ed.doc()) {

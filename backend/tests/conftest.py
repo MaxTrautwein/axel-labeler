@@ -9,6 +9,8 @@ from axel_labler.config import Config
 from axel_labler.store import Store
 
 VID = "veh-0001"
+DAY = "2000-01-01"  # the day folder every test vehicle is in
+KEY = f"{DAY}/{VID}"  # how the store and the API address it
 # Wheels (y, z, radius); y deliberately NOT on a 5 cm grid (no grid snapping assumed).
 WHEELS = [(9.137, 0.512, 0.5), (5.0213, 0.498, 0.5), (3.6871, 0.505, 0.5)]
 TIRE_X = (1.62, 2.01)  # visible sensor-side wheel set
@@ -86,7 +88,8 @@ def prelabel_doc(vid: str = VID, axle_space: str | None = AXLE_SPACE, **extra) -
 
 
 @pytest.fixture
-def dirs(tmp_path: Path) -> dict[str, Path]:
+def roots(tmp_path: Path) -> dict[str, Path]:
+    """The configured directories."""
     d = {n: tmp_path / n for n in ("pcd", "prelabels", "labels", "export", "cache")}
     for p in d.values():
         p.mkdir()
@@ -94,13 +97,23 @@ def dirs(tmp_path: Path) -> dict[str, Path]:
 
 
 @pytest.fixture
-def cfg(dirs) -> Config:
+def dirs(roots) -> dict[str, Path]:
+    """The day folder `DAY` of pcd, prelabels and labels; export and cache as configured."""
+    d = dict(roots)
+    for name in ("pcd", "prelabels", "labels"):
+        d[name] = roots[name] / DAY
+        d[name].mkdir()
+    return d
+
+
+@pytest.fixture
+def cfg(roots) -> Config:
     return Config(
-        pcd_dir=dirs["pcd"],
-        labels_dir=dirs["labels"],
-        prelabel_dir=dirs["prelabels"],
-        export_dir=dirs["export"],
-        cache_dir=dirs["cache"],
+        pcd_dir=roots["pcd"],
+        labels_dir=roots["labels"],
+        prelabel_dir=roots["prelabels"],
+        export_dir=roots["export"],
+        cache_dir=roots["cache"],
         pcd_dir_host="/mnt/share/pcd",
         export_dir_host="/mnt/share/export",
     )

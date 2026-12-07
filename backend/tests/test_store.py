@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 from conftest import (
     AXLE_SPACE,
+    DAY,
+    KEY,
     OTHER_SELECTED,
     SELECTED,
     SHIFT_Y,
@@ -37,18 +39,18 @@ def edit(doc, status=None, comment="", **changes):
 
 
 def test_open_without_prelabel_creates_manual_doc(store, vehicle, dirs):
-    r = store.open(vehicle)
+    r = store.open(KEY)
     assert r.doc.axles == [] and r.doc.prelabel is None and r.doc.ground_truth is None
     assert r.doc.frame.transform["params"]["yaw_deg"] == 180.0  # copied verbatim
     assert r.doc.pcd.point_count == len(make_points())
     assert not r.stale
     on_disk = LabelDoc.model_validate_json((dirs["labels"] / f"{VID}.axles.json").read_bytes())
     assert on_disk == r.doc
-    assert store.summary(VID).label_state == "none"
+    assert store.summary(KEY).label_state == "none"
 
 
 def test_prelabel_import_keeps_reference_verbatim(store, prelabel):
-    r = store.open(VID)
+    r = store.open(KEY)
     doc = r.doc
     assert doc.prelabel.document == json.loads(prelabel.read_bytes())
     assert doc.ground_truth.axle_space == AXLE_SPACE
@@ -57,106 +59,104 @@ def test_prelabel_import_keeps_reference_verbatim(store, prelabel):
     assert [a.y for a in doc.axles] == [9.12, 5.03, 3.7]
     assert [a.prelabel_index for a in doc.axles] == [1, 0, 2]
     assert all(abs(a.x_max - 2.01) < 0.03 for a in doc.axles)
-    s = store.summary(VID)
+    s = store.summary(KEY)
     assert s.label_state == "prelabeled" and s.gt_state == "match" and s.axle_count == 3
 
 
 def test_summary_before_import(store, prelabel):
     store.rescan()
-    s = store.summary(VID)
+    s = store.summary(KEY)
     assert s.label_state == "prelabel_available" and s.has_prelabel and s.gt_state == "match"
 
 
 def test_save_requires_current_etag(store, prelabel):
-    doc = store.open(VID).doc
+    doc = store.open(KEY).doc
     with pytest.raises(ConflictError):
-        store.save(VID, edit(doc), None)
+        store.save(KEY, edit(doc), None)
     with pytest.raises(ConflictError):
-        store.save(VID, edit(doc), '"2000-01-01T00:00:00+00:00"')
-    saved = store.save(VID, edit(doc, radius=0.51), f'"{etag(doc)}"')
+        store.save(KEY, edit(doc), '"2000-01-01T00:00:00+00:00"')
+    saved = store.save(KEY, edit(doc, radius=0.51), f'"{etag(doc)}"')
     assert all(a.radius == 0.51 for a in saved.axles)
-    assert store.summary(VID).label_state == "edited"
+    assert store.summary(KEY).label_state == "edited"
     with pytest.raises(ConflictError):  # old etag is no longer valid
-        store.save(VID, edit(doc), etag(doc))
+        store.save(KEY, edit(doc), etag(doc))
 
 
 def test_noop_save_does_not_write(store, prelabel):
-    doc = store.open(VID).doc
-    assert store.save(VID, edit(doc), etag(doc)).updated_at == doc.updated_at
+    doc = store.open(KEY).doc
+    assert store.save(KEY, edit(doc), etag(doc)).updated_at == doc.updated_at
 
 
 def test_review_reset_on_axle_edit(store, prelabel):
-    doc = store.open(VID).doc
-    doc = store.save(VID, edit(doc, status="ok", comment="fine"), etag(doc))
+    doc = store.open(KEY).doc
+    doc = store.save(KEY, edit(doc, status="ok", comment="fine"), etag(doc))
     assert doc.review.status == "ok" and doc.review.reviewed_at is not None
-    doc = store.save(VID, edit(doc, status="ok", comment="fine", z=0.5), etag(doc))
+    doc = store.save(KEY, edit(doc, status="ok", comment="fine", z=0.5), etag(doc))
     assert doc.review.status == "unreviewed" and doc.review.comment == "fine"
     # setting the status in the same save as an edit is an explicit review of the new axles
-    doc = store.save(VID, edit(doc, status="not_ok", z=0.52), etag(doc))
+    doc = store.save(KEY, edit(doc, status="not_ok", z=0.52), etag(doc))
     assert doc.review.status == "not_ok"
 
 
 def test_prelabel_index_validated(store, vehicle):
-    doc = store.open(vehicle).doc
+    doc = store.open(KEY).doc
     from axel_labler.model import LabelAxle
 
     bad = LabelAxle(type="axle", y=1, z=0.5, radius=0.5, x_min=1, x_max=2, prelabel_index=0)
     with pytest.raises(InvalidError):
-        store.save(
-            vehicle, LabelEdit(axles=[bad], review=ReviewEdit(status="unreviewed")), etag(doc)
-        )
+        store.save(KEY, LabelEdit(axles=[bad], review=ReviewEdit(status="unreviewed")), etag(doc))
 
 
 def test_lift_axles_excluded_from_gt(store, prelabel):
-    doc = store.open(VID).doc
+    doc = store.open(KEY).doc
     from axel_labler.model import LabelAxle
 
     lift = LabelAxle(type="lift_axle", y=7.0, z=0.7, radius=0.5, x_min=1.6, x_max=2.0)
     e = edit(doc)
     e.axles.append(lift)
-    store.save(VID, e, etag(doc))
-    s = store.summary(VID)
+    store.save(KEY, e, etag(doc))
+    s = store.summary(KEY)
     assert s.gt_state == "match" and s.lift_axle_count == 1 and s.axle_count == 3
 
 
 def test_updated_prelabel_and_reimport(store, prelabel):
-    doc = store.open(VID).doc
-    store.save(VID, edit(doc, status="ok"), etag(doc))
+    doc = store.open(KEY).doc
+    store.save(KEY, edit(doc, status="ok"), etag(doc))
     newer = prelabel_doc(axle_space="0;410;133")
     newer["axles"] = newer["axles"][:2]
     prelabel.write_text(json.dumps(newer))
     store.rescan()
-    assert store.summary(VID).prelabel_updated
-    r = store.open(VID)
+    assert store.summary(KEY).prelabel_updated
+    r = store.open(KEY)
     assert r.prelabel_updated
-    kept = store.reimport_prelabel(VID, keep_axles=True).doc
+    kept = store.reimport_prelabel(KEY, keep_axles=True).doc
     assert len(kept.axles) == 3 and all(a.prelabel_index is None for a in kept.axles)
     assert kept.ground_truth.axle_space == "0;410;133"
-    replaced = store.reimport_prelabel(VID, keep_axles=False)
+    replaced = store.reimport_prelabel(KEY, keep_axles=False)
     assert len(replaced.doc.axles) == 2 and not replaced.prelabel_updated
     assert replaced.doc.review.status == "unreviewed"
 
 
 def test_invalid_prelabel_is_a_warning(store, vehicle, dirs):
     (dirs["prelabels"] / f"{vehicle}.prelabel.json").write_text('{"format": "nope"}')
-    r = store.open(vehicle)
+    r = store.open(KEY)
     assert r.doc.prelabel is None and r.warnings
     store.rescan()
-    assert store.summary(vehicle).error
+    assert store.summary(KEY).error
 
 
 def test_prelabel_for_other_vehicle_rejected(store, vehicle, dirs):
     (dirs["prelabels"] / f"{vehicle}.prelabel.json").write_text(json.dumps(prelabel_doc("other")))
-    assert store.open(vehicle).warnings
+    assert store.open(KEY).warnings
 
 
 def test_stale_pcd_and_accept(store, prelabel, dirs):
-    doc = store.open(VID).doc
-    store.save(VID, edit(doc, status="ok"), etag(doc))
+    doc = store.open(KEY).doc
+    store.save(KEY, edit(doc, status="ok"), etag(doc))
     write_pcd(dirs["pcd"] / f"{VID}.pcd", make_points(seed=1))
-    r = store.open(VID)
-    assert r.stale and store.summary(VID).stale
-    r = store.accept_pcd(VID)
+    r = store.open(KEY)
+    assert r.stale and store.summary(KEY).stale
+    r = store.accept_pcd(KEY)
     assert not r.stale and r.doc.review.status == "unreviewed"
 
 
@@ -169,7 +169,7 @@ def test_ids_are_validated(store):
 def test_index_cache_avoids_rereading(cfg, prelabel, monkeypatch):
     first = Store(cfg)
     first.startup()
-    first.open(VID)
+    first.open(KEY)
     second = Store(cfg)
 
     def boom(*_a, **_k):
@@ -179,7 +179,7 @@ def test_index_cache_avoids_rereading(cfg, prelabel, monkeypatch):
     monkeypatch.setattr(second, "_read_prelabel_info", boom)
     monkeypatch.setattr(second, "_read_transform_info", boom)
     second.startup()
-    assert second.summary(VID).label_state == "prelabeled"
+    assert second.summary(KEY).label_state == "prelabeled"
 
 
 def test_cold_index_matches_warm(cfg, dirs):
@@ -198,130 +198,130 @@ def test_cold_index_matches_warm(cfg, dirs):
     warm.startup()
     assert cold.summaries() == warm.summaries()
     states = {s.id: (s.label_state, s.error is not None) for s in cold.summaries()}
-    assert states["veh-0001"] == ("prelabeled", False)
-    assert states["veh-0003"] == ("none", True)
+    assert states[KEY] == ("prelabeled", False)
+    assert states[f"{DAY}/veh-0003"] == ("none", True)
 
 
 def test_import_all(store, prelabel, dirs):
     write_pcd(dirs["pcd"] / "veh-0002.pcd", make_points(seed=2))
     result = store.import_all()
     assert result["imported"] == 1 and result["failed"] == []
-    assert store.summary(VID).label_state == "prelabeled"
-    assert store.summary("veh-0002").label_state == "none"
+    assert store.summary(KEY).label_state == "prelabeled"
+    assert store.summary(f"{DAY}/veh-0002").label_state == "none"
 
 
 def test_raw_pcds_and_tmp_files_ignored(store, dirs, vehicle):
     write_pcd(dirs["pcd"] / f"{vehicle}_raw.pcd", make_points())
     (dirs["labels"] / f".{vehicle}.axles.json.tmp-123").write_text("garbage")
     store.rescan()
-    assert [s.id for s in store.summaries()] == [vehicle]
+    assert [s.id for s in store.summaries()] == [KEY]
 
 
 # --- single frames ------------------------------------------------------------------------------
 
 
 def test_frames_listed_with_selection(store, frames, monkeypatch):
-    listed = store.frames(VID)
+    listed = store.frames(KEY)
     assert [(s.frame_index, s.selected, s.has_pcd) for s in listed] == [
         (SELECTED, True, True),
         (UNSELECTED, False, True),
     ]
-    assert all(s.id == VID and s.label_state == "none" for s in listed)
+    assert all(s.id == KEY and s.day == DAY and s.label_state == "none" for s in listed)
     assert [s.point_count for s in listed] == [len(make_points())] * 2  # from the PCD headers
-    assert store.frames("no-such-vehicle") == []
+    assert store.frames(f"{DAY}/no-such-vehicle") == []
 
     # the counts are cached: the headers are not read again
     def unreadable(path):
         raise AssertionError(f"header read again: {path}")
 
     monkeypatch.setattr("axel_labler.store.read_point_count", unreadable)
-    assert [s.point_count for s in store.frames(VID)] == [len(make_points())] * 2
-    assert store.summary(VID, SELECTED).point_count == len(make_points())
+    assert [s.point_count for s in store.frames(KEY)] == [len(make_points())] * 2
+    assert store.summary(KEY, SELECTED).point_count == len(make_points())
 
 
 def test_open_frame_writes_nothing_until_saved(store, prelabel, frames, dirs):
-    r = store.open(VID, SELECTED)
+    r = store.open(KEY, SELECTED)
     doc = r.doc
     path = dirs["labels"] / VID / f"frame_{SELECTED}.axles.json"
     assert not r.exists and not path.exists()
-    assert store.summary(VID, SELECTED).label_state == "none"
-    assert doc.vehicle_id == VID and doc.pcd.file == f"{VID}/frame_{SELECTED}.pcd"
+    assert store.summary(KEY, SELECTED).label_state == "none"
+    assert doc.vehicle_id == VID and doc.pcd.file == f"{KEY}/frame_{SELECTED}.pcd"
     assert doc.single_frame.frame_index == SELECTED and doc.single_frame.selected
     assert doc.single_frame.metadata == {"matrix": None, "point_count": 1}
     assert doc.frame.transform["params"]["yaw_deg"] == 90.0  # the frames' transform
     # no prelabel of its own: the aggregate's ground truth, no axles
     assert doc.prelabel is None and doc.axles == []
     assert doc.ground_truth.axle_space == AXLE_SPACE
-    unselected = store.open(VID, UNSELECTED).doc
+    unselected = store.open(KEY, UNSELECTED).doc
     assert not unselected.single_frame.selected and unselected.single_frame.metadata is None
     # the aggregate's own label file is untouched by opening frames
     assert not (dirs["labels"] / f"{VID}.axles.json").exists()
 
     # the first save writes the file; only a save with the "new" ETag may create it
     with pytest.raises(NotFoundError):
-        store.save(VID, edit(doc, status="bad_data"), etag(doc), frame=SELECTED)
-    saved = store.save(VID, edit(doc, status="bad_data"), f'"{NEW_ETAG}"', frame=SELECTED)
+        store.save(KEY, edit(doc, status="bad_data"), etag(doc), frame=SELECTED)
+    saved = store.save(KEY, edit(doc, status="bad_data"), f'"{NEW_ETAG}"', frame=SELECTED)
     assert LabelDoc.model_validate_json(path.read_bytes()) == saved
     assert saved.review.status == "bad_data" and saved.ground_truth.axle_space == AXLE_SPACE
-    assert store.open(VID, SELECTED).exists
+    assert store.open(KEY, SELECTED).exists
     with pytest.raises(ConflictError):  # created meanwhile (e.g. in another tab)
-        store.save(VID, edit(doc), NEW_ETAG, frame=SELECTED)
+        store.save(KEY, edit(doc), NEW_ETAG, frame=SELECTED)
 
 
 def test_frame_follows_aggregate_ground_truth(store, prelabel, frames):
-    agg = store.open(VID).doc
-    agg = store.reimport_prelabel(VID, keep_axles=True).doc
-    assert store.open(VID, SELECTED).doc.ground_truth.axle_space == AXLE_SPACE
+    agg = store.open(KEY).doc
+    agg = store.reimport_prelabel(KEY, keep_axles=True).doc
+    assert store.open(KEY, SELECTED).doc.ground_truth.axle_space == AXLE_SPACE
     prelabel.write_text(json.dumps(prelabel_doc(axle_space="0;400;140")))
-    store.reimport_prelabel(VID, keep_axles=True)
+    store.reimport_prelabel(KEY, keep_axles=True)
     assert agg.ground_truth.axle_space == AXLE_SPACE
-    assert store.open(VID, SELECTED).doc.ground_truth.axle_space == "0;400;140"
+    assert store.open(KEY, SELECTED).doc.ground_truth.axle_space == "0;400;140"
 
 
 def test_frame_save_and_aggregate_counts(store, frames):
-    assert not store.open(VID, SELECTED).exists
+    assert not store.open(KEY, SELECTED).exists
     from axel_labler.model import LabelAxle
 
     a = LabelAxle(type="axle", y=9.137, z=0.512, radius=0.5, x_min=1.62, x_max=2.01)
     e = LabelEdit(axles=[a], review=ReviewEdit(status="ok"))
-    saved = store.save(VID, e, NEW_ETAG, frame=SELECTED)
+    saved = store.save(KEY, e, NEW_ETAG, frame=SELECTED)
     assert saved.review.status == "ok" and len(saved.axles) == 1
     # a first save writes the file even when nothing differs from the shown doc
-    blank = store.open(VID, UNSELECTED).doc
-    store.save(VID, edit(blank), NEW_ETAG, frame=UNSELECTED)
-    frame = store.summary(VID, SELECTED)
+    blank = store.open(KEY, UNSELECTED).doc
+    store.save(KEY, edit(blank), NEW_ETAG, frame=UNSELECTED)
+    frame = store.summary(KEY, SELECTED)
     assert frame.frame_index == SELECTED and frame.selected and frame.review_status == "ok"
     assert frame.axle_count == 1 and frame.label_state == "edited"
-    agg = store.summary(VID)
+    agg = store.summary(KEY)
     assert agg.frame_index is None and agg.frames_labeled == 2 and agg.frames_reviewed == 1
     assert agg.label_state == "none"  # the aggregate itself is not labeled
     store.rescan()
-    assert store.summary(VID).frames_labeled == 2
-    assert [s.review_status for s in store.frames(VID)] == ["ok", "unreviewed"]
+    assert store.summary(KEY).frames_labeled == 2
+    assert [s.review_status for s in store.frames(KEY)] == ["ok", "unreviewed"]
 
 
 def test_frame_label_without_pcd_is_listed(store, frames):
-    doc = store.open(VID, UNSELECTED).doc
-    store.save(VID, edit(doc, status="bad_data"), NEW_ETAG, frame=UNSELECTED)
+    doc = store.open(KEY, UNSELECTED).doc
+    store.save(KEY, edit(doc, status="bad_data"), NEW_ETAG, frame=UNSELECTED)
     (frames / f"frame_{UNSELECTED}.pcd").unlink()
-    listed = {s.frame_index: s for s in store.frames(VID)}
+    listed = {s.frame_index: s for s in store.frames(KEY)}
     assert not listed[UNSELECTED].has_pcd and listed[SELECTED].has_pcd
     assert listed[UNSELECTED].point_count is None and listed[SELECTED].point_count > 0
     with pytest.raises(NotFoundError):
-        store.open(VID, UNSELECTED)
+        store.open(KEY, UNSELECTED)
     with pytest.raises(NotFoundError):  # no PCD, no new label file
-        store.save(VID, edit(doc), NEW_ETAG, frame=SELECTED + 7)
+        store.save(KEY, edit(doc), NEW_ETAG, frame=SELECTED + 7)
 
 
 def test_frame_points_and_depth(store, frames):
-    pts = store.points(VID, UNSELECTED)
-    assert abs(pts[:, 1].max() - store.points(VID)[:, 1].max() - SHIFT_Y) < 0.6
-    fit = store.autodepth(VID, WHEELS[0][0] + SHIFT_Y, WHEELS[0][1], WHEELS[0][2], UNSELECTED)
+    pts = store.points(KEY, UNSELECTED)
+    assert abs(pts[:, 1].max() - store.points(KEY)[:, 1].max() - SHIFT_Y) < 0.6
+    fit = store.autodepth(KEY, WHEELS[0][0] + SHIFT_Y, WHEELS[0][1], WHEELS[0][2], UNSELECTED)
     assert abs(fit.x_max - TIRE_X[1]) < 0.03
     with pytest.raises(NotFoundError):
-        store.points(VID, 4242)
+        store.points(KEY, 4242)
     with pytest.raises(NotFoundError):
-        store.open(VID, -1)
+        store.open(KEY, -1)
 
 
 def test_frame_prelabel_auto_import(store, frames, dirs):
@@ -331,32 +331,32 @@ def test_frame_prelabel_auto_import(store, frames, dirs):
     (d / f"frame_{SELECTED}.prelabel.json").write_text(json.dumps(pre))
     (d / f"frame_{UNSELECTED}.prelabel.json").write_text(json.dumps(prelabel_doc()))
     store.rescan()
-    listed = {s.frame_index: s for s in store.frames(VID)}
+    listed = {s.frame_index: s for s in store.frames(KEY)}
     assert listed[SELECTED].label_state == "prelabel_available"
     assert listed[UNSELECTED].error and "frame_index" in listed[UNSELECTED].error
     result = store.import_all()
     assert result["imported"] == 1  # only the frame; the aggregate has no prelabel
     assert [f["frame_index"] for f in result["failed"]] == []
-    doc = store.read_doc(VID, SELECTED)
+    doc = store.read_doc(KEY, SELECTED)
     assert doc.prelabel.document["frame_index"] == SELECTED and len(doc.axles) == 3
     assert doc.ground_truth.axle_space == "0;411;134"  # its own, not the aggregate's
-    assert store.open(VID, UNSELECTED).warnings  # mismatching frame_index
+    assert store.open(KEY, UNSELECTED).warnings  # mismatching frame_index
 
 
 def test_aggregate_prelabel_with_frame_index_rejected(store, vehicle, dirs):
     path = dirs["prelabels"] / f"{vehicle}.prelabel.json"
     path.write_text(json.dumps(prelabel_doc(frame_index=1)))
-    assert store.open(vehicle).warnings
+    assert store.open(KEY).warnings
 
 
 def test_frame_stale_and_accept(store, frames):
-    doc = store.open(VID, SELECTED).doc
-    store.save(VID, edit(doc, status="bad_data"), NEW_ETAG, frame=SELECTED)
+    doc = store.open(KEY, SELECTED).doc
+    store.save(KEY, edit(doc, status="bad_data"), NEW_ETAG, frame=SELECTED)
     write_pcd(frames / f"frame_{SELECTED}.pcd", make_points(seed=8))
     (frames / "vehicle.json").write_text(json.dumps({"selected_frame_ids": []}))
-    r = store.open(VID, SELECTED)
+    r = store.open(KEY, SELECTED)
     assert r.stale and r.doc.single_frame.selected
-    r = store.accept_pcd(VID, SELECTED)
+    r = store.accept_pcd(KEY, SELECTED)
     assert not r.stale and r.doc.review.status == "unreviewed"
     assert not r.doc.single_frame.selected
 
@@ -365,19 +365,19 @@ def test_frame_stale_and_accept(store, frames):
 
 
 def test_bad_data_survives_axle_edits(store, prelabel):
-    doc = store.open(VID).doc
-    doc = store.save(VID, edit(doc, status="bad_data", comment="smeared"), etag(doc))
+    doc = store.open(KEY).doc
+    doc = store.save(KEY, edit(doc, status="bad_data", comment="smeared"), etag(doc))
     assert doc.review.status == "bad_data" and doc.review.reviewed_at is not None
-    doc = store.save(VID, edit(doc, status="bad_data", comment="smeared", z=0.5), etag(doc))
+    doc = store.save(KEY, edit(doc, status="bad_data", comment="smeared", z=0.5), etag(doc))
     assert doc.review.status == "bad_data" and doc.axles[0].z == 0.5
-    assert store.summary(VID).review_status == "bad_data"
+    assert store.summary(KEY).review_status == "bad_data"
 
 
 def test_accept_pcd_resets_bad_data(store, prelabel, dirs):
-    doc = store.open(VID).doc
-    store.save(VID, edit(doc, status="bad_data"), etag(doc))
+    doc = store.open(KEY).doc
+    store.save(KEY, edit(doc, status="bad_data"), etag(doc))
     write_pcd(dirs["pcd"] / f"{VID}.pcd", make_points(seed=1))
-    assert store.accept_pcd(VID).doc.review.status == "unreviewed"
+    assert store.accept_pcd(KEY).doc.review.status == "unreviewed"
 
 
 # --- vehicle class --------------------------------------------------------------------------------
@@ -397,91 +397,137 @@ def test_vehicle_class_from_transform(cfg, dirs, vehicle, frames):
     store = Store(cfg)
     store.startup()
     classes = {s.id: s.vehicle_class for s in store.summaries()}
-    assert classes == {VID: "LkwAnh", "veh-0002": None, "veh-0003": None, "veh-0004": None}
+    assert classes == {KEY: "LkwAnh"} | {f"{DAY}/veh-000{i}": None for i in (2, 3, 4)}
     assert store.summaries()[2].error is None  # an unreadable transform.json is no error
-    assert {f.vehicle_class for f in store.frames(VID)} == {"LkwAnh"}
-    assert store.summary(VID, SELECTED).vehicle_class == "LkwAnh"
+    assert {f.vehicle_class for f in store.frames(KEY)} == {"LkwAnh"}
+    assert store.summary(KEY, SELECTED).vehicle_class == "LkwAnh"
 
     # read again on rescan once the file changed
     transform["vehicle_class"] = "Sattelkraftfahrzeuge"
     (dirs["pcd"] / f"{vehicle}.transform.json").write_text(json.dumps(transform))
     store.rescan()
-    assert store.summary(VID).vehicle_class == "Sattelkraftfahrzeuge"
+    assert store.summary(KEY).vehicle_class == "Sattelkraftfahrzeuge"
 
 
 # --- selected_frames.pcd and its prelabel ------------------------------------------------------
 
 
 def test_selected_points(store, selected_frames):
-    points, index = store.selected_points(VID)
+    points, index = store.selected_points(KEY)
     n = len(make_points())
     assert len(points) == len(index) == 2 * n
     assert set(index[:n]) == {SELECTED} and set(index[n:]) == {OTHER_SELECTED}
     # not a single frame of its own
-    assert [f.frame_index for f in store.frames(VID)] == [SELECTED, UNSELECTED]
+    assert [f.frame_index for f in store.frames(KEY)] == [SELECTED, UNSELECTED]
 
 
 def test_selected_points_missing_or_without_frame_index(store, frames):
     with pytest.raises(NotFoundError):
-        store.selected_points(VID)
+        store.selected_points(KEY)
     write_pcd(frames / "selected_frames.pcd", make_points())  # no frame_index field
     with pytest.raises(InvalidError):
-        store.selected_points(VID)
+        store.selected_points(KEY)
 
 
 def test_selected_prelabel(store, prelabel, selected_frames, dirs):
-    assert store.selected_prelabel(VID) == (None, [])
+    assert store.selected_prelabel(KEY) == (None, [])
     path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
     path.parent.mkdir()
     path.write_text(json.dumps(selected_prelabel_doc(sha256_file(selected_frames))))
-    doc, warnings = store.selected_prelabel(VID)
+    doc, warnings = store.selected_prelabel(KEY)
     assert warnings == [] and [a.y for a in doc.axles] == [9.15, 5.0]
 
     # compared only: neither imported nor listed, the aggregate keeps its own prelabel
-    opened = store.open(VID).doc
+    opened = store.open(KEY).doc
     assert len(opened.prelabel.document["axles"]) == 3
     store.rescan()
-    assert store.summary(VID).error is None
-    assert [f.frame_index for f in store.frames(VID)] == [SELECTED, UNSELECTED]
+    assert store.summary(KEY).error is None
+    assert [f.frame_index for f in store.frames(KEY)] == [SELECTED, UNSELECTED]
 
     path.write_text(json.dumps(selected_prelabel_doc("0" * 64)))
-    doc, warnings = store.selected_prelabel(VID)
+    doc, warnings = store.selected_prelabel(KEY)
     assert doc is not None and "another version" in warnings[0]
 
     path.write_text(json.dumps(selected_prelabel_doc(frame_index=SELECTED)))
-    doc, warnings = store.selected_prelabel(VID)
+    doc, warnings = store.selected_prelabel(KEY)
     assert doc is None and warnings[0].startswith("selected-frames prelabel frame_index")
 
 
 def test_use_selected_prelabel(store, prelabel, selected_frames, dirs):
-    store.open(VID)  # imports the aggregate's own prelabel
+    store.open(KEY)  # imports the aggregate's own prelabel
     with pytest.raises(NotFoundError):
-        store.reimport_prelabel(VID, False, selected_frames=True)
+        store.reimport_prelabel(KEY, False, selected_frames=True)
     path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
     path.parent.mkdir()
     path.write_text(json.dumps(selected_prelabel_doc(sha256_file(selected_frames))))
 
-    r = store.reimport_prelabel(VID, False, selected_frames=True)
+    r = store.reimport_prelabel(KEY, False, selected_frames=True)
     assert r.doc.prelabel.document["pcd"]["file"] == "selected_frames.pcd"
     assert [(a.y, a.prelabel_index) for a in r.doc.axles] == [(9.15, 0), (5.0, 1)]
     assert all(a.x_max - a.x_min > 0.1 for a in r.doc.axles)  # depth fitted on the points
     # in use and unchanged: nothing to re-import, no warning about another PCD version
     assert not r.prelabel_updated and r.warnings == []
-    assert store.summary(VID).label_state == "prelabeled"
+    assert store.summary(KEY).label_state == "prelabeled"
     store.rescan()
-    assert not store.summary(VID).prelabel_updated
+    assert not store.summary(KEY).prelabel_updated
 
     # a changed selected-frames prelabel is reported when the aggregate is opened
     changed = selected_prelabel_doc(sha256_file(selected_frames), tool_meta={"run": 2})
     path.write_text(json.dumps(changed))
-    assert store.open(VID).prelabel_updated
+    assert store.open(KEY).prelabel_updated
     # the imported one no longer matches a regenerated selected_frames.pcd
     points = make_points(seed=9)
     write_pcd(selected_frames, points, np.full(len(points), SELECTED))
-    assert any("selected_frames.pcd" in w for w in store.open(VID).warnings)
+    assert any("selected_frames.pcd" in w for w in store.open(KEY).warnings)
 
     # back to the aggregate's own prelabel
-    r = store.reimport_prelabel(VID, False)
+    r = store.reimport_prelabel(KEY, False)
     assert r.doc.prelabel.document["pcd"]["file"] == f"{VID}.pcd" and len(r.doc.axles) == 3
     with pytest.raises(InvalidError):
-        store.reimport_prelabel(VID, False, frame=SELECTED, selected_frames=True)
+        store.reimport_prelabel(KEY, False, frame=SELECTED, selected_frames=True)
+
+
+# --- day folders ----------------------------------------------------------------------------------
+
+
+def test_same_id_on_two_days_is_two_vehicles(store, prelabel, roots, dirs):
+    other_key = f"2000-01-02/{VID}"
+    (roots["pcd"] / "2000-01-02").mkdir()
+    write_pcd(roots["pcd"] / f"{other_key}.pcd", make_points())
+    store.rescan()
+    assert [(s.id, s.day, s.label_state) for s in store.summaries()] == [
+        (KEY, DAY, "prelabel_available"),
+        (other_key, "2000-01-02", "none"),  # the prelabel is in the other day folder
+    ]
+    opened = store.open(other_key).doc
+    doc = store.save(other_key, edit(opened, status="bad_data"), etag(opened))
+    assert doc.vehicle_id == VID and doc.pcd.file == f"{other_key}.pcd"
+    assert (roots["labels"] / "2000-01-02" / f"{VID}.axles.json").is_file()
+    assert store.summary(other_key).review_status == "bad_data"
+    assert store.summary(KEY).review_status == "unreviewed"
+
+
+def test_only_day_folders_count(cfg, roots, dirs, vehicle):
+    write_pcd(roots["pcd"] / "veh-0009.pcd", make_points())  # the old flat layout: ignored
+    (roots["pcd"] / "notes").mkdir()
+    (roots["labels"] / "veh-0009.axles.json").write_text("{}")
+    store = Store(cfg)
+    store.startup()
+    assert [s.id for s in store.summaries()] == [KEY]
+    assert store.health()["day_folders"] == 1 and store.health()["pcd_count"] == 1
+    with pytest.raises(NotFoundError):
+        store.open("veh-0009")
+
+
+def test_old_label_file_gets_the_day_on_save(store, prelabel, dirs):
+    doc = store.open(KEY).doc
+    path = dirs["labels"] / f"{VID}.axles.json"
+    old = json.loads(path.read_text())
+    old["pcd"]["file"] = f"{VID}.pcd"  # written before the day folders
+    path.write_text(json.dumps(old))
+    store.rescan()
+    doc = store.open(KEY).doc
+    assert doc.pcd.file == f"{VID}.pcd"  # opening alone does not rewrite the file
+    saved = store.save(KEY, edit(doc, status="ok"), etag(doc))
+    assert saved.pcd.file == f"{KEY}.pcd"
+    assert json.loads(path.read_text())["pcd"]["file"] == f"{KEY}.pcd"

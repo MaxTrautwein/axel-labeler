@@ -10,14 +10,16 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
 
 ## 1. Files
 
-- One file per vehicle: `<prelabel_dir>/<vehicle_id>.prelabel.json`, where `vehicle_id` is the stem
-  of the PCD file (`<vehicle_id>.pcd`) the prelabel was computed on.
+- The prelabel directory holds one folder per recording day, `<day>` = `YYYY-MM-DD`, named like the
+  day folder of the PCDs (`<pcd_dir>/<day>/`). Files outside a day folder are ignored.
+- One file per vehicle: `<prelabel_dir>/<day>/<vehicle_id>.prelabel.json`, where `vehicle_id` is the
+  stem of the PCD file (`<day>/<vehicle_id>.pcd`) the prelabel was computed on.
 - Optionally one file per single frame of a vehicle (see
   [label-format.md §2.1](label-format.md#21-single-frames)):
-  `<prelabel_dir>/<vehicle_id>/frame_<n>.prelabel.json` for the PCD `<vehicle_id>/frame_<n>.pcd`, with
+  `<prelabel_dir>/<day>/<vehicle_id>/frame_<n>.prelabel.json` for the PCD `<vehicle_id>/frame_<n>.pcd`, with
   `"frame_index": n`. A single frame without a prelabel file gets the ground truth of its aggregate.
 - Optionally one file for the selected frames in one cloud:
-  `<prelabel_dir>/<vehicle_id>/selected_frames.prelabel.json` for `<vehicle_id>/selected_frames.pcd`,
+  `<prelabel_dir>/<day>/<vehicle_id>/selected_frames.prelabel.json` for `<vehicle_id>/selected_frames.pcd`,
   with `"frame_index": null` (or missing) and `pcd.file` `selected_frames.pcd`. It is shown for
   comparison next to the aggregate and imported **only on request** (section 3).
 - The directory is on a CIFS share that axel-labler reads concurrently. **Write atomically**: write
@@ -99,7 +101,7 @@ Convert numpy scalars with `float()` before serialising. A minimal atomic writer
 import json, os, uuid
 from pathlib import Path
 
-def write_prelabel(directory: Path, doc: dict) -> None:
+def write_prelabel(directory: Path, doc: dict) -> None:  # directory: <prelabel_dir>/<day>
     target = directory / f"{doc['vehicle_id']}.prelabel.json"
     tmp = directory / f".{target.name}.tmp-{uuid.uuid4().hex}"
     tmp.write_text(json.dumps(doc, indent=2))

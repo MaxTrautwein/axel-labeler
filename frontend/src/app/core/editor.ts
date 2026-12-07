@@ -21,6 +21,7 @@ import {
 } from './models';
 import { Notify } from './notify';
 import { SettingsStore } from './settings';
+import { shortId } from './keys';
 import { VehicleStore } from './vehicles';
 
 const DEFAULT_RADIUS = 0.5;
@@ -232,7 +233,7 @@ export class EditorStore {
     if (this.dirty() && !(await this.save())) {
       const discard = await this.confirm.ask({
         title: 'Discard your changes?',
-        text: `The changes to ${(this.id() ?? '').slice(0, 8)} could not be saved: ${this.saveError.replace(/\.$/, '')}.`,
+        text: `The changes to ${shortId(this.id() ?? '')} could not be saved: ${this.saveError.replace(/\.$/, '')}.`,
         cancel: 'Keep editing',
         confirm: 'Discard changes',
         danger: true,

@@ -10,7 +10,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from axel_labler import __version__
-from axel_labler.config import folder_day
 from axel_labler.fsio import atomic_write_bytes, sha256_file
 from axel_labler.model import (
     EXPORT_FORMAT,
@@ -27,7 +26,17 @@ from axel_labler.model import (
     ReviewStatus,
     utc_now,
 )
-from axel_labler.store import ID_RE, InvalidError, NotFoundError, Store, StoreError, key_of
+from axel_labler.store import (
+    DAY_RE,
+    ID_RE,
+    InvalidError,
+    NotFoundError,
+    Store,
+    StoreError,
+    folder_day,
+    make_key,
+    split_key,
+)
 
 MANIFEST = "manifest.json"
 
@@ -54,34 +63,38 @@ def run_export(
             folder = cfg.export_dir / f"{stamp}-{n}"
         (folder / "labels").mkdir(parents=True)
         pcd_root = _host(cfg.pcd_dir_host, cfg.pcd_dir)
-        day = cfg.pcd_day
         export_root = posixpath.join(_host(cfg.export_dir_host, cfg.export_dir), folder.name)
 
         items: list[ExportItem] = []
         skipped: list[ExportSkipped] = []
         # aggregates and single frames alike; each item has its own review
-        for vid, frame in store.label_keys(set(statuses)):
-            path = store.label_path(vid, frame)
+        for key, frame in store.label_keys(set(statuses)):
+            day, vid = split_key(key)
+            path = store.label_path(key, frame)
             try:
                 raw = path.read_bytes()
                 doc = LabelDoc.model_validate_json(raw)
             except (OSError, ValidationError):
-                skipped.append(ExportSkipped(vehicle_id=vid, frame_index=frame, reason="invalid"))
+                skipped.append(
+                    ExportSkipped(vehicle_id=vid, day=day, frame_index=frame, reason="invalid")
+                )
                 continue
             if doc.review.status not in statuses:
                 continue
-            pcd = store.pcd_path(vid, frame)
+            pcd = store.pcd_path(key, frame)
             if not pcd.exists():
                 skipped.append(
-                    ExportSkipped(vehicle_id=vid, frame_index=frame, reason="missing_pcd")
+                    ExportSkipped(vehicle_id=vid, day=day, frame_index=frame, reason="missing_pcd")
                 )
                 continue
             if sha256_file(pcd) != doc.pcd.sha256:
-                skipped.append(ExportSkipped(vehicle_id=vid, frame_index=frame, reason="stale_pcd"))
+                skipped.append(
+                    ExportSkipped(vehicle_id=vid, day=day, frame_index=frame, reason="stale_pcd")
+                )
                 continue
             rel_label = path.relative_to(cfg.labels_dir).as_posix()
             target = folder / "labels" / rel_label
-            target.parent.mkdir(exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_bytes(target, raw)
             sf = doc.single_frame
             items.append(
@@ -145,26 +158,40 @@ def _item_days(data: dict[str, Any]) -> list[str | None]:
 
 
 def export_folder(store: Store, name: str) -> Path:
-    """The export folder `name` in the export directory."""
+    """The export folder `name` in the export directory: `<timestamp>`, or `<day>/<timestamp>`
+    for one in a day folder."""
     if store.cfg.export_dir is None:
         raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
-    folder = store.cfg.export_dir / name
-    if not ID_RE.match(name) or not (folder / MANIFEST).is_file():
+    parts = name.split("/")
+    valid = len(parts) == 1 or (len(parts) == 2 and DAY_RE.match(parts[0]))
+    if not valid or not ID_RE.match(parts[-1]):
+        raise NotFoundError(f"no export {name!r}")
+    folder = store.cfg.export_dir.joinpath(*parts)
+    if not (folder / MANIFEST).is_file():
         raise NotFoundError(f"no export {name!r}")
     return folder
 
 
+def _subfolders(directory: Path) -> list[str]:
+    try:
+        return [e.name for e in os.scandir(directory) if e.is_dir()]
+    except OSError:
+        return []
+
+
 def list_exports(store: Store) -> list[ExportInfo]:
-    """The export folders in the export directory, newest first (unreadable ones left out)."""
+    """The export folders in the export directory and in its day folders (`<day>/<timestamp>`),
+    newest first (unreadable ones left out)."""
     export_dir = store.cfg.export_dir
     if export_dir is None:
         return []
-    try:
-        names = sorted((e.name for e in os.scandir(export_dir) if e.is_dir()), reverse=True)
-    except OSError:
-        return []
+    names = []
+    for name in _subfolders(export_dir):
+        names.append(name)
+        if DAY_RE.match(name):
+            names += [f"{name}/{sub}" for sub in _subfolders(export_dir / name)]
     out = []
-    for name in names:
+    for name in sorted(names, key=lambda n: n.split("/")[-1], reverse=True):
         try:
             data = read_manifest(export_dir / name)
         except StoreError:
@@ -183,13 +210,31 @@ def list_exports(store: Store) -> list[ExportInfo]:
     return out
 
 
+def _source(folder: Path, data: dict[str, Any], item: dict[str, Any]) -> LabelDoc | None:
+    """The exported label file of `item`: `items[].labels` relative to `roots.export`, which must
+    lie under `labels/` of the folder. None if it is missing or invalid."""
+    roots = data.get("roots")
+    root = roots.get("export") if isinstance(roots, dict) else None
+    labels = item.get("labels")
+    if not isinstance(root, str) or not isinstance(labels, str):
+        return None
+    root = root.rstrip("/") + "/"
+    parts = labels[len(root) :].split("/") if labels.startswith(root) else []
+    if len(parts) < 2 or parts[0] != "labels" or any(p in ("", ".", "..") for p in parts):
+        return None
+    try:
+        return LabelDoc.model_validate_json(folder.joinpath(*parts).read_bytes())
+    except (OSError, ValidationError):
+        return None
+
+
 def run_import(store: Store, folder: Path) -> ImportReport:
     """Take the label files of an export folder over into the current labels folder.
 
-    Items are matched by day + vehicle id + frame; `Store.take_over` decides per item.
+    Items are matched by day + vehicle id + frame (the item goes to its day folder);
+    `Store.take_over` decides per item.
     """
     data = read_manifest(folder)
-    here = store.cfg.pcd_day
     report = ImportReport()
     with store.lock:
         store.rescan()
@@ -200,18 +245,15 @@ def run_import(store: Store, folder: Path) -> ImportReport:
             reason: ImportSkipReason | None = None
             if not isinstance(vid, str) or not ID_RE.match(vid) or not frame_ok:
                 reason = "invalid"
-            elif day and here and day != here:
-                reason = "other_day"
+            elif day is None:
+                reason = "day_unknown"
             else:
-                rel = store.label_path(vid, frame).relative_to(store.cfg.labels_dir)
-                try:
-                    src = LabelDoc.model_validate_json((folder / "labels" / rel).read_bytes())
-                except (OSError, ValidationError):
-                    src = None
-                if src is None or key_of(src) != (vid, frame):
+                src = _source(folder, data, item)
+                src_frame = src.single_frame.frame_index if src and src.single_frame else None
+                if src is None or src.vehicle_id != vid or src_frame != frame:
                     reason = "invalid"
                 else:
-                    outcome = store.take_over(src, days_known=bool(day and here))
+                    outcome = store.take_over((make_key(day, vid), frame), src)
                     if outcome == "labels":
                         report.labels += 1
                     elif outcome == "review":
@@ -222,6 +264,7 @@ def run_import(store: Store, folder: Path) -> ImportReport:
                 report.skipped.append(
                     ImportSkipped(
                         vehicle_id=str(vid),
+                        day=day,
                         frame_index=frame if frame_ok else None,
                         reason=reason,
                     )

@@ -1,16 +1,19 @@
 """Label documents on disk and the in-memory index of vehicle summaries.
 
-Directory layout (each may be a CIFS share):
-    pcd_dir/       <id>.pcd (+ optional <id>.transform.json)                   read-only
-                   <id>/frame_<n>.pcd (+ optional frame_<n>.json)              read-only
-                   <id>/transform.json, <id>/vehicle.json (optional)           read-only
-                   <id>/selected_frames.pcd (optional)                         read-only
-    prelabel_dir/  <id>.prelabel.json, <id>/frame_<n>.prelabel.json            read-only
-                   <id>/selected_frames.prelabel.json (optional, compared only) read-only
-    labels_dir/    <id>.axles.json, <id>/frame_<n>.axles.json                  written by us
+Directory layout (each may be a CIFS share); every root holds one folder per recording day
+`<day>` = `YYYY-MM-DD` (files elsewhere are ignored):
+    pcd_dir/<day>/       <id>.pcd (+ optional <id>.transform.json)             read-only
+                         <id>/frame_<n>.pcd (+ optional frame_<n>.json)        read-only
+                         <id>/transform.json, <id>/vehicle.json (optional)     read-only
+                         <id>/selected_frames.pcd (optional)                   read-only
+    prelabel_dir/<day>/  <id>.prelabel.json, <id>/frame_<n>.prelabel.json      read-only
+                         <id>/selected_frames.prelabel.json (optional, compared only)
+    labels_dir/<day>/    <id>.axles.json, <id>/frame_<n>.axles.json            written by us
 
-An item is the aggregate `<id>.pcd` (frame None) or one of its single frames (frame n). Single
-frames are only listed per vehicle (`frames`); the PCD subfolders are not scanned by `rescan`.
+A vehicle is keyed `<day>/<id>` (`<id>` = `vehicle_id`, the PCD file stem), so `_rel` gives its
+paths below each root. An item is the aggregate `<id>.pcd` (frame None) or one of its single frames
+(frame n). Single frames are only listed per vehicle (`frames`); `rescan` does not scan the PCD
+subfolders.
 """
 
 import contextlib
@@ -63,6 +66,8 @@ from axel_labler.model import (
 from axel_labler.pcd import load_frame_points, load_points, read_point_count
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
+DAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+KEY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}/[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 FRAME_RE = re.compile(r"^frame_(0|[1-9][0-9]*)$")
 PCD_SUFFIX = ".pcd"
 RAW_PCD_SUFFIX = "_raw.pcd"
@@ -82,7 +87,7 @@ READ_THREADS = 16
 PROGRESS_EVERY = 1000  # log progress while reading uncached files
 
 Key = tuple[str, int | None]
-"""(vehicle id, frame index); frame None = the aggregate."""
+"""(vehicle key `<day>/<id>`, frame index); frame None = the aggregate."""
 
 
 class StoreError(Exception):
@@ -99,6 +104,25 @@ class ConflictError(StoreError):
 
 class InvalidError(StoreError):
     status = 422
+
+
+def folder_day(path: str | Path) -> str | None:
+    """The day `YYYY-MM-DD` a folder is named after, None if it is not."""
+    name = os.path.basename(str(path).rstrip("/"))
+    return name if DAY_RE.match(name) else None
+
+
+def split_key(key: str) -> tuple[str, str]:
+    """`<day>/<id>` -> (day, id)."""
+    day, _, vid = key.partition("/")
+    return day, vid
+
+
+def make_key(day: str, vid: str) -> str:
+    """The key of vehicle `vid` of `day`; NotFoundError if either is malformed."""
+    if not DAY_RE.match(day) or not ID_RE.match(vid):
+        raise NotFoundError(f"invalid vehicle {day}/{vid}")
+    return f"{day}/{vid}"
 
 
 @dataclass
@@ -141,10 +165,6 @@ def _rel(key: Key, suffix: str) -> str:
 def _describe(key: Key) -> str:
     vid, frame = key
     return f"vehicle {vid}" if frame is None else f"frame {frame} of vehicle {vid}"
-
-
-def key_of(doc: LabelDoc) -> Key:
-    return doc.vehicle_id, doc.single_frame.frame_index if doc.single_frame else None
 
 
 def _sort_key(key: Key) -> tuple[str, bool, int]:
@@ -253,6 +273,12 @@ def _subdirs(directory: Path | None) -> list[os.DirEntry]:
     return [e for e in _entries(directory) if ID_RE.match(e.name) and e.is_dir()]
 
 
+def _day_dirs(root: Path | None) -> list[os.DirEntry]:
+    """Subdirectories named like a day `YYYY-MM-DD`, in order."""
+    dirs = [e for e in _entries(root) if DAY_RE.match(e.name) and e.is_dir()]
+    return sorted(dirs, key=lambda e: e.name)
+
+
 def _scan_frame_files(directory: Path | None, suffix: str) -> dict[int, os.DirEntry]:
     """n -> entry for regular files `frame_<n><suffix>` (n without leading zeros)."""
     out = {}
@@ -284,6 +310,15 @@ def _scan_items(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
     """Aggregate files `<id><suffix>` and frame files `<id>/frame_<n><suffix>`."""
     out: dict[Key, os.DirEntry] = {(vid, None): e for vid, e in _scan(directory, suffix).items()}
     return out | _scan_frames(directory, suffix)
+
+
+def _scan_days(root: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
+    """`_scan_items` of every day folder of `root`, keyed `<day>/<id>`."""
+    out: dict[Key, os.DirEntry] = {}
+    for d in _day_dirs(root):
+        for (vid, frame), e in _scan_items(Path(d.path), suffix).items():
+            out[(f"{d.name}/{vid}", frame)] = e
+    return out
 
 
 def _stat(entry: os.DirEntry) -> os.stat_result | None:
@@ -323,7 +358,7 @@ def _label_info(doc: LabelDoc) -> dict[str, Any]:
 
 
 def _read_prelabel(raw: bytes, key: Key) -> PrelabelDoc:
-    vid, frame = key
+    vid, frame = split_key(key[0])[1], key[1]
     try:
         pdoc = PrelabelDoc.model_validate_json(raw)
     except ValidationError as exc:
@@ -360,6 +395,7 @@ class Store:
         self._frame_labels: dict[str, set[int]] = {}  # vid -> frames with a label file
         self._stale: dict[Key, bool] = {}
         self._summaries: dict[str, VehicleSummary] = {}
+        self._days: list[str] = []  # the day folders of pcd_dir
 
     # --- setup / paths ----------------------------------------------------------------------
 
@@ -370,14 +406,16 @@ class Store:
             self.cfg.labels_dir,
         )
         self.cfg.labels_dir.mkdir(parents=True, exist_ok=True)
-        cleanup_tmp(self.cfg.labels_dir)
-        for d in _subdirs(self.cfg.labels_dir):
-            cleanup_tmp(Path(d.path))
+        for day in _day_dirs(self.cfg.labels_dir):
+            cleanup_tmp(Path(day.path))
+            for d in _subdirs(Path(day.path)):
+                cleanup_tmp(Path(d.path))
         self.rescan()
 
-    def check_id(self, vid: str, frame: int | None = None) -> str:
-        if not ID_RE.match(vid):
-            raise NotFoundError(f"invalid vehicle id {vid!r}")
+    def check_key(self, vid: str, frame: int | None = None) -> str:
+        """`vid` must be a vehicle key `<day>/<id>`."""
+        if not KEY_RE.match(vid):
+            raise NotFoundError(f"invalid vehicle {vid!r}")
         if frame is not None and frame < 0:
             raise NotFoundError(f"invalid frame index {frame!r}")
         return vid
@@ -424,6 +462,7 @@ class Store:
             "ok": ok,
             "version": __version__,
             "pcd_dir": pcd_ok,
+            "day_folders": len(self._days),
             "pcd_count": len(self._pcd_ids),
             "labels_dir_writable": labels_ok,
             "prelabel_dir": prelabel_ok,
@@ -436,12 +475,22 @@ class Store:
         t0 = time.monotonic()
         cfg = self.cfg
         with self.lock:
-            log.info("rescan: listing PCDs in %s", cfg.pcd_dir)
-            pcd_entries = _entries(cfg.pcd_dir)  # one listing for the PCDs and their transforms
-            pcds = _pick(pcd_entries, PCD_SUFFIX)
+            log.info("rescan: listing PCDs in the day folders of %s", cfg.pcd_dir)
+            days = _day_dirs(cfg.pcd_dir)
+            pcds: dict[str, os.DirEntry] = {}
+            transform_files: dict[str, os.DirEntry] = {}
+            for d in days:
+                entries = _entries(Path(d.path))  # one listing for the PCDs and their transforms
+                pcds |= {f"{d.name}/{v}": e for v, e in _pick(entries, PCD_SUFFIX).items()}
+                found = _pick(entries, TRANSFORM_SUFFIX).items()
+                transform_files |= {f"{d.name}/{v}": e for v, e in found}
             seen: set[str] = set()
-            transform_files = _pick(pcd_entries, TRANSFORM_SUFFIX)
-            log.info("rescan: %d PCDs, %d transform files", len(pcds), len(transform_files))
+            log.info(
+                "rescan: %d day folders, %d PCDs, %d transform files",
+                len(days),
+                len(pcds),
+                len(transform_files),
+            )
             transforms = self._index(
                 {(vid, None): e for vid, e in transform_files.items()},
                 "T",
@@ -450,16 +499,17 @@ class Store:
                 seen,
             )
             log.info("rescan: indexing label files in %s", cfg.labels_dir)
-            label_files = _scan_items(cfg.labels_dir, LABEL_SUFFIX)
+            label_files = _scan_days(cfg.labels_dir, LABEL_SUFFIX)
             labels = self._index(label_files, "L", LABEL_SUFFIX, self._read_label_info, seen)
             if cfg.prelabel_dir is not None:
                 log.info("rescan: indexing prelabel files in %s", cfg.prelabel_dir)
-            prelabel_files = _scan_items(cfg.prelabel_dir, PRELABEL_SUFFIX)
+            prelabel_files = _scan_days(cfg.prelabel_dir, PRELABEL_SUFFIX)
             prelabels = self._index(
                 prelabel_files, "P", PRELABEL_SUFFIX, self._read_prelabel_info, seen
             )
             self._cache.prune(seen)
             self._cache.save()
+            self._days = [d.name for d in days]
             self._pcd_ids = set(pcds)
             self._transforms = {vid: info for (vid, _), info in transforms.items()}
             self._labels = labels
@@ -559,6 +609,7 @@ class Store:
             has_pcd = vid in self._pcd_ids if frame is None else self.pcd_path(vid, frame).exists()
         s = VehicleSummary(
             id=vid,
+            day=split_key(vid)[0],
             frame_index=frame,
             selected=selected,
             has_pcd=has_pcd,
@@ -614,7 +665,7 @@ class Store:
 
     def frames(self, vid: str) -> list[VehicleSummary]:
         """The single frames of a vehicle: frame PCDs on disk plus frames with a label file."""
-        self.check_id(vid)
+        self.check_key(vid)
         pcds = _scan_frame_files(self.cfg.pcd_dir / vid, PCD_SUFFIX)
         points = self._point_counts(vid, pcds)
         selected = self._selected_frames(vid)
@@ -702,11 +753,11 @@ class Store:
         except ValidationError as exc:
             raise InvalidError(f"label file invalid: {_short(exc)}") from exc
 
-    def _write_doc(self, doc: LabelDoc) -> None:
-        key = key_of(doc)
+    def _write_doc(self, key: Key, doc: LabelDoc) -> None:
         path = self.label_path(*key)
-        if key[1] is not None:
-            path.parent.mkdir(exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # the PCD path relative to pcd_dir (files from before the day folders lack the day)
+        doc.pcd.file = _rel(key, PCD_SUFFIX)
         data = (doc.model_dump_json(indent=2) + "\n").encode()
         atomic_write_bytes(path, data)
         self._refresh(key, doc)
@@ -730,7 +781,7 @@ class Store:
     def _new_doc(self, key: Key) -> LabelDoc:
         now = utc_now()
         return LabelDoc(
-            vehicle_id=key[0],
+            vehicle_id=split_key(key[0])[1],
             single_frame=self._single_frame(key),
             pcd=self._pcd_info(key),
             frame=Frame(transform=_read_json(self.transform_path(*key))),
@@ -749,11 +800,11 @@ class Store:
             return None
         return raw, _read_prelabel(raw, key)
 
-    def _follow_aggregate_gt(self, doc: LabelDoc) -> bool:
+    def _follow_aggregate_gt(self, vid: str, doc: LabelDoc) -> bool:
         """A frame without a prelabel of its own takes the aggregate's GT; True if it changed."""
         if doc.single_frame is None or doc.prelabel is not None:
             return False
-        gt = self._aggregate_gt(doc.vehicle_id)
+        gt = self._aggregate_gt(vid)
         if gt == doc.ground_truth:
             return False
         doc.ground_truth = gt
@@ -791,6 +842,7 @@ class Store:
 
     def _apply_prelabel(
         self,
+        key: Key,
         doc: LabelDoc,
         raw: bytes,
         pdoc: PrelabelDoc,
@@ -806,7 +858,7 @@ class Store:
             doc.axles = [a.model_copy(update={"prelabel_index": None}) for a in doc.axles]
         else:
             if points is None:
-                points = load_points(self.pcd_path(*key_of(doc)))
+                points = load_points(self.pcd_path(*key))
             doc.axles = sort_axles(
                 [self._axle_from_prelabel(i, p, points) for i, p in enumerate(pdoc.axles)]
             )
@@ -825,7 +877,7 @@ class Store:
         A single frame without a prelabel of its own follows the aggregate's ground truth. A new
         frame doc is not written (`exists` False, ETag `NEW_ETAG`) until its first save.
         """
-        self.check_id(vid, frame)
+        self.check_key(vid, frame)
         key = (vid, frame)
         with self.lock:
             pcd = self.pcd_path(vid, frame)
@@ -848,13 +900,13 @@ class Store:
                     warnings.append(str(exc))
                     pre = None
                 if pre is not None:
-                    self._apply_prelabel(doc, *pre)
+                    self._apply_prelabel(key, doc, *pre)
                     changed = True
-            if self._follow_aggregate_gt(doc) and exists:
+            if self._follow_aggregate_gt(vid, doc) and exists:
                 changed = True
             if changed:
                 doc.updated_at = utc_now()
-                self._write_doc(doc)
+                self._write_doc(key, doc)
                 exists = True
             pre_doc = doc.prelabel.document if doc.prelabel else {}
             pre_sha = (pre_doc.get("pcd") or {}).get("sha256")
@@ -876,7 +928,7 @@ class Store:
     def save(
         self, vid: str, edit: LabelEdit, if_match: str | None, frame: int | None = None
     ) -> LabelDoc:
-        self.check_id(vid, frame)
+        self.check_key(vid, frame)
         with self.lock:
             doc = self.read_doc(vid, frame)
             new = if_match is not None and _normalize_etag(if_match) == NEW_ETAG
@@ -887,7 +939,7 @@ class Store:
                     raise NotFoundError(f"no PCD for {_describe((vid, frame))}")
                 # a frame's first save: start from the doc that `open` showed
                 doc = self._new_doc((vid, frame))
-                self._follow_aggregate_gt(doc)
+                self._follow_aggregate_gt(vid, doc)
             elif new or if_match is None or _normalize_etag(if_match) != etag(doc):
                 raise ConflictError("the label file was changed elsewhere; reload it first")
             n_pre = len(doc.prelabel.document.get("axles", [])) if doc.prelabel else 0
@@ -910,7 +962,7 @@ class Store:
             doc.axles = axles
             doc.review = review
             doc.updated_at = utc_now()
-            self._write_doc(doc)
+            self._write_doc((vid, frame), doc)
             return doc
 
     def reimport_prelabel(
@@ -922,7 +974,7 @@ class Store:
     ) -> OpenResult:
         """Import the item's prelabel file again; `selected_frames` (aggregate only): import the
         prelabel of `selected_frames.pcd` instead, with the depths fitted on its points."""
-        self.check_id(vid, frame)
+        self.check_key(vid, frame)
         key = (vid, frame)
         if selected_frames and frame is not None:
             raise InvalidError("the selected-frames prelabel is only for the aggregate")
@@ -942,16 +994,16 @@ class Store:
                 if pre is None:
                     raise NotFoundError(f"no prelabel file for {_describe(key)}")
             before = _dump_axles(doc.axles)
-            self._apply_prelabel(doc, *pre, keep_axles=keep_axles, points=points)
+            self._apply_prelabel(key, doc, *pre, keep_axles=keep_axles, points=points)
             if _dump_axles(doc.axles) != before:
                 doc.review = Review(comment=doc.review.comment)
             doc.updated_at = utc_now()
-            self._write_doc(doc)
+            self._write_doc(key, doc)
             return self.open(vid, frame)
 
     def accept_pcd(self, vid: str, frame: int | None = None) -> OpenResult:
         """Accept a regenerated PCD: refresh the PCD info and reset the review (also bad data)."""
-        self.check_id(vid, frame)
+        self.check_key(vid, frame)
         key = (vid, frame)
         with self.lock:
             doc = self.read_doc(vid, frame)
@@ -962,23 +1014,19 @@ class Store:
             doc.single_frame = self._single_frame(key)
             doc.review = Review(comment=doc.review.comment)
             doc.updated_at = utc_now()
-            self._write_doc(doc)
+            self._write_doc(key, doc)
             return self.open(vid, frame)
 
-    def take_over(
-        self, src: LabelDoc, days_known: bool
-    ) -> Literal["labels", "review"] | ImportSkipReason:
-        """Take over an exported label file into this labels folder (`export.run_import`).
+    def take_over(self, key: Key, src: LabelDoc) -> Literal["labels", "review"] | ImportSkipReason:
+        """Take over an exported label file into this labels folder as item `key`
+        (`export.run_import`, which matched it by day, vehicle id and frame).
 
         The PCD is identical (same SHA-256): the whole label file, if the current one is untouched.
-        The PCD changed: only a bad-data review, and only if the item was matched by day as well as
-        by id (`days_known`) and the current label file is unreviewed. Nothing is overwritten.
-        Returns "labels", "review" or the reason the item was skipped.
+        The PCD changed: only a bad-data review, if the current label file is unreviewed. Nothing
+        is overwritten. Returns "labels", "review" or the reason the item was skipped.
         """
-        key = key_of(src)
         vid, frame = key
-        if not ID_RE.match(vid):
-            return "invalid"
+        self.check_key(vid, frame)
         with self.lock:
             pcd = self.pcd_path(vid, frame)
             if not pcd.is_file():
@@ -986,8 +1034,6 @@ class Store:
             same_pcd = sha256_file(pcd) == src.pcd.sha256
             if not same_pcd and src.review.status != "bad_data":
                 return "pcd_changed"
-            if not same_pcd and not days_known:
-                return "day_unknown"
             try:
                 current = self.read_doc(vid, frame)
             except InvalidError:
@@ -1007,11 +1053,11 @@ class Store:
                 doc.review = src.review.model_copy()
                 outcome = "review"
             doc.updated_at = utc_now()
-            self._write_doc(doc)
+            self._write_doc(key, doc)
             return outcome
 
     def points(self, vid: str, frame: int | None = None) -> np.ndarray:
-        self.check_id(vid, frame)
+        self.check_key(vid, frame)
         pcd = self.pcd_path(vid, frame)
         if not pcd.exists():
             raise NotFoundError(f"no PCD for {_describe((vid, frame))}")
@@ -1019,7 +1065,7 @@ class Store:
 
     def selected_points(self, vid: str) -> tuple[np.ndarray, np.ndarray]:
         """Points of `<id>/selected_frames.pcd` and the frame index of each point."""
-        self.check_id(vid)
+        self.check_key(vid)
         try:
             return load_frame_points(self.selected_frames_path(vid))
         except FileNotFoundError as exc:
@@ -1032,7 +1078,7 @@ class Store:
 
         Returns (document or None, warnings).
         """
-        self.check_id(vid)
+        self.check_key(vid)
         try:
             pre = self._load_selected_prelabel(vid)
         except OSError as exc:
@@ -1107,11 +1153,11 @@ class Store:
             try:
                 result = self.open(vid, frame)
             except StoreError as exc:
-                failed.append({"vehicle_id": vid, "frame_index": frame, "error": str(exc)})
+                failed.append({"id": vid, "frame_index": frame, "error": str(exc)})
                 continue
             if result.doc.prelabel is not None:
                 imported += 1
             else:
                 error = "; ".join(result.warnings)
-                failed.append({"vehicle_id": vid, "frame_index": frame, "error": error})
+                failed.append({"id": vid, "frame_index": frame, "error": error})
         return {"imported": imported, "failed": failed}

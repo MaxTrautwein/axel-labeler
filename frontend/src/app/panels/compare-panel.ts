@@ -9,6 +9,7 @@ import { GT_WORD, compareGt } from '../core/gt';
 import { Icon } from '../core/icon';
 import { AxleType, GtState } from '../core/models';
 import { SettingsStore } from '../core/settings';
+import { shortId } from '../core/keys';
 
 type Axles = readonly { type: AxleType; y: number }[];
 
@@ -179,7 +180,7 @@ export class ComparePanel {
  */
 export async function confirmReplace(ed: EditorStore, confirm: ConfirmService, what: string, proposals: number | null): Promise<boolean> {
   if (ed.summary()?.label_state !== 'edited' && !ed.dirty()) return true;
-  const id = (ed.id() ?? '').slice(0, 8);
+  const id = shortId(ed.id() ?? '');
   const n = ed.axles().length;
   const edited = n === 1 ? `The axle of ${id} was edited by hand.` : `The ${n} axles of ${id} were edited by hand.`;
   const props = proposals === null ? '' : ` with its ${proposals} proposal${proposals === 1 ? '' : 's'}`;

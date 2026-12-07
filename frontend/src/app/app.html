@@ -56,7 +56,7 @@
               <span class="c-alert__title">{{ r.manifest.skipped.length }} {{ r.manifest.skipped.length === 1 ? 'file' : 'files' }} skipped</span>
               <ul class="skipped">
                 @for (s of r.manifest.skipped; track $index) {
-                  <li><code>{{ s.vehicle_id.slice(0, 8) }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }}: {{ skipReason[s.reason] ?? s.reason }}</li>
+                  <li>{{ s.day }} <code>{{ s.vehicle_id.slice(0, 8) }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }}: {{ skipReason[s.reason] ?? s.reason }}</li>
                 }
               </ul>
             </div>
@@ -82,7 +82,7 @@
         @if (ed.dirty()) {
           <div class="c-alert c-alert--info">
             <app-icon name="info" [size]="20" />
-            <div class="c-alert__body">Your unsaved changes to {{ ed.id()?.slice(0, 8) }} are saved first.</div>
+            <div class="c-alert__body">Your unsaved changes to {{ shortId(ed.id() ?? '') }} are saved first.</div>
           </div>
         }
       </div>

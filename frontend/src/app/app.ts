@@ -5,6 +5,7 @@ import { filter, map } from 'rxjs';
 
 import { Api, errorMessage } from './core/api';
 import { Icon } from './core/icon';
+import { itemCommands, shortId } from './core/keys';
 import { AppState } from './core/app-state';
 import { ConfirmDialog, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
@@ -40,6 +41,7 @@ export class App {
   /** The review statuses to export, in the order of `statuses`. */
   readonly exportStatuses = signal<ReviewStatus[]>(['ok']);
   readonly exportResult = signal<ExportResponse | null>(null);
+  readonly shortId = shortId;
   readonly skipReason: Record<string, string> = {
     stale_pcd: 'the PCD changed since it was labeled',
     missing_pcd: 'the PCD is missing',
@@ -60,7 +62,7 @@ export class App {
     const frame = this.ed.frame();
     const queryParams: Record<string, string> = {};
     for (const [k, v] of Object.entries(filterToParams(this.vehicles.filter()))) if (v) queryParams[k] = v;
-    const commands = !id ? ['/'] : frame === null ? ['/v', id] : ['/v', id, 'f', String(frame)];
+    const commands = id ? itemCommands(id, frame) : ['/'];
     return { commands, queryParams };
   });
 
@@ -71,7 +73,8 @@ export class App {
     if (!h) return [];
     const out: string[] = [];
     if (!h.pcd_dir) out.push('The PCD folder is missing. Is the share mounted?');
-    else if (h.pcd_count === 0) out.push('The PCD folder has no PCD files.');
+    else if (h.day_folders === 0) out.push('The PCD folder has no YYYY-MM-DD day folders. Mount the folder above them.');
+    else if (h.pcd_count === 0) out.push('The day folders of the PCD folder have no PCD files.');
     if (!h.labels_dir_writable) out.push('The labels folder is not writable. Check its owner (UID/GID).');
     if (h.prelabel_dir === false) out.push('The prelabel folder is missing.');
     if (h.export_dir_writable === false) out.push('The export folder is not writable. Check its owner (UID/GID).');
@@ -95,7 +98,7 @@ export class App {
       this.notify.info(`Imported ${r.imported} prelabel(s)` + (r.failed.length ? `, ${r.failed.length} failed` : ''));
       for (const f of r.failed.slice(0, 3)) {
         const frame = f.frame_index === null ? '' : ` frame ${f.frame_index}`;
-        this.notify.error(`${f.vehicle_id.slice(0, 8)}${frame}: ${f.error}`);
+        this.notify.error(`${shortId(f.id)}${frame}: ${f.error}`);
       }
       await this.vehicles.refresh();
     } catch (err) {

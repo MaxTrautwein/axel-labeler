@@ -5,6 +5,7 @@ import { AxleStrip } from '../axle-strip/axle-strip';
 import { AppState } from '../core/app-state';
 import { EditorStore } from '../core/editor';
 import { Icon } from '../core/icon';
+import { itemCommands, splitKey } from '../core/keys';
 import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, filterToParams } from '../core/vehicles';
@@ -34,9 +35,21 @@ export class Workspace {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
-  /** Route parameters (`/v/:id`, `/v/:id/f/:frame`). */
+  /** Route parameters (`/v/:day/:id`, `/v/:day/:id/f/:frame`). */
+  readonly day = input<string | undefined>();
   readonly id = input<string | undefined>();
   readonly frame = input<string | undefined>();
+  /** The routed vehicle key `<day>/<id>`. */
+  private readonly routedKey = computed(() => {
+    const day = this.day();
+    const id = this.id();
+    return day && id ? `${day}/${id}` : undefined;
+  });
+  /** Title of the open vehicle: its id (the day is in the caption). */
+  readonly title = computed(() => {
+    const key = this.ed.id();
+    return key ? splitKey(key).id : null;
+  });
   private readonly frameIndex = computed(() => {
     const f = this.frame();
     return f !== undefined && /^\d+$/.test(f) ? Number(f) : null;
@@ -47,7 +60,7 @@ export class Workspace {
     if (!this.ed.id()) return '';
     const s = this.ed.summary();
     const f = this.ed.frame();
-    const parts = [f === null ? 'Aggregate' : `Frame ${f} · ${s?.selected ? 'selected' : 'unselected'}`];
+    const parts = [splitKey(this.ed.id()!).day, f === null ? 'Aggregate' : `Frame ${f} · ${s?.selected ? 'selected' : 'unselected'}`];
     if (s?.vehicle_class) parts.push(s.vehicle_class);
     const p = this.ed.points();
     if (p) parts.push(`${p.count.toLocaleString('en-US')} points` + (this.ed.showsSelectedFrames() ? ' (selected frames)' : ''));
@@ -86,16 +99,16 @@ export class Workspace {
     if (this.vehicles.all().length === 0) void this.vehicles.refresh();
 
     effect(() => {
-      const id = this.id();
+      const key = this.routedKey();
       const frame = this.frameIndex();
       untracked(() => {
-        if (id) void this.open(id, frame);
+        if (key) void this.open(key, frame);
       });
     });
   }
 
-  private commands(id: string, frame: number | null): (string | number)[] {
-    return frame === null ? ['/v', id] : ['/v', id, 'f', frame];
+  private commands(key: string, frame: number | null): (string | number)[] {
+    return itemCommands(key, frame);
   }
 
   /** Navigate to a vehicle (frame null) or one of its frames; pending changes are saved first. */

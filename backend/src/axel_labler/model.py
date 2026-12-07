@@ -97,10 +97,10 @@ class PrelabelAxle(Strict):
 
 
 class PrelabelDoc(Strict):
-    """One prelabel file `<vehicle_id>.prelabel.json` (aggregate),
-    `<vehicle_id>/frame_<n>.prelabel.json` (single frame) or
-    `<vehicle_id>/selected_frames.prelabel.json` (the selected frames in one cloud, compared only),
-    written by the prelabeler."""
+    """One prelabel file `<day>/<vehicle_id>.prelabel.json` (aggregate),
+    `<day>/<vehicle_id>/frame_<n>.prelabel.json` (single frame) or
+    `<day>/<vehicle_id>/selected_frames.prelabel.json` (the selected frames in one cloud, compared
+    only), written by the prelabeler."""
 
     model_config = ConfigDict(title="AxelPrelabel")
 
@@ -130,8 +130,9 @@ class PrelabelDoc(Strict):
 
 class PcdInfo(Strict):
     file: str = Field(
-        description="Path of the labeled PCD relative to the PCD directory: `<vehicle_id>.pcd` for "
-        "the aggregate, `<vehicle_id>/frame_<n>.pcd` for a single frame."
+        description="Path of the labeled PCD relative to the PCD directory: "
+        "`<day>/<vehicle_id>.pcd` for the aggregate, `<day>/<vehicle_id>/frame_<n>.pcd` for a "
+        "single frame (`<day>` = `YYYY-MM-DD`, the recording day)."
     )
     sha256: str = Field(description="SHA-256 of the PCD file the labels refer to.")
     point_count: int = Field(ge=0)
@@ -208,8 +209,8 @@ class Review(Strict):
 
 
 class LabelDoc(Strict):
-    """One label file `<vehicle_id>.axles.json` (aggregate) or `<vehicle_id>/frame_<n>.axles.json`
-    (single frame)."""
+    """One label file `<day>/<vehicle_id>.axles.json` (aggregate) or
+    `<day>/<vehicle_id>/frame_<n>.axles.json` (single frame)."""
 
     model_config = ConfigDict(title="AxelLabels")
 
@@ -259,7 +260,8 @@ class LabelEdit(Strict):
 class VehicleSummary(BaseModel):
     """List entry of the aggregate `id`, or (frame_index set) of one of its single frames."""
 
-    id: str
+    id: str = Field(description="`<day>/<vehicle_id>`")
+    day: str
     frame_index: int | None = None
     selected: bool | None = None
     has_pcd: bool
@@ -307,10 +309,7 @@ class ExportItem(Strict):
         default=None,
         description="`single_frame.selected` of the label file; null for the aggregate.",
     )
-    day: str | None = Field(
-        description="`YYYY-MM-DD` name of the PCD folder (the recording day); null if the folder "
-        "is not named like a date."
-    )
+    day: str = Field(description="The recording day `YYYY-MM-DD` (the PCD's day folder).")
     pcd: str = Field(description="Absolute (host) path of the PCD file.")
     labels: str = Field(description="Absolute (host) path of the exported label JSON copy.")
     review_status: ReviewStatus = Field(description="`review.status` of the label file.")
@@ -321,6 +320,7 @@ class ExportItem(Strict):
 
 class ExportSkipped(Strict):
     vehicle_id: str
+    day: str
     frame_index: int | None = None
     reason: Literal["stale_pcd", "missing_pcd", "invalid"]
 
@@ -344,7 +344,7 @@ class ExportManifest(Strict):
 # --- import of an export folder (API payloads, not file formats) -------------------------------
 
 ImportSkipReason = Literal[
-    "other_day", "missing_pcd", "pcd_changed", "day_unknown", "already_labeled", "invalid"
+    "day_unknown", "missing_pcd", "pcd_changed", "already_labeled", "invalid"
 ]
 
 
@@ -361,6 +361,7 @@ class ExportInfo(BaseModel):
 
 class ImportSkipped(BaseModel):
     vehicle_id: str
+    day: str | None = None
     frame_index: int | None = None
     reason: ImportSkipReason
 

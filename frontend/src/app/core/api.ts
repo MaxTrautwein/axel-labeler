@@ -20,6 +20,7 @@ import {
   VehicleResponse,
   VehicleSummary,
 } from './models';
+import { vehiclePath } from './keys';
 
 export interface WithEtag<T> {
   body: T;
@@ -85,8 +86,9 @@ export function parseFrameSet(buffer: ArrayBuffer, framesHeader: string, sameTra
 export class Api {
   private readonly http = inject(HttpClient);
 
-  private url(id: string, suffix = ''): string {
-    return `/api/vehicles/${encodeURIComponent(id)}${suffix}`;
+  /** `key`: the vehicle key `<day>/<id>`. */
+  private url(key: string, suffix = ''): string {
+    return vehiclePath(key) + suffix;
   }
 
   /** Query parameters selecting a single frame (null = the aggregate). */
@@ -199,6 +201,6 @@ export class Api {
 
   /** Take the export folder `name` over into the current labels folder. */
   importExport(name: string): Promise<ImportReport> {
-    return firstValueFrom(this.http.post<ImportReport>(`/api/exports/${encodeURIComponent(name)}/import`, {}));
+    return firstValueFrom(this.http.post<ImportReport>(`/api/exports/${name.split('/').map(encodeURIComponent).join('/')}/import`, {}));
   }
 }

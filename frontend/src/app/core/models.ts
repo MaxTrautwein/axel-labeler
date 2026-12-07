@@ -31,7 +31,10 @@ export interface EditAxle extends LabelAxle {
 
 /** List entry of the aggregate `id`, or (frame_index set) of one of its single frames. */
 export interface VehicleSummary {
+  /** The vehicle key `<day>/<vehicle_id>` (see core/keys.ts). */
   id: string;
+  /** The day folder `YYYY-MM-DD` the vehicle is in. */
+  day: string;
   frame_index: number | null;
   /** Single frames only: fused into the aggregate. */
   selected: boolean | null;
@@ -85,14 +88,14 @@ export interface AppConfig {
   max_depth_m: number;
   prelabel_enabled: boolean;
   export_enabled: boolean;
-  /** `YYYY-MM-DD` name of the PCD folder (the recording day), null if it is not named like a date. */
-  day: string | null;
 }
 
 export interface Health {
   ok: boolean;
   version: string;
   pcd_dir: boolean;
+  /** Folders `YYYY-MM-DD` in the PCD folder. */
+  day_folders: number;
   pcd_count: number;
   labels_dir_writable: boolean | null;
   prelabel_dir: boolean | null;
@@ -108,7 +111,8 @@ export interface DepthFit {
 
 export interface ImportResult {
   imported: number;
-  failed: { vehicle_id: string; frame_index: number | null; error: string }[];
+  /** `id`: the vehicle key. */
+  failed: { id: string; frame_index: number | null; error: string }[];
 }
 
 export interface ExportResponse {
@@ -127,14 +131,14 @@ export interface ExportInfo {
   days: string[];
 }
 
-export type ImportSkipReason = 'other_day' | 'missing_pcd' | 'pcd_changed' | 'day_unknown' | 'already_labeled' | 'invalid';
+export type ImportSkipReason = 'day_unknown' | 'missing_pcd' | 'pcd_changed' | 'already_labeled' | 'invalid';
 
 export interface ImportReport {
   /** Label files taken over whole (identical PCD). */
   labels: number;
   /** Bad-data reviews taken over onto a changed PCD. */
   reviews: number;
-  skipped: { vehicle_id: string; frame_index: number | null; reason: ImportSkipReason }[];
+  skipped: { vehicle_id: string; day: string | null; frame_index: number | null; reason: ImportSkipReason }[];
 }
 
 export interface Bounds {
