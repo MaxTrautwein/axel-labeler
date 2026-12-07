@@ -194,7 +194,10 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
        with the same filter chips as the list.
      - Your own scopes and the last choices are stored per browser.
    - **The card** shows the side view with the axles and the GT guide. Below it is one close-up per
-     axle from the same points, front at the right.
+     axle, front at the right, drawn from `<uuid>/selected_frames.pcd` as in the labeling view.
+     **Aggregate | Selected frames** on the side view (`S`) shows it with the aggregate's points or
+     with the selected frames too; the choice is kept per browser. Without a `selected_frames.pcd`
+     (badge **No selected frames**) both show the aggregate.
    - **Gestures.** The buttons are there in every style.
      - *Card swipe*: swipe the card left or right for the verdict, up to skip, down to go back.
        Pinch zooms a view. Zoomed in, one finger pans it; a double tap fits it again.
@@ -216,7 +219,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      - The queue is then taken again: with *Unreviewed*, the vehicles reviewed so far are no longer
        in it.
    - **Label files.** Opening a vehicle creates its label file and imports its prelabel, as in the
-     labeling view. The review also does this for the next vehicle, which it loads ahead.
+     labeling view. The review also does this for the next vehicle, which it loads ahead (with its
+     points and its selected frames).
 
    To use a phone, see [Exposing it on the network](#exposing-it-on-the-network).
 6. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
@@ -284,6 +288,7 @@ In the scoped review (**Review**):
 | `←` `→` | the left / right verdict of the scope |
 | `↑` `↓` | skip / back |
 | `Ctrl+Z`, `Backspace` | undo the last verdict |
+| `S` | the side view with the aggregate's points or with the selected frames |
 | `F`, `Esc` | fit the views, end the review |
 
 ## CLI

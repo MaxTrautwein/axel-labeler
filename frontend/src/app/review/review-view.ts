@@ -27,6 +27,8 @@ const REACH_M = 3;
 })
 export class ReviewView extends CanvasView {
   readonly points = input<Points | null>(null);
+  /** The points are the selected frames: drawn with the point size of the dense clouds. */
+  readonly dense = input(false);
   /** LUT index per point (null: one colour). */
   readonly colors = input<Uint8Array | null>(null);
   /** The label axles, front first. */
@@ -57,6 +59,7 @@ export class ReviewView extends CanvasView {
     });
     effect(() => {
       this.guide();
+      this.dense();
       this.settings.palette();
       this.settings.lut();
       this.settings.view();
@@ -115,7 +118,9 @@ export class ReviewView extends CanvasView {
     if (p) {
       const lut = this.settings.lut().css;
       const groups = [...this.bucketsOf(p)].sort((a, b) => a[0] - b[0]).map(([b, list]) => [b < 0 ? pal.plain : lut[b], list] as const);
-      drawPoints(ctx, this.vp, p.data, groups, pointPx(this.vp.scale, this.settings.view().pointSize), this.width, this.height);
+      const view = this.settings.view();
+      const size = this.dense() ? view.framePointSize : view.pointSize;
+      drawPoints(ctx, this.vp, p.data, groups, pointPx(this.vp.scale, size), this.width, this.height);
     }
     const axles = this.axles();
     const f = this.focus();

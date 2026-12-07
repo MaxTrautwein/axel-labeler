@@ -2,12 +2,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { Api } from './api';
-import { AxelLabels, LabelEdit, Points, ReviewStatus, VehicleSummary } from './models';
+import { AxelLabels, FrameSet, LabelEdit, Points, ReviewStatus, VehicleSummary } from './models';
 import { Notify } from './notify';
 import {
   BUILTIN_SCOPES,
+  Clouds,
   ReviewSession,
   applyAction,
+  cardPoints,
   closeUpColumns,
   findScope,
   parseReviewPrefs,
@@ -37,6 +39,19 @@ describe('review actions', () => {
     ]);
   });
 
+  it('draws the close-ups from the selected frames, the side view as chosen', () => {
+    const aggregate = pts(1);
+    const frames = { frames: [7], points: pts(9), frameOf: new Uint16Array(9), sameTransform: true } as FrameSet;
+    const both: Clouds = { aggregate, frames, framesError: null };
+    const none: Clouds = { aggregate, frames: null, framesError: null };
+    expect(cardPoints(both, 'aggregate')).toEqual({ overview: aggregate, overviewDense: false, closeups: frames.points, closeupsDense: true });
+    expect(cardPoints(both, 'selected_frames')).toEqual({ overview: frames.points, overviewDense: true, closeups: frames.points, closeupsDense: true });
+    for (const side of ['aggregate', 'selected_frames'] as const) {
+      expect(cardPoints(none, side)).toEqual({ overview: aggregate, overviewDense: false, closeups: aggregate, closeupsDense: false });
+    }
+    expect(cardPoints(null, 'selected_frames')).toEqual({ overview: null, overviewDense: false, closeups: null, closeupsDense: false });
+  });
+
   it('lays the close-ups out so each gets the largest square', () => {
     // a phone held upright: about 400 × 300 px for the close-ups
     expect([1, 2, 3, 4, 5, 6, 9].map((n) => closeUpColumns(n, 400, 300))).toEqual([1, 2, 2, 2, 3, 3, 3]);
@@ -52,14 +67,16 @@ describe('review prefs', () => {
     expect(p.scope).toBe('ok-notok');
     expect(p.filter.review).toEqual(['unreviewed']);
     expect(p.mode).toBe('swipe');
+    expect(p.sidePoints).toBe('aggregate');
     expect(p.custom).toEqual([]);
-    expect(parseReviewPrefs({ scope: 'nope', mode: 'shake', vibrate: 'yes' })).toEqual(p);
+    expect(parseReviewPrefs({ scope: 'nope', mode: 'shake', vibrate: 'yes', sidePoints: 'both' })).toEqual(p);
   });
 
   it('keeps valid custom scopes and drops the others', () => {
     const p = parseReviewPrefs({
       scope: 'c-1',
       mode: 'pad',
+      sidePoints: 'selected_frames',
       custom: [
         { id: 'c-1', left: { status: 'not_ok', comment: '' }, right: { status: 'ok' }, filter: { review: 'unreviewed,nope', days: DAY } },
         { id: 'c-1', left: { status: 'ok' }, right: { status: 'ok' } },
@@ -73,6 +90,7 @@ describe('review prefs', () => {
     expect(p.scope).toBe('c-1');
     expect(p.filter).toEqual(p.custom[0].filter);
     expect(p.mode).toBe('pad');
+    expect(p.sidePoints).toBe('selected_frames');
     expect(parseReviewPrefs(JSON.parse(JSON.stringify(serializeReviewPrefs(p))))).toEqual(p);
     expect(findScope('c-1', p.custom)).toBe(p.custom[0]);
     expect(findScope('bad-gt', [])?.right.comment).toBe('Incorrect GT');
@@ -87,6 +105,8 @@ function summary(key: string, status: ReviewStatus): VehicleSummary {
   };
 }
 
+const pts = (count: number): Points => ({ data: new Float32Array(4 * count), count, bounds: {} as Points['bounds'] });
+
 const AXLES = [{ type: 'axle' as const, y: 9, z: 0.5, radius: 0.5, x_min: 0, x_max: 0.3, prelabel_index: null }];
 
 /** A server in memory: label files with a counter as ETag. */
@@ -96,6 +116,9 @@ class FakeApi {
   readonly files = new Map<string, { status: ReviewStatus; comment: string; etag: number }>();
   /** Keys whose PUT fails with 409. */
   readonly conflicts = new Set<string>();
+  /** Keys without selected_frames.pcd (404), and keys whose selected frames fail (500). */
+  readonly noFrames = new Set<string>();
+  readonly badFrames = new Set<string>();
 
   private file(key: string) {
     if (!this.files.has(key)) this.files.set(key, { status: 'unreviewed', comment: '', etag: 1 });
@@ -118,7 +141,14 @@ class FakeApi {
 
   points(key: string): Promise<Points> {
     this.calls.push(`PTS ${key}`);
-    return Promise.resolve({ data: new Float32Array(4), count: 1, bounds: {} as Points['bounds'] });
+    return Promise.resolve(pts(1));
+  }
+
+  selectedFrames(key: string): Promise<FrameSet> {
+    this.calls.push(`SF ${key}`);
+    if (this.noFrames.has(key)) return Promise.reject(new HttpErrorResponse({ status: 404 }));
+    if (this.badFrames.has(key)) return Promise.reject(new HttpErrorResponse({ status: 500, statusText: 'Server Error' }));
+    return Promise.resolve({ frames: [3, 5], points: pts(9), frameOf: new Uint16Array(9), sameTransform: true });
   }
 
   save(key: string, _frame: null, edit: LabelEdit, etag: string) {
@@ -149,9 +179,26 @@ describe('ReviewSession', () => {
   it('loads the open item and only the next one ahead', async () => {
     session.begin('s', scope, [k(1), k(2), k(3)], null);
     await settle();
-    expect(api.calls).toEqual([`GET ${k(1)}`, `PTS ${k(1)}`, `GET ${k(2)}`, `PTS ${k(2)}`]);
+    expect(api.calls).toEqual([`GET ${k(1)}`, `PTS ${k(1)}`, `SF ${k(1)}`, `GET ${k(2)}`, `PTS ${k(2)}`, `SF ${k(2)}`]);
     expect(session.current()?.etag).toBe('e1');
-    expect(session.currentPoints()?.count).toBe(1);
+    expect(session.currentClouds()?.aggregate.count).toBe(1);
+    expect(session.currentClouds()?.frames?.points.count).toBe(9);
+  });
+
+  it('opens a vehicle without its selected frames: missing or failed', async () => {
+    api.noFrames.add(k(1));
+    api.badFrames.add(k(2));
+    session.begin('s', scope, [k(1), k(2)], null);
+    await settle();
+    expect(session.current()?.kind).toBe('ready');
+    expect(session.currentClouds()).toMatchObject({ frames: null, framesError: null });
+    session.skip();
+    await settle();
+    expect(session.current()?.kind).toBe('ready');
+    const c = session.currentClouds();
+    expect(c?.frames).toBeNull();
+    expect(c?.framesError).toBeTruthy();
+    expect(c?.aggregate.count).toBe(1);
   });
 
   it('keeps the points of the open item and its neighbours only', async () => {
@@ -161,7 +208,7 @@ describe('ReviewSession', () => {
     await settle();
     session.skip();
     await settle();
-    expect([...session.points().keys()].sort()).toEqual([k(2), k(3), k(4)]);
+    expect([...session.clouds().keys()].sort()).toEqual([k(2), k(3), k(4)]);
     // the documents stay
     expect(session.items().get(k(1))?.kind).toBe('ready');
   });

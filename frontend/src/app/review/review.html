@@ -44,6 +44,7 @@
         }
         <span class="c-badge c-badge--icon c-badge--{{ i.status.tone }}"><app-icon [name]="i.status.icon" [size]="14" [stroke]="2.5" />{{ i.status.text }}</span>
         @if (i.stale) { <span class="c-badge c-badge--warning">PCD changed</span> }
+        @if (framesNote(); as fn) { <span class="c-badge c-badge--{{ fn.tone }}" [title]="fn.title">{{ fn.text }}</span> }
         @if (i.comment) { <span class="comment" [title]="i.comment">“{{ i.comment }}”</span> }
       </div>
     }
@@ -61,10 +62,20 @@
         (pointerdown)="!swipe && down($event, 'views')" (pointermove)="!swipe && move($event)"
         (pointerup)="!swipe && up($event)" (pointercancel)="!swipe && cancel()">
         <div class="vgrid">
-          <app-review-view class="overview" [points]="points()" [colors]="colors()" [axles]="axles()" [guide]="guide()" />
+          @let c = shown();
+          <div class="overview">
+            <app-review-view [points]="c.overview" [dense]="c.overviewDense" [colors]="overviewColors()" [axles]="axles()" [guide]="guide()" />
+            <div class="seg src" role="group" aria-label="Points of the side view"
+              title="The side view with the aggregate's points or with the denser points of selected_frames.pcd (S)">
+              <button type="button" [attr.aria-pressed]="sideShown() === 'aggregate'" (click)="setSidePoints('aggregate')">Aggregate</button>
+              <button type="button" [attr.aria-pressed]="sideShown() === 'selected_frames'" [disabled]="noFrames()"
+                [title]="noFrames() ? 'This vehicle has no selected_frames.pcd' : ''"
+                (click)="setSidePoints('selected_frames')">Selected frames</button>
+            </div>
+          </div>
           <div #closeups class="closeups" [style.--cols]="cols()">
             @for (a of axles(); track $index) {
-              <app-review-view [points]="points()" [colors]="colors()" [axles]="axles()" [focus]="$index" />
+              <app-review-view [points]="c.closeups" [dense]="c.closeupsDense" [colors]="closeupColors()" [axles]="axles()" [focus]="$index" />
             }
           </div>
         </div>

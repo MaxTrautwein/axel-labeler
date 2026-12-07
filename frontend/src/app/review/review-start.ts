@@ -188,6 +188,8 @@ export class ReviewStart {
     effect(() => {
       saveReviewPrefs({
         scope: this.scopeId(), filter: this.filter(), mode: this.mode(), vibrate: this.vibrate(), custom: this.custom(),
+        // set on the card
+        sidePoints: this.prefs.sidePoints,
       });
     });
   }

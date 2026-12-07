@@ -37,6 +37,11 @@
   .vgrid { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 }
 .views app-review-view { border-radius: 8px; }
+/* the side view, with its points switch over the top-left corner */
+.overview { position: relative; display: grid; min-width: 0; min-height: 0; }
+.src { position: absolute; left: 6px; top: 6px; font-size: 14px; box-shadow: var(--shadow-raised); }
+/* a finger: Clear's touch targets */
+@media (pointer: coarse) { .src > button { min-height: 40px; padding: 0 12px; } }
 /* front at the right, as in the side view */
 .closeups {
   display: grid; gap: 4px; direction: rtl;

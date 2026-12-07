@@ -18,10 +18,13 @@ import {
   ReviewSession,
   Scope,
   Side,
+  SidePoints,
   actionText,
+  cardPoints,
   closeUpColumns,
   findScope,
   loadReviewPrefs,
+  saveReviewPrefs,
   scopeText,
   sessionSignature,
 } from '../core/review';
@@ -67,6 +70,8 @@ export class Review {
   private readonly notify = inject(Notify);
 
   readonly mode = signal<GestureMode>('swipe');
+  /** The points the side view shows, as chosen (stored per browser). */
+  readonly sidePoints = signal<SidePoints>('aggregate');
   /** The queue is set up. */
   readonly ready = signal(false);
   private vibrate = true;
@@ -81,8 +86,16 @@ export class Review {
   readonly scope = this.session.scope;
   readonly key = this.session.key;
   readonly doc = computed(() => this.session.current()?.doc ?? null);
-  readonly points = this.session.currentPoints;
-  readonly loading = computed(() => !this.session.done() && (!this.doc() || !this.points()) && this.session.item()?.kind !== 'error');
+  readonly clouds = this.session.currentClouds;
+  /** The selected frames of the open item (null: none, or not loaded yet). */
+  readonly frames = computed(() => this.clouds()?.frames ?? null);
+  /** The loaded item has no selected frames (none, or they failed): everything shows the aggregate. */
+  readonly noFrames = computed(() => this.clouds() !== null && this.frames() === null);
+  /** What the side view shows: the choice, unless the item has no selected frames. */
+  readonly sideShown = computed<SidePoints>(() => (this.noFrames() ? 'aggregate' : this.sidePoints()));
+  /** The points each view draws. */
+  readonly shown = computed(() => cardPoints(this.clouds(), this.sidePoints()));
+  readonly loading = computed(() => !this.session.done() && (!this.doc() || !this.clouds()) && this.session.item()?.kind !== 'error');
   readonly error = computed(() => {
     const it = this.session.item();
     return it?.kind === 'error' ? it.message : null;
@@ -97,9 +110,36 @@ export class Review {
     ),
   );
   readonly guide = computed(() => gtGuideFront(this.axles(), this.gt().values));
-  readonly colors = computed(() => {
+  private readonly aggregateColors = computed(() => {
     const s = this.settings.colorSpec();
-    return colorize(this.points(), s.colorBy, s.scale).index;
+    return colorize(this.clouds()?.aggregate ?? null, s.colorBy, s.scale).index;
+  });
+  private readonly frameColors = computed(() => {
+    const s = this.settings.colorSpec();
+    return colorize(this.frames()?.points ?? null, s.colorBy, s.scale).index;
+  });
+  readonly overviewColors = computed(() => (this.shown().overviewDense ? this.frameColors() : this.aggregateColors()));
+  readonly closeupColors = computed(() => (this.shown().closeupsDense ? this.frameColors() : this.aggregateColors()));
+  /** A note on the selected frames of the open item, for the info line. */
+  readonly framesNote = computed<{ text: string; tone: Tone; title: string } | null>(() => {
+    const c = this.clouds();
+    if (!c) return null;
+    if (c.framesError) {
+      return {
+        text: 'Selected frames failed', tone: 'warning',
+        title: `Loading selected_frames.pcd failed: ${c.framesError}. The views show the aggregate.`,
+      };
+    }
+    if (!c.frames) {
+      return { text: 'No selected frames', tone: 'neutral', title: 'This vehicle has no selected_frames.pcd: the views show the aggregate.' };
+    }
+    if (!c.frames.sameTransform) {
+      return {
+        text: 'Other transform', tone: 'warning',
+        title: 'selected_frames.pcd was made with another transform than the aggregate: the labels can be off by a few cm on its points.',
+      };
+    }
+    return null;
   });
   /** Size of the close-up area (px), for its columns. */
   private readonly closeupsBox = signal<[number, number]>([0, 0]);
@@ -157,6 +197,7 @@ export class Review {
     const q = this.route.snapshot.queryParamMap;
     const prefs = loadReviewPrefs();
     this.vibrate = prefs.vibrate;
+    this.sidePoints.set(prefs.sidePoints);
     const mode = q.get('mode') as GestureMode;
     this.mode.set(GESTURE_MODES.includes(mode) ? mode : prefs.mode);
     const scope = findScope(q.get('scope'), prefs.custom);
@@ -281,6 +322,12 @@ export class Review {
 
   private buzz(pattern: number | number[]): void {
     if (this.vibrate) navigator.vibrate?.(pattern);
+  }
+
+  /** Show the side view with the aggregate's points or with the selected frames; kept per browser. */
+  setSidePoints(s: SidePoints): void {
+    this.sidePoints.set(s);
+    saveReviewPrefs({ ...loadReviewPrefs(), sidePoints: s });
   }
 
   fitAll(): void {
@@ -414,6 +461,8 @@ export class Review {
       this.undo();
     } else if (k === 'f' || k === 'F') {
       this.fitAll();
+    } else if ((k === 's' || k === 'S') && this.frames()) {
+      this.setSidePoints(this.sidePoints() === 'aggregate' ? 'selected_frames' : 'aggregate');
     } else if (k === 'Escape') {
       this.end();
     }

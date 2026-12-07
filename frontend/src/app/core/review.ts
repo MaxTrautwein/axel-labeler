@@ -1,10 +1,11 @@
 // The scoped review (phone view): two verdicts at a time, a queue of vehicles, undo.
 import { Injectable, computed, inject, signal } from '@angular/core';
 
-import { Api, WithEtag, errorMessage, isConflict } from './api';
+import { Api, WithEtag, errorMessage, isConflict, isNotFound } from './api';
 import { shortId } from './keys';
 import {
   AxelLabels,
+  FrameSet,
   LabelEdit,
   Points,
   REVIEW_STATUSES,
@@ -34,6 +35,10 @@ export interface Scope {
 }
 
 export type Side = 'left' | 'right';
+
+/** The points the side view of the card shows (the close-ups always show the selected frames if any). */
+export type SidePoints = 'aggregate' | 'selected_frames';
+export const SIDE_POINTS: readonly SidePoints[] = ['aggregate', 'selected_frames'];
 
 /** `swipe`: the whole card is swiped; `pad`: a strip under the card is; `buttons`: no swipes. */
 export type GestureMode = 'swipe' | 'pad' | 'buttons';
@@ -110,13 +115,15 @@ export interface ReviewPrefs {
   filter: VehicleFilter;
   mode: GestureMode;
   vibrate: boolean;
+  sidePoints: SidePoints;
   custom: Scope[];
 }
 
 export const REVIEW_PREFS_KEY = 'axel-labler.review.v1';
 
 export const DEFAULT_REVIEW_PREFS: ReviewPrefs = {
-  scope: BUILTIN_SCOPES[0].id, filter: BUILTIN_SCOPES[0].filter, mode: 'swipe', vibrate: true, custom: [],
+  scope: BUILTIN_SCOPES[0].id, filter: BUILTIN_SCOPES[0].filter, mode: 'swipe', vibrate: true, sidePoints: 'aggregate',
+  custom: [],
 };
 
 type Raw = Record<string, unknown>;
@@ -155,13 +162,14 @@ export function parseReviewPrefs(raw: unknown): ReviewPrefs {
     filter: r['filter'] ? parseFilter(r['filter']) : findScope(scope, custom)!.filter,
     mode: GESTURE_MODES.includes(r['mode'] as GestureMode) ? (r['mode'] as GestureMode) : d.mode,
     vibrate: typeof r['vibrate'] === 'boolean' ? r['vibrate'] : d.vibrate,
+    sidePoints: SIDE_POINTS.includes(r['sidePoints'] as SidePoints) ? (r['sidePoints'] as SidePoints) : d.sidePoints,
     custom,
   };
 }
 
 export function serializeReviewPrefs(p: ReviewPrefs): unknown {
   return {
-    scope: p.scope, filter: filterToParams(p.filter), mode: p.mode, vibrate: p.vibrate,
+    scope: p.scope, filter: filterToParams(p.filter), mode: p.mode, vibrate: p.vibrate, sidePoints: p.sidePoints,
     custom: p.custom.map((c) => ({ id: c.id, left: c.left, right: c.right, filter: filterToParams(c.filter) })),
   };
 }
@@ -199,6 +207,34 @@ export interface Ready {
   summary: VehicleSummary | null;
 }
 
+/** The points of a loaded vehicle: the aggregate's and those of its `selected_frames.pcd`. */
+export interface Clouds {
+  aggregate: Points;
+  /** null: the vehicle has no selected_frames.pcd, or loading it failed (`framesError`). */
+  frames: FrameSet | null;
+  framesError: string | null;
+}
+
+/** What the card draws; `dense`: the selected frames (drawn with the frame point size). */
+export interface CardPoints {
+  overview: Points | null;
+  overviewDense: boolean;
+  closeups: Points | null;
+  closeupsDense: boolean;
+}
+
+/** The close-ups show the selected frames whenever there are some, the side view as chosen. */
+export function cardPoints(c: Clouds | null, side: SidePoints): CardPoints {
+  const frames = c?.frames?.points ?? null;
+  const overviewDense = side === 'selected_frames' && frames !== null;
+  return {
+    overview: overviewDense ? frames : (c?.aggregate ?? null),
+    overviewDense,
+    closeups: frames ?? c?.aggregate ?? null,
+    closeupsDense: frames !== null,
+  };
+}
+
 export type ItemState = { kind: 'loading' } | { kind: 'error'; message: string } | Ready;
 
 /** The last verdict or undo, for the bar under the card. */
@@ -224,7 +260,8 @@ function reviewOf(doc: AxelLabels): ReviewEdit {
 
 /**
  * A review session: the queue (a snapshot of the filtered vehicles at the start), the open item, the
- * loaded items (the points only of the open one and its neighbours; the next one is loaded ahead),
+ * loaded items (the points, aggregate and selected frames, only of the open one and its neighbours;
+ * the next one is loaded ahead),
  * the verdicts and their undo.
  *
  * Verdicts are shown at once and written in the background, one after another, so swiping never
@@ -242,7 +279,7 @@ export class ReviewSession {
   /** The open item; `queue().length` when the queue is done. */
   readonly index = signal(0);
   readonly items = signal<ReadonlyMap<string, ItemState>>(new Map());
-  readonly points = signal<ReadonlyMap<string, Points>>(new Map());
+  readonly clouds = signal<ReadonlyMap<string, Clouds>>(new Map());
   readonly last = signal<LastAction | null>(null);
   /** Writes not finished yet. */
   readonly pending = signal(0);
@@ -260,9 +297,9 @@ export class ReviewSession {
     const it = this.item();
     return it?.kind === 'ready' ? it : null;
   });
-  readonly currentPoints = computed(() => {
+  readonly currentClouds = computed(() => {
     const k = this.key();
-    return k === null ? null : (this.points().get(k) ?? null);
+    return k === null ? null : (this.clouds().get(k) ?? null);
   });
   readonly done = computed(() => this.index() >= this.queue().length);
 
@@ -307,7 +344,7 @@ export class ReviewSession {
   private reset(): void {
     this.generation++;
     this.items.set(new Map());
-    this.points.set(new Map());
+    this.clouds.set(new Map());
     this.undos.set([]);
     this.last.set(null);
     this.loads.clear();
@@ -370,8 +407,8 @@ export class ReviewSession {
     const q = this.queue();
     const i = this.index();
     const near = new Set(q.slice(Math.max(0, i - 1), i + 2));
-    if ([...this.points().keys()].some((k) => !near.has(k))) {
-      this.points.update((m) => new Map([...m].filter(([k]) => near.has(k))));
+    if ([...this.clouds().keys()].some((k) => !near.has(k))) {
+      this.clouds.update((m) => new Map([...m].filter(([k]) => near.has(k))));
     }
     const key = q[i];
     if (key === undefined) return;
@@ -386,7 +423,7 @@ export class ReviewSession {
   private ensure(key: string): Promise<void> {
     const st = this.items().get(key);
     const needDoc = st === undefined || st.kind === 'error';
-    if (!needDoc && this.points().has(key)) return Promise.resolve();
+    if (!needDoc && this.clouds().has(key)) return Promise.resolve();
     const running = this.loads.get(key);
     if (running) return running;
     const p = this.fetch(key, needDoc, this.generation).finally(() => {
@@ -396,17 +433,25 @@ export class ReviewSession {
     return p;
   }
 
-  /** Opening a vehicle creates its label file (and imports its prelabel), as in the labeling view. */
+  /**
+   * Opening a vehicle creates its label file (and imports its prelabel), as in the labeling view.
+   * Without its selected frames (none, or they failed) the views show the aggregate.
+   */
   private async fetch(key: string, withDoc: boolean, gen: number): Promise<void> {
     if (withDoc) this.setItem(key, { kind: 'loading' });
     try {
-      const [v, pts] = await Promise.all([
+      const [v, aggregate, sf] = await Promise.all([
         withDoc ? this.api.vehicle(key, null) : Promise.resolve(null),
         this.api.points(key, null),
+        this.api.selectedFrames(key).then(
+          (set) => ({ set, error: null }),
+          (err: unknown) => ({ set: null, error: isNotFound(err) ? null : errorMessage(err) }),
+        ),
       ]);
       if (gen !== this.generation) return;
       if (v) this.take(key, v);
-      if (this.isNear(key)) this.points.update((m) => new Map(m).set(key, pts));
+      const clouds: Clouds = { aggregate, frames: sf.set, framesError: sf.error };
+      if (this.isNear(key)) this.clouds.update((m) => new Map(m).set(key, clouds));
     } catch (err) {
       if (gen === this.generation) this.setItem(key, { kind: 'error', message: errorMessage(err) });
     }
@@ -435,7 +480,7 @@ export class ReviewSession {
       copy.delete(key);
       return copy;
     });
-    this.points.update((m) => {
+    this.clouds.update((m) => {
       const copy = new Map(m);
       copy.delete(key);
       return copy;
