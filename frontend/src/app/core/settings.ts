@@ -24,7 +24,7 @@ export interface ViewSettings {
   /** The filter groups of the vehicle list are unfolded. */
   filtersOpen: boolean;
   bottomTab: 'section' | '3d' | 'axles';
-  /** Axles (frames) tab: colour the points by frame instead of the colour channel. */
+  /** Axle close-ups tab: colour the points by frame instead of the colour channel. */
   colorFrames: boolean;
   /** Points the aggregate is shown with: its own, or those of selected_frames.pcd. */
   aggregatePoints: 'aggregate' | 'selected_frames';

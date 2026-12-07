@@ -1,15 +1,19 @@
-import { Component, computed, effect, inject, untracked } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 
 import { FRAME_COLORS } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
 import { SettingsStore } from '../core/settings';
-import { AxleView } from './axle-view';
+import { AxleView, CELL_MIN_PX } from './axle-view';
+
+/** Gap between the cells and around them (CSS px). */
+const GAP_PX = 4;
 
 /**
- * Axles (frames) tab of the aggregate: one close-up per axle, front to back, drawn from
- * `selected_frames.pcd` (the selected single frames in one cloud); each frame can be switched off
- * to check how well they line up.
+ * Axle close-ups tab of the aggregate: one close-up per axle, drawn from `selected_frames.pcd` (the
+ * selected single frames in one cloud); each frame can be switched off to check how well they line
+ * up. The cells run rear to front, left to right, as the axles in the side view; when they do not
+ * fit, the strip scrolls and starts at the front.
  */
 @Component({
   selector: 'app-axle-strip',
@@ -43,8 +47,11 @@ import { AxleView } from './axle-view';
         <span class="text-danger">{{ err }}</span>
         <button type="button" class="btn btn-sm btn-outline-secondary chip" (click)="load()">Retry</button>
       }
+      @if (overflow()) {
+        <span class="muted small">· Scroll for more axles (Shift+wheel)</span>
+      }
     </div>
-    <div class="strip">
+    <div class="strip" #strip>
       @for (a of ed.sortedAxles(); track a.key; let i = $index) {
         <app-axle-view [axle]="a" [index]="i" />
       } @empty {
@@ -59,9 +66,10 @@ import { AxleView } from './axle-view';
     .bar label { margin-left: 8px; }
     .chip.off { opacity: 0.35; text-decoration: line-through; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+    /* row-reverse: rear left, front right as in the side view; the scroll starts at the front */
     .strip {
-      flex: 1; min-height: 0; display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden;
-      background: var(--border);
+      flex: 1; min-height: 0; display: flex; flex-direction: row-reverse; gap: ${GAP_PX}px; padding: ${GAP_PX}px;
+      overflow-x: auto; overflow-y: hidden; background: var(--bg);
     }
     .empty { flex: 1; display: grid; place-items: center; background: var(--canvas-bg); }
   `,
@@ -71,6 +79,14 @@ export class AxleStrip {
   readonly fp = inject(FramePointsStore);
   readonly settings = inject(SettingsStore);
   readonly colorFrames = computed(() => this.settings.view().colorFrames);
+  private readonly strip = viewChild.required<ElementRef<HTMLElement>>('strip');
+  /** Inner width of the strip (CSS px). */
+  private readonly stripWidth = signal(0);
+  /** Not every cell fits at its smallest width: the strip scrolls. */
+  readonly overflow = computed(() => {
+    const n = this.ed.axles().length;
+    return n > 1 && n * CELL_MIN_PX + (n - 1) * GAP_PX > this.stripWidth() + 1;
+  });
 
   /** The open aggregate (null while a single frame is open). */
   private readonly target = computed(() => (this.ed.frame() === null ? this.ed.id() : null));
@@ -79,6 +95,13 @@ export class AxleStrip {
     effect(() => {
       this.target();
       untracked(() => this.load());
+    });
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() => {
+      const el = this.strip().nativeElement;
+      const observer = new ResizeObserver(() => this.stripWidth.set(el.clientWidth - 2 * GAP_PX));
+      observer.observe(el);
+      destroyRef.onDestroy(() => observer.disconnect());
     });
   }
 

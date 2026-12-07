@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 
 import { CanvasView, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
+import { closeUpWindow, ownSegment } from '../core/close-up';
 import { FRAME_COLORS } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
@@ -11,9 +12,13 @@ import { Viewport } from '../core/viewport';
 /** Points farther along the vehicle from the axle than this are not drawn (m). */
 const REACH_M = 3;
 
+/** Cells are at least this wide (CSS px); narrower than that the strip scrolls. */
+export const CELL_MIN_PX = 150;
+
 /**
  * Read-only close-up of one axle in the side-view projection (y against z), drawn from the selected
- * single frames. The view follows its axle along y and keeps the zoom.
+ * single frames. The part of the vehicle that belongs to a neighbour is veiled. The view follows its
+ * axle along y; it keeps a zoom or pan of the user, otherwise it fits again when its size changes.
  */
 @Component({
   selector: 'app-axle-view',
@@ -26,20 +31,29 @@ const REACH_M = 3;
       (wheel)="wheel($event)"
       (dblclick)="refit()"
     ></canvas>
-    <div class="head" [style.color]="color()">
-      {{ index() + 1 }}{{ axle().type === 'lift_axle' ? ' L' : '' }} · y {{ axle().y.toFixed(3) }} · z {{ axle().z.toFixed(3) }} · r {{ axle().radius.toFixed(3) }}
+    <div class="head" [title]="title()">
+      <span class="num" [style.background]="color()">{{ name() }}</span>
+      <span class="coords">y {{ axle().y.toFixed(3) }} · z {{ axle().z.toFixed(3) }} · r {{ axle().radius.toFixed(3) }}</span>
     </div>
   `,
   styles: `
-    :host { position: relative; display: block; overflow: hidden; background: var(--canvas-bg); flex: 1 0 260px; }
+    :host {
+      position: relative; display: block; overflow: hidden; background: var(--canvas-bg); flex: 1 1 0;
+      outline: 1px solid var(--border-strong); outline-offset: -1px;
+    }
     :host(.sel) { outline: 2px solid var(--accent); outline-offset: -2px; }
     canvas { position: absolute; inset: 0; touch-action: none; cursor: grab; }
     .head {
-      position: absolute; left: 6px; top: 4px; font: 12px var(--mono); white-space: nowrap;
-      background: var(--overlay-bg); padding: 1px 5px; border-radius: 4px; pointer-events: none;
+      position: absolute; left: 6px; top: 6px; max-width: calc(100% - 12px); display: flex; align-items: center; gap: 6px;
+      font: 12px/16px var(--mono); white-space: nowrap; pointer-events: none;
+    }
+    .num { flex: none; padding: 1px 6px; border-radius: 4px; color: var(--canvas-bg); font-weight: 700; }
+    .coords {
+      min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 5px; border-radius: 4px;
+      background: var(--overlay-bg); color: var(--muted);
     }
   `,
-  host: { '[class.sel]': 'selected()' },
+  host: { '[class.sel]': 'selected()', '[style.min-width.px]': 'minWidth' },
 })
 export class AxleView extends CanvasView {
   readonly axle = input.required<EditAxle>();
@@ -54,10 +68,23 @@ export class AxleView extends CanvasView {
     const pal = this.settings.palette();
     return this.axle().type === 'axle' ? pal.axle : pal.liftAxle;
   });
+  /** `2`, `3 lift`: as the label in the side view. */
+  readonly name = computed(() => `${this.index() + 1}${this.axle().type === 'lift_axle' ? ' lift' : ''}`);
+  readonly title = computed(() => {
+    const a = this.axle();
+    const kind = a.type === 'lift_axle' ? 'Lift axle' : 'Axle';
+    return `${kind} ${this.index() + 1}: y ${a.y.toFixed(3)} · z ${a.z.toFixed(3)} · r ${a.radius.toFixed(3)}`;
+  });
+  readonly minWidth = CELL_MIN_PX;
   private readonly y = computed(() => this.axle().y);
 
   private readonly vp = new Viewport();
   private fitted = false;
+  /** The user zoomed or panned: a resize keeps that view instead of fitting again. */
+  private userView = false;
+  /** Size of the last layout, to keep the centre of a user view on resize. */
+  private lastW = 0;
+  private lastH = 0;
   /** y of the axle the view was last placed for. */
   private placedY = 0;
   /** Indices of the points within REACH_M of the axle, for (set, y). */
@@ -98,8 +125,14 @@ export class AxleView extends CanvasView {
     });
   }
 
+  /** Fit again (the cells change size when a column is shown or hidden); a user view keeps its centre. */
   protected override onResize(): void {
-    if (!this.fitted) this.fit();
+    if (!this.fitted || !this.userView) this.fit();
+    else {
+      this.vp.pan((this.width - this.lastW) / 2, (this.height - this.lastH) / 2);
+      this.lastW = this.width;
+      this.lastH = this.height;
+    }
   }
 
   refit(): void {
@@ -111,13 +144,13 @@ export class AxleView extends CanvasView {
   /** The same window size in every cell (so they share the scale), centred on this axle. */
   private fit(): void {
     if (this.width === 0) return;
-    const axles = this.ed.axles();
     const a = this.axle();
-    const rMax = Math.max(a.radius, ...axles.map((x) => x.radius));
-    const top = Math.max(a.z + a.radius, ...axles.map((x) => x.z + x.radius)) + 0.2;
-    const half = Math.max(1, 1.6 * rMax);
-    this.vp.fit(a.y - half, a.y + half, -0.15, top, this.width, this.height, 18);
+    const w = closeUpWindow(this.ed.axles(), a);
+    this.vp.fit(w.u0, w.u1, w.v0, w.v1, this.width, this.height, 18);
     this.fitted = true;
+    this.userView = false;
+    this.lastW = this.width;
+    this.lastH = this.height;
     this.placedY = a.y;
   }
 
@@ -130,7 +163,36 @@ export class AxleView extends CanvasView {
     if (this.settings.view().showSelectedPrelabel) {
       drawProposals(ctx, this.vp, this.ed.selectedPrelabelAxles(), pal.sfPrelabel, pal.background, false);
     }
+    this.drawVeil(ctx);
     this.drawAxles(ctx);
+  }
+
+  /** Veil the parts that belong to the neighbours, with a dashed line where they start. */
+  private drawVeil(ctx: CanvasRenderingContext2D): void {
+    const sorted = this.ed.sortedAxles();
+    const i = sorted.findIndex((a) => a.key === this.axle().key);
+    if (i < 0) return;
+    const [lo, hi] = ownSegment(sorted.map((a) => a.y), i);
+    const pal = this.settings.palette();
+    const left = Math.max(0, Math.min(this.width, this.vp.toScreen(lo, 0)[0]));
+    const right = Math.max(0, Math.min(this.width, this.vp.toScreen(hi, 0)[0]));
+    ctx.save();
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = pal.background;
+    if (left > 0) ctx.fillRect(0, 0, left, this.height);
+    if (right < this.width) ctx.fillRect(right, 0, this.width - right, this.height);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = pal.gridLabel;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    for (const x of [left, right]) {
+      if (x <= 0 || x >= this.width) continue;
+      ctx.moveTo(Math.round(x) + 0.5, 0);
+      ctx.lineTo(Math.round(x) + 0.5, this.height);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawPrelabel(ctx: CanvasRenderingContext2D, axles: PrelabelAxle[], color: string, dash: number[]): void {
@@ -191,29 +253,48 @@ export class AxleView extends CanvasView {
     return ctx;
   }
 
-  /** All axles (a neighbour may reach into the window); this one bold with its centre. */
+  /**
+   * All axles (a neighbour may reach into the window), each with its number as in the side view;
+   * lift axles dashed (not by colour alone). This one bold with its centre, the others faint.
+   */
   private drawAxles(ctx: CanvasRenderingContext2D): void {
     const pal = this.settings.palette();
     const own = this.axle().key;
     const selected = this.ed.selectedKey();
-    for (const a of this.ed.axles()) {
-      const color = a.type === 'axle' ? pal.axle : pal.liftAxle;
-      ctx.globalAlpha = a.key === own ? 1 : 0.6;
-      ctx.strokeStyle = a.key === selected ? pal.selected : color;
-      ctx.lineWidth = a.key === own ? 2 : 1.2;
-      this.circle(ctx, a.y, a.z, a.radius).stroke();
-      if (a.key !== own) continue;
+    ctx.save();
+    ctx.font = 'bold 12px ui-monospace, monospace';
+    this.ed.sortedAxles().forEach((a, i) => {
+      const isOwn = a.key === own;
+      const lift = a.type === 'lift_axle';
+      const color = lift ? pal.liftAxle : pal.axle;
       const [sx, sy] = this.vp.toScreen(a.y, a.z);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(sx - 5, sy);
-      ctx.lineTo(sx + 5, sy);
-      ctx.moveTo(sx, sy - 5);
-      ctx.lineTo(sx, sy + 5);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
+      const sr = a.radius * this.vp.scale;
+      if (sx + sr < -40 || sx - sr > this.width + 40) return;
+      ctx.globalAlpha = isOwn ? 1 : 0.6;
+      ctx.strokeStyle = a.key === selected ? pal.selected : color;
+      ctx.lineWidth = isOwn ? 2 : 1.2;
+      ctx.setLineDash(lift ? [8, 4] : []);
+      this.circle(ctx, a.y, a.z, a.radius).stroke();
+      ctx.setLineDash([]);
+      if (isOwn) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx - 5, sy);
+        ctx.lineTo(sx + 5, sy);
+        ctx.moveTo(sx, sy - 5);
+        ctx.lineTo(sx, sy + 5);
+        ctx.stroke();
+      }
+      // above the circle: below it are the metre labels of the grid
+      const text = `${i + 1}${lift ? ' lift' : ''}`;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = pal.background;
+      ctx.strokeText(text, sx - 4, sy - sr - 6);
+      ctx.fillStyle = color;
+      ctx.fillText(text, sx - 4, sy - sr - 6);
+    });
+    ctx.restore();
   }
 
   down(e: PointerEvent): void {
@@ -228,6 +309,7 @@ export class AxleView extends CanvasView {
     const [px, py] = this.local(e);
     d.moved ||= Math.hypot(px - d.lastX, py - d.lastY) > 2;
     if (!d.moved) return;
+    this.userView = true;
     this.vp.pan(px - d.lastX, py - d.lastY);
     d.lastX = px;
     d.lastY = py;
@@ -248,6 +330,7 @@ export class AxleView extends CanvasView {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault();
     const [px, py] = this.local(e);
+    this.userView = true;
     this.vp.zoomAt(px, py, Math.exp(-e.deltaY * 0.0015));
     this.requestDraw();
   }

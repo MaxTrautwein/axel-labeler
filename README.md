@@ -125,13 +125,17 @@ nginx proxies `/api`.
    a few points, is folded away below. Both are ordered by point count, most first. Each row shows
    the review status, the point count and the axle count. `←` / `→` step through the aggregate and
    the listed frames in that order.
-   - The **Axle close-ups** tab (aggregate only) shows one close-up per axle, front to back, in the
-     side-view projection. The points come from `<uuid>/selected_frames.pcd`, the selected frames in
-     one cloud as the transform step writes it, instead of the aggregate. Use it to check how well
-     the frames line up: each point carries its frame, so the chips switch single frames off
-     (**Shift+click** shows only that frame), and **Colour by frame** gives each frame its own
-     colour. The close-ups are read-only: wheel zooms, drag pans, a click selects the axle. Many
-     axles scroll horizontally.
+   - The **Axle close-ups** tab (aggregate only) shows one close-up per axle in the side-view
+     projection. The close-ups run rear to front, left to right, as the axles in the side view;
+     each is centred on its axle and numbered like it. The part of the vehicle that belongs to a
+     neighbour (beyond halfway to it) is veiled behind a dashed line. The points come from
+     `<uuid>/selected_frames.pcd`, the selected frames in one cloud as the transform step writes
+     it, instead of the aggregate. Use it to check how well the frames line up: each point carries
+     its frame, so the chips switch single frames off (**Shift+click** shows only that frame), and
+     **Colour by frame** gives each frame its own colour. The close-ups are read-only: wheel zooms, drag pans, a click selects the axle,
+     double-click (or `F`) fits again. They refit when a column is shown or hidden, unless you
+     zoomed or panned. They shrink to fit; only very long vehicles scroll (Shift+wheel), starting at
+     the front.
    - **Selected-frames prelabel.** If the prelabeler also wrote a prelabel for
      `selected_frames.pcd` (`PRELABEL_DIR/<day>/<uuid>/selected_frames.prelabel.json`), the aggregate
      shows it for comparison: **Shift+P** draws it in magenta (thick dashes with a halo, a × at the
