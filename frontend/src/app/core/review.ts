@@ -1,0 +1,507 @@
+// The scoped review (phone view): two verdicts at a time, a queue of vehicles, undo.
+import { Injectable, computed, inject, signal } from '@angular/core';
+
+import { Api, WithEtag, errorMessage, isConflict } from './api';
+import { shortId } from './keys';
+import {
+  AxelLabels,
+  LabelEdit,
+  Points,
+  REVIEW_STATUSES,
+  REVIEW_STATUS_TEXT,
+  ReviewStatus,
+  VehicleResponse,
+  VehicleSummary,
+} from './models';
+import { Notify } from './notify';
+import { EMPTY_FILTER, VehicleFilter, VehicleStore, filterFromParams, filterToParams } from './vehicles';
+
+export type ReviewEdit = LabelEdit['review'];
+
+/** What a verdict does: set the review status, and add a preset comment (empty: none). */
+export interface ReviewAction {
+  status: ReviewStatus;
+  comment: string;
+}
+
+/** Two verdicts on offer, on the left and the right, and the vehicles it reviews by default. */
+export interface Scope {
+  id: string;
+  left: ReviewAction;
+  right: ReviewAction;
+  filter: VehicleFilter;
+  builtin: boolean;
+}
+
+export type Side = 'left' | 'right';
+
+/** `swipe`: the whole card is swiped; `pad`: a strip under the card is; `buttons`: no swipes. */
+export type GestureMode = 'swipe' | 'pad' | 'buttons';
+export const GESTURE_MODES: readonly GestureMode[] = ['swipe', 'pad', 'buttons'];
+
+const act = (status: ReviewStatus, comment = ''): ReviewAction => ({ status, comment });
+
+export const BUILTIN_SCOPES: readonly Scope[] = [
+  {
+    id: 'ok-notok', left: act('not_ok'), right: act('ok'), builtin: true,
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled', 'edited'] },
+  },
+  {
+    id: 'bad-gt', left: act('bad_data'), right: act('bad_data', 'Incorrect GT'), builtin: true,
+    filter: { ...EMPTY_FILTER, review: ['bad_data'] },
+  },
+  { id: 'ok-bad', left: act('bad_data'), right: act('ok'), builtin: true, filter: { ...EMPTY_FILTER, review: ['unreviewed'] } },
+];
+
+/** `OK`, `Bad data: Incorrect GT`. */
+export function actionText(a: ReviewAction): string {
+  const c = a.comment.trim();
+  return REVIEW_STATUS_TEXT[a.status] + (c ? `: ${c}` : '');
+}
+
+/** `← Not OK · OK →` */
+export function scopeText(s: Scope): string {
+  return `← ${actionText(s.left)} · ${actionText(s.right)} →`;
+}
+
+/**
+ * The review after a verdict: its status; its preset comment is added to the comment (after `; `)
+ * unless the comment already holds it. Without a preset comment the comment stays.
+ */
+export function applyAction(r: ReviewEdit, a: ReviewAction): ReviewEdit {
+  const add = a.comment.trim();
+  const cur = r.comment.trim();
+  const comment = !add || cur.includes(add) ? r.comment : cur ? `${cur}; ${add}` : add;
+  return { status: a.status, comment };
+}
+
+/**
+ * Columns of the grid of `n` close-ups in an area of w × h px: the close-ups are about square, so the
+ * columns that give each cell the largest square (the fewest on a tie).
+ */
+export function closeUpColumns(n: number, w: number, h: number): number {
+  let best = 1;
+  let bestSide = -1;
+  for (let c = 1; c <= Math.max(1, n); c++) {
+    const side = Math.min(w / c, h / Math.ceil(n / c));
+    if (side > bestSide + 1e-9) {
+      best = c;
+      bestSide = side;
+    }
+  }
+  return best;
+}
+
+/** A new custom scope. */
+export function customScope(left: ReviewAction, right: ReviewAction, filter: VehicleFilter): Scope {
+  return { id: `c-${Date.now().toString(36)}`, left, right, filter, builtin: false };
+}
+
+export function findScope(id: string | null, custom: readonly Scope[]): Scope | null {
+  return [...BUILTIN_SCOPES, ...custom].find((s) => s.id === id) ?? null;
+}
+
+// --- choices of the start screen, stored per browser -------------------------------------------
+
+export interface ReviewPrefs {
+  /** The scope chosen last. */
+  scope: string;
+  /** The vehicles chosen last. */
+  filter: VehicleFilter;
+  mode: GestureMode;
+  vibrate: boolean;
+  custom: Scope[];
+}
+
+export const REVIEW_PREFS_KEY = 'axel-labler.review.v1';
+
+export const DEFAULT_REVIEW_PREFS: ReviewPrefs = {
+  scope: BUILTIN_SCOPES[0].id, filter: BUILTIN_SCOPES[0].filter, mode: 'swipe', vibrate: true, custom: [],
+};
+
+type Raw = Record<string, unknown>;
+
+const obj = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {});
+
+function parseAction(raw: unknown): ReviewAction | null {
+  const r = obj(raw);
+  const status = r['status'] as ReviewStatus;
+  if (!REVIEW_STATUSES.includes(status)) return null;
+  return { status, comment: typeof r['comment'] === 'string' ? r['comment'].slice(0, 200) : '' };
+}
+
+/** A filter stored as its URL parameters (unknown values are dropped). */
+function parseFilter(raw: unknown): VehicleFilter {
+  const r = obj(raw);
+  return filterFromParams((k) => (typeof r[k] === 'string' ? (r[k] as string) : null));
+}
+
+/** Stored JSON over the defaults; invalid parts fall back, invalid custom scopes are dropped. */
+export function parseReviewPrefs(raw: unknown): ReviewPrefs {
+  const r = obj(raw);
+  const d = DEFAULT_REVIEW_PREFS;
+  const custom: Scope[] = [];
+  for (const c of Array.isArray(r['custom']) ? r['custom'] : []) {
+    const o = obj(c);
+    const id = o['id'];
+    const left = parseAction(o['left']);
+    const right = parseAction(o['right']);
+    if (typeof id !== 'string' || !id.startsWith('c-') || !left || !right || custom.some((x) => x.id === id)) continue;
+    custom.push({ id, left, right, filter: parseFilter(o['filter']), builtin: false });
+  }
+  const scope = typeof r['scope'] === 'string' && findScope(r['scope'], custom) ? (r['scope'] as string) : d.scope;
+  return {
+    scope,
+    filter: r['filter'] ? parseFilter(r['filter']) : findScope(scope, custom)!.filter,
+    mode: GESTURE_MODES.includes(r['mode'] as GestureMode) ? (r['mode'] as GestureMode) : d.mode,
+    vibrate: typeof r['vibrate'] === 'boolean' ? r['vibrate'] : d.vibrate,
+    custom,
+  };
+}
+
+export function serializeReviewPrefs(p: ReviewPrefs): unknown {
+  return {
+    scope: p.scope, filter: filterToParams(p.filter), mode: p.mode, vibrate: p.vibrate,
+    custom: p.custom.map((c) => ({ id: c.id, left: c.left, right: c.right, filter: filterToParams(c.filter) })),
+  };
+}
+
+export function loadReviewPrefs(): ReviewPrefs {
+  try {
+    const text = localStorage.getItem(REVIEW_PREFS_KEY);
+    return parseReviewPrefs(text ? JSON.parse(text) : null);
+  } catch {
+    return parseReviewPrefs(null);
+  }
+}
+
+export function saveReviewPrefs(p: ReviewPrefs): void {
+  try {
+    localStorage.setItem(REVIEW_PREFS_KEY, JSON.stringify(serializeReviewPrefs(p)));
+  } catch {
+    // storage unavailable: the choices last for this session only
+  }
+}
+
+/** Identifies a review session: the scope and the filter its queue was taken with. */
+export function sessionSignature(scope: Scope, filter: VehicleFilter): string {
+  return JSON.stringify([scope.id, scope.left, scope.right, filterToParams(filter)]);
+}
+
+// --- the session ---------------------------------------------------------------------------------
+
+/** A loaded vehicle: its label file as last read or written, and the ETag to write it with. */
+export interface Ready {
+  kind: 'ready';
+  doc: AxelLabels;
+  etag: string;
+  stale: boolean;
+  summary: VehicleSummary | null;
+}
+
+export type ItemState = { kind: 'loading' } | { kind: 'error'; message: string } | Ready;
+
+/** The last verdict or undo, for the bar under the card. */
+export interface LastAction {
+  key: string;
+  text: string;
+  undo: boolean;
+  state: 'saving' | 'saved' | 'failed';
+}
+
+interface UndoEntry {
+  key: string;
+  text: string;
+  before: ReviewEdit;
+  after: ReviewEdit;
+  /** Its save failed: there is nothing to undo. */
+  failed: boolean;
+}
+
+function reviewOf(doc: AxelLabels): ReviewEdit {
+  return { status: doc.review.status, comment: doc.review.comment };
+}
+
+/**
+ * A review session: the queue (a snapshot of the filtered vehicles at the start), the open item, the
+ * loaded items (the points only of the open one and its neighbours; the next one is loaded ahead),
+ * the verdicts and their undo.
+ *
+ * Verdicts are shown at once and written in the background, one after another, so swiping never
+ * waits for the share. A write always sends the axles as they were loaded (so the server keeps the
+ * review) with the item's latest ETag. A failed write puts the old review back.
+ */
+@Injectable({ providedIn: 'root' })
+export class ReviewSession {
+  private readonly api = inject(Api);
+  private readonly vehicles = inject(VehicleStore);
+  private readonly notify = inject(Notify);
+
+  readonly scope = signal<Scope | null>(null);
+  readonly queue = signal<readonly string[]>([]);
+  /** The open item; `queue().length` when the queue is done. */
+  readonly index = signal(0);
+  readonly items = signal<ReadonlyMap<string, ItemState>>(new Map());
+  readonly points = signal<ReadonlyMap<string, Points>>(new Map());
+  readonly last = signal<LastAction | null>(null);
+  /** Writes not finished yet. */
+  readonly pending = signal(0);
+  private readonly undos = signal<readonly UndoEntry[]>([]);
+  readonly canUndo = computed(() => this.undos().length > 0);
+  /** Vehicles written by the review (the labeling view reloads them). */
+  readonly wrote = new Set<string>();
+
+  readonly key = computed(() => this.queue()[this.index()] ?? null);
+  readonly item = computed(() => {
+    const k = this.key();
+    return k === null ? null : (this.items().get(k) ?? null);
+  });
+  readonly current = computed(() => {
+    const it = this.item();
+    return it?.kind === 'ready' ? it : null;
+  });
+  readonly currentPoints = computed(() => {
+    const k = this.key();
+    return k === null ? null : (this.points().get(k) ?? null);
+  });
+  readonly done = computed(() => this.index() >= this.queue().length);
+
+  private signature: string | null = null;
+  /** Bumped by begin/clear: answers for an earlier session are ignored. */
+  private generation = 0;
+  private chain: Promise<void> = Promise.resolve();
+  private readonly loads = new Map<string, Promise<void>>();
+  /** Per key: writes queued and not finished. */
+  private readonly queued = new Map<string, number>();
+
+  /** Resolves when the writes queued so far are done. */
+  idle(): Promise<void> {
+    return this.chain;
+  }
+
+  /** Go on with the session of this signature (at `at` if given); false if it is not the live one. */
+  resume(signature: string, at: string | null): boolean {
+    if (signature !== this.signature) return false;
+    const i = at === null ? -1 : this.queue().indexOf(at);
+    this.go(i >= 0 ? i : this.index());
+    return true;
+  }
+
+  begin(signature: string, scope: Scope, keys: readonly string[], at: string | null): void {
+    this.reset();
+    this.signature = signature;
+    this.scope.set(scope);
+    this.queue.set(keys);
+    const i = at === null ? -1 : keys.indexOf(at);
+    this.go(Math.max(0, i));
+  }
+
+  /** Forget the session: the next start takes a fresh snapshot. Pending writes still finish. */
+  clear(): void {
+    this.reset();
+    this.signature = null;
+    this.scope.set(null);
+    this.queue.set([]);
+  }
+
+  private reset(): void {
+    this.generation++;
+    this.items.set(new Map());
+    this.points.set(new Map());
+    this.undos.set([]);
+    this.last.set(null);
+    this.loads.clear();
+    this.index.set(0);
+  }
+
+  go(i: number): void {
+    this.index.set(Math.max(0, Math.min(this.queue().length, i)));
+    this.open();
+  }
+
+  skip(): void {
+    if (!this.done()) this.go(this.index() + 1);
+  }
+
+  back(): void {
+    if (this.index() > 0) this.go(this.index() - 1);
+  }
+
+  /** Load the open item again (after an error). */
+  retry(): void {
+    const k = this.key();
+    if (k === null) return;
+    this.drop(k);
+  }
+
+  /** The open verdict of the scope on the open item; it moves on to the next. */
+  verdict(side: Side): void {
+    const key = this.key();
+    const cur = this.current();
+    const scope = this.scope();
+    if (key === null || !cur || !scope) return;
+    const action = scope[side];
+    const before = reviewOf(cur.doc);
+    const after = applyAction(before, action);
+    const entry: UndoEntry = { key, text: actionText(action), before, after, failed: false };
+    this.show(key, after);
+    this.undos.update((u) => [...u, entry]);
+    this.last.set({ key, text: entry.text, undo: false, state: 'saving' });
+    this.go(this.index() + 1);
+    this.write(key, after, entry, false);
+  }
+
+  /** Take the last verdict back and go to its item. */
+  undo(): void {
+    const entry = this.undos().at(-1);
+    if (!entry) return;
+    this.undos.update((u) => u.slice(0, -1));
+    this.show(entry.key, entry.before);
+    this.last.set({ key: entry.key, text: entry.text, undo: true, state: 'saving' });
+    const i = this.queue().indexOf(entry.key);
+    if (i >= 0) this.go(i);
+    this.write(entry.key, entry.before, entry, true);
+  }
+
+  // --- loading ---------------------------------------------------------------------------------
+
+  /** Load the open item, then the next one ahead; drop the points of the others. */
+  private open(): void {
+    const q = this.queue();
+    const i = this.index();
+    const near = new Set(q.slice(Math.max(0, i - 1), i + 2));
+    if ([...this.points().keys()].some((k) => !near.has(k))) {
+      this.points.update((m) => new Map([...m].filter(([k]) => near.has(k))));
+    }
+    const key = q[i];
+    if (key === undefined) return;
+    const gen = this.generation;
+    void this.ensure(key).then(() => {
+      if (gen !== this.generation || this.key() !== key) return;
+      const next = this.queue()[this.index() + 1];
+      if (next !== undefined) void this.ensure(next);
+    });
+  }
+
+  private ensure(key: string): Promise<void> {
+    const st = this.items().get(key);
+    const needDoc = st === undefined || st.kind === 'error';
+    if (!needDoc && this.points().has(key)) return Promise.resolve();
+    const running = this.loads.get(key);
+    if (running) return running;
+    const p = this.fetch(key, needDoc, this.generation).finally(() => {
+      if (this.loads.get(key) === p) this.loads.delete(key);
+    });
+    this.loads.set(key, p);
+    return p;
+  }
+
+  /** Opening a vehicle creates its label file (and imports its prelabel), as in the labeling view. */
+  private async fetch(key: string, withDoc: boolean, gen: number): Promise<void> {
+    if (withDoc) this.setItem(key, { kind: 'loading' });
+    try {
+      const [v, pts] = await Promise.all([
+        withDoc ? this.api.vehicle(key, null) : Promise.resolve(null),
+        this.api.points(key, null),
+      ]);
+      if (gen !== this.generation) return;
+      if (v) this.take(key, v);
+      if (this.isNear(key)) this.points.update((m) => new Map(m).set(key, pts));
+    } catch (err) {
+      if (gen === this.generation) this.setItem(key, { kind: 'error', message: errorMessage(err) });
+    }
+  }
+
+  private take(key: string, v: WithEtag<VehicleResponse>): Ready {
+    const r: Ready = { kind: 'ready', doc: v.body.doc, etag: v.etag, stale: v.body.stale, summary: v.body.summary };
+    this.setItem(key, r);
+    this.vehicles.publish(v.body);
+    return r;
+  }
+
+  private isNear(key: string): boolean {
+    const i = this.queue().indexOf(key);
+    return i >= 0 && Math.abs(i - this.index()) <= 1;
+  }
+
+  private setItem(key: string, st: ItemState): void {
+    this.items.update((m) => new Map(m).set(key, st));
+  }
+
+  /** Forget a loaded item (it is read again); the open one and its neighbours are read at once. */
+  private drop(key: string): void {
+    this.items.update((m) => {
+      const copy = new Map(m);
+      copy.delete(key);
+      return copy;
+    });
+    this.points.update((m) => {
+      const copy = new Map(m);
+      copy.delete(key);
+      return copy;
+    });
+    if (this.isNear(key)) void this.ensure(key);
+  }
+
+  /** Show a review on the item before it is written. */
+  private show(key: string, review: ReviewEdit): void {
+    const st = this.items().get(key);
+    if (st?.kind === 'ready') this.setItem(key, { ...st, doc: { ...st.doc, review: { ...st.doc.review, ...review } } });
+  }
+
+  // --- writing ---------------------------------------------------------------------------------
+
+  private write(key: string, review: ReviewEdit, entry: UndoEntry, undo: boolean): void {
+    const gen = this.generation;
+    this.queued.set(key, (this.queued.get(key) ?? 0) + 1);
+    this.pending.update((n) => n + 1);
+    const job = async (): Promise<void> => {
+      // the verdict was never written: nothing to undo
+      if (undo && entry.failed) {
+        if (gen === this.generation) this.settle(key, undo, 'saved');
+        return;
+      }
+      try {
+        const cur = await this.loaded(key);
+        const r = await this.api.save(key, null, { axles: cur.doc.axles, review }, cur.etag);
+        // a later write of this key is queued: keep showing its review
+        const shown = this.items().get(key);
+        const later = (this.queued.get(key) ?? 0) > 1 && shown?.kind === 'ready';
+        const doc = later ? { ...r.body.doc, review: shown.doc.review } : r.body.doc;
+        this.setItem(key, { kind: 'ready', doc, etag: r.etag, stale: cur.stale, summary: r.body.summary });
+        this.vehicles.publish(r.body);
+        this.wrote.add(key);
+        if (gen === this.generation) this.settle(key, undo, 'saved');
+      } catch (err) {
+        if (!undo) {
+          entry.failed = true;
+          this.undos.update((u) => u.filter((e) => e !== entry));
+        }
+        const why = isConflict(err) ? 'the label file was changed elsewhere' : errorMessage(err);
+        this.notify.error(`${undo ? 'Undo of ' : ''}${entry.text} for ${shortId(key)} was not saved: ${why}.`);
+        this.drop(key);
+        // a failure stays in the bar even if another action came since
+        if (gen === this.generation) this.last.set({ key, text: entry.text, undo, state: 'failed' });
+      }
+    };
+    this.chain = this.chain
+      .then(job)
+      .catch(() => undefined)
+      .finally(() => {
+        this.pending.update((n) => n - 1);
+        const n = (this.queued.get(key) ?? 1) - 1;
+        if (n > 0) this.queued.set(key, n);
+        else this.queued.delete(key);
+      });
+  }
+
+  /** The item with its latest ETag (read again if it was dropped). */
+  private async loaded(key: string): Promise<Ready> {
+    const st = this.items().get(key);
+    return st?.kind === 'ready' ? st : this.take(key, await this.api.vehicle(key, null));
+  }
+
+  private settle(key: string, undo: boolean, state: LastAction['state']): void {
+    this.last.update((l) => (l && l.key === key && l.undo === undo && l.state === 'saving' ? { ...l, state } : l));
+  }
+}

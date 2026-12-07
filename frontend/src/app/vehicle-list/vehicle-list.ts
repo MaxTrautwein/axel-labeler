@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, computed, effect, inject, input, output, untracked } from '@angular/core';
 
 import { Icon } from '../core/icon';
+import { CATEGORIES, CATEGORY_LABEL, CHIPS, FilterChips, chipOf, toggled } from '../filter-chips/filter-chips';
 import { GtState, LabelState, VehicleSummary } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { shortId } from '../core/keys';
@@ -11,7 +12,6 @@ import {
   FilterCategory,
   REVIEW_ICON,
   REVIEW_TEXT,
-  VEHICLE_CLASSES,
   VehicleFilter,
   VehicleStore,
   classOf,
@@ -24,18 +24,6 @@ interface Badge {
   text: string;
   tone: Tone;
 }
-
-interface Chip {
-  text: string;
-  title: string;
-}
-
-/** Filter groups in display order (Day only with more than one day). */
-const CATEGORIES: readonly FilterCategory[] = ['days', 'review', 'label', 'gt', 'class', 'flag'];
-
-const CATEGORY_LABEL: Record<FilterCategory, string> = {
-  days: 'Day', review: 'Review', label: 'Labels', gt: 'Ground truth', class: 'Vehicle class', flag: 'Flags',
-};
 
 const LABEL_BADGE: Record<LabelState, Badge> = {
   prelabel_available: { text: 'Prelabel ready', tone: 'info' },
@@ -50,30 +38,6 @@ const GT_BADGE: Record<GtState, Badge> = {
   gap_mismatch: { text: 'GT off', tone: 'danger' },
   missing: { text: 'No GT', tone: 'neutral' },
   invalid: { text: 'GT unreadable', tone: 'warning' },
-};
-
-/** Filter chips, with the same words as the badges in the list. */
-const CHIPS: Record<string, Chip> = {
-  ...Object.fromEntries(VEHICLE_CLASSES.map((c) => [`class:${c}`, { text: c, title: `Vehicle class ${c}` }])),
-  'class:none': { text: 'Unknown', title: 'No vehicle class (unknown, or none in transform.json)' },
-  'review:unreviewed': { text: 'Unreviewed', title: 'Not reviewed yet' },
-  'review:ok': { text: 'OK', title: 'Reviewed: the labels are correct' },
-  'review:not_ok': { text: 'Not OK', title: 'Reviewed: the labels are wrong' },
-  'review:bad_data': { text: 'Bad data', title: 'Reviewed: the input data is bad' },
-  'label:prelabel_available': { text: 'Prelabel ready', title: 'A prelabel file is there but not imported yet' },
-  'label:prelabeled': { text: 'Prelabeled', title: 'Prelabel imported, not changed' },
-  'label:edited': { text: 'Edited', title: 'Edited or labeled by hand' },
-  'label:none': { text: 'No labels', title: 'No labels and no prelabel' },
-  'gt:match': { text: 'GT match', title: 'The regular axles match the ground truth' },
-  'gt:mismatch': { text: 'GT off', title: 'The axle count or the gaps differ from the ground truth' },
-  'gt:missing': { text: 'No GT', title: 'No ground truth' },
-  'gt:invalid': { text: 'GT unreadable', title: 'The ground truth (axle_space) cannot be read' },
-  'flag:lift': { text: 'Lift axle', title: 'Has a lift axle' },
-  'flag:frames': { text: 'Labeled frames', title: 'Has labeled single frames' },
-  'flag:stale': { text: 'PCD changed', title: 'The PCD changed since it was labeled' },
-  'flag:prelabel_updated': { text: 'New prelabel', title: 'The prelabel file changed since it was imported' },
-  'flag:error': { text: 'File error', title: 'The label or prelabel file is invalid' },
-  'flag:no_pcd': { text: 'PCD missing', title: 'Only the label file is left (hidden unless chosen)' },
 };
 
 const num = (n: number) => n.toLocaleString('en-US');
@@ -94,7 +58,7 @@ function badgesOf(v: VehicleSummary): Badge[] {
 
 @Component({
   selector: 'app-vehicle-list',
-  imports: [NgTemplateOutlet, Icon],
+  imports: [NgTemplateOutlet, Icon, FilterChips],
   template: `
     <div class="filters">
       <div class="search">
@@ -119,26 +83,8 @@ function badgesOf(v: VehicleSummary): Badge[] {
         }
       </div>
       @if (filtersOpen()) {
-        <div id="vl-groups" class="groups">
-          @for (c of categories(); track c) {
-            <div class="group" role="group" [attr.aria-labelledby]="'vl-cat-' + c">
-              <span class="gname" [id]="'vl-cat-' + c">{{ categoryLabel[c] }}</span>
-              <div class="chips">
-                @for (value of store.options()[c]; track value) {
-                  @let chip = chipOf(c, value);
-                  @let n = store.facetCounts()[c][value];
-                  @let on = isOn(c, value);
-                  <button type="button" class="chip" [class.on]="on" [class.empty]="n === 0" [class.day]="c === 'days'" [attr.aria-pressed]="on"
-                    [title]="chip.title" (click)="toggle(c, value)">
-                    @if (on) { <app-icon name="check" [size]="14" [stroke]="2.5" /> }{{ chip.text }}<span class="n">{{ fmt(n) }}</span>
-                  </button>
-                }
-              </div>
-            </div>
-          }
-          <p class="small muted m-0">Within a group any value matches; all groups must match. Vehicles whose PCD is gone stay hidden
-            unless you pick “PCD missing”.</p>
-        </div>
+        <app-filter-chips id="vl-groups" class="groups" [filter]="store.filter()" [counts]="store.facetCounts()"
+          [options]="store.options()" (filterChange)="set($event)" />
       }
     </div>
     <div class="count muted">
@@ -232,18 +178,14 @@ function badgesOf(v: VehicleSummary): Badge[] {
     .search { position: relative; }
     .search app-icon { position: absolute; left: 10px; top: 8px; color: var(--muted); pointer-events: none; }
     .search input { padding-left: 32px; }
-    .frow, .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-    .groups { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
-    .group { display: flex; flex-direction: column; gap: 6px; }
-    .gname { font-weight: 700; }
+    .frow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+    .groups { padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
     .chip {
       display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px;
       border: 1px solid var(--border-strong); background: var(--bg-raised); color: var(--fg);
     }
     .chip:hover { background: var(--bg-hover); }
     .chip.on { background: var(--bg-sel); border-color: var(--accent); font-weight: 700; }
-    .chip.empty:not(.on) { opacity: 0.6; }
-    .chip .n { font: 12px var(--mono); color: var(--muted); }
     /* dates keep the chip font, with tabular figures so the chips line up; never broken at a hyphen */
     .chip.day { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .count { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
@@ -283,13 +225,8 @@ export class VehicleList {
   readonly filterChange = output<VehicleFilter>();
 
   readonly shortId = shortId;
-  /** The filter groups shown: Day only if there is more than one day (or a day is chosen). */
-  readonly categories = computed(() =>
-    CATEGORIES.filter((c) => c !== 'days' || this.store.days().length > 1 || this.store.filter().days.length > 0),
-  );
   /** Rows show their day when the list has more than one. */
   readonly showDay = computed(() => this.store.days().length > 1);
-  readonly categoryLabel = CATEGORY_LABEL;
   readonly chips = CHIPS;
   readonly reviewIcon = REVIEW_ICON;
   readonly reviewText = REVIEW_TEXT;
@@ -303,7 +240,7 @@ export class VehicleList {
     const f = this.store.filter();
     return CATEGORIES.flatMap((c) =>
       (f[c] as readonly string[]).map((value) => {
-        const text = this.chipOf(c, value).text;
+        const text = chipOf(c, value).text;
         return { key: `${c}:${value}`, c, value, text, label: `${CATEGORY_LABEL[c]}: ${text}` };
       }),
     );
@@ -343,19 +280,13 @@ export class VehicleList {
     return !!f.search || CATEGORIES.some((c) => f[c].length > 0);
   }
 
-  /** Words of a chip; a day is its own word. */
-  chipOf(c: FilterCategory, value: string): Chip {
-    return c === 'days' ? { text: value, title: `Recorded on ${value}` } : CHIPS[`${c}:${value}`];
-  }
-
-  isOn(c: FilterCategory, value: string): boolean {
-    return (this.store.filter()[c] as readonly string[]).includes(value);
-  }
-
   toggle(c: FilterCategory, value: string): void {
-    const cur = this.store.filter()[c] as readonly string[];
-    const next = cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value];
-    this.patch({ [c]: next } as Partial<VehicleFilter>);
+    this.set(toggled(this.store.filter(), c, value));
+  }
+
+  set(f: VehicleFilter): void {
+    this.store.filter.set(f);
+    this.filterChange.emit(f);
   }
 
   clear(): void {

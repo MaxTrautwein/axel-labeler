@@ -2,7 +2,8 @@
 
 A web app for labeling truck axles in per-vehicle LiDAR point clouds. You create, edit and delete
 axles, starting from automatic prelabels or fully by hand. Each vehicle is then reviewed (OK /
-Not OK / Bad data), and the OK ones are exported for downstream use.
+Not OK / Bad data), at the desk or with swipes on a phone, and the OK ones are exported for
+downstream use.
 
 - Each vehicle is an **aggregate** point cloud fused from several **single frames**. Besides the
   aggregate, each single frame can be labeled and reviewed on its own. *Selected* frames are the ones
@@ -98,6 +99,16 @@ paths.
 authentication**, so only do this inside a secured network. The API port itself is never published;
 nginx proxies `/api`.
 
+**A phone** in that network opens `http://<address>:<PORT>/review`. Over USB it works without
+publishing anything:
+1. Turn on USB debugging on the phone.
+2. In Chrome on the PC, open `chrome://inspect` and, under *Port forwarding*, forward port 8080 to
+   `localhost:8080`.
+3. On the phone, open `http://localhost:8080/review`.
+
+The review vibrates on each verdict where the phone allows it. Motion sensors (shake) and keeping
+the screen on would need HTTPS, so they are not used; set the phone's screen timeout instead.
+
 ## Workflow
 
 1. **Prelabels (optional).** The prelabeler writes `<day>/<uuid>.prelabel.json` into `PRELABEL_DIR`. A
@@ -173,14 +184,49 @@ nginx proxies `/api`.
    left over after its PCD was removed (opening a vehicle creates its label file; a single frame's
    is written on its first save). The **PCD missing** chip shows them. The files stay on disk, and the
    export skips them.
-5. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
+5. **Scoped review (phone).** **Review** in the top bar opens a view made for a phone that works on a
+   PC as well. It shows one vehicle at a time and offers two verdicts, one per side.
+   - **Start.** Pick the scope, the vehicles and the gesture style.
+     - The built-in scopes are *Not OK | OK*, *Bad data | Bad data: Incorrect GT* and
+       *Bad data | OK*.
+     - **New scope…** adds your own: a status and an optional comment per side.
+     - A scope brings its vehicles (for example *Unreviewed*, or *Bad data*). You can change them
+       with the same filter chips as the list.
+     - Your own scopes and the last choices are stored per browser.
+   - **The card** shows the side view with the axles and the GT guide. Below it is one close-up per
+     axle from the same points, front at the right.
+   - **Gestures.** The buttons are there in every style.
+     - *Card swipe*: swipe the card left or right for the verdict, up to skip, down to go back.
+       Pinch zooms a view. Zoomed in, one finger pans it; a double tap fits it again.
+     - *Swipe pad*: the views pan and zoom, and a strip at the bottom takes the swipes.
+     - *Buttons only*: no swipes.
+     - On a PC: `←` `→` `↑` `↓` (see [Keyboard](#keyboard)). The mouse drags like a finger, and the
+       wheel zooms.
+   - **A verdict** sets the review status and leaves the axles as they are. A verdict with a comment
+     (such as "Incorrect GT") adds it to the comment already there, after `; `, unless the comment
+     holds it already.
+   - **Undo** (the button under the card, or `Ctrl+Z`) takes the verdicts back one after another and
+     returns to each vehicle. The status and comment come back exactly. The review time becomes the
+     time of the undo, or none for *Unreviewed*.
+   - **Saving.** Verdicts are saved in the background, and the bar under the card shows how it went.
+     If a save fails, for example because the file was changed elsewhere, the vehicle keeps its old
+     review and the bar says so.
+   - **The queue** is fixed when you start, so reviewed vehicles stay in it and **Back** reaches them.
+     - The address holds the scope, the filter and the vehicle, so a reload carries on there.
+     - The queue is then taken again: with *Unreviewed*, the vehicles reviewed so far are no longer
+       in it.
+   - **Label files.** Opening a vehicle creates its label file and imports its prelabel, as in the
+     labeling view. The review also does this for the next vehicle, which it loads ahead.
+
+   To use a phone, see [Exposing it on the network](#exposing-it-on-the-network).
+6. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
    - `labels/<day>/` with copies of the label files of all days (frames under `labels/<day>/<uuid>/`)
 
    Only label files with one of the chosen review statuses (default OK) are exported; the
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
    the manifest lists them.
-6. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
+7. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
    new PCD, prelabel and label folders, and carry the old results over with an export:
    1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
    2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
@@ -230,6 +276,15 @@ or overwrite it with your version.
 | `PageDown` / `PageUp` | next / previous vehicle, even with an axle selected |
 | `Ctrl+S`, `Ctrl+Z`, `Ctrl+Shift+Z` | save, undo, redo |
 | `?` | this list, in the app (also **Shortcuts** in the top bar) |
+
+In the scoped review (**Review**):
+
+| Key | Action |
+|---|---|
+| `←` `→` | the left / right verdict of the scope |
+| `↑` `↓` | skip / back |
+| `Ctrl+Z`, `Backspace` | undo the last verdict |
+| `F`, `Esc` | fit the views, end the review |
 
 ## CLI
 

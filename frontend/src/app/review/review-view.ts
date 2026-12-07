@@ -1,0 +1,146 @@
+import { Component, effect, inject, input, untracked } from '@angular/core';
+
+import {
+  CanvasView, drawAxles, drawCloseUpAxles, drawGtGuide, drawPoints, drawSideGrid, drawVeil, pointPx,
+} from '../core/canvas-view';
+import { closeUpWindow } from '../core/close-up';
+import { GtGuide } from '../core/gt';
+import { LabelAxle, Points, STRIDE } from '../core/models';
+import { SettingsStore } from '../core/settings';
+import { Viewport } from '../core/viewport';
+
+/** Close-ups draw the points up to this far along the vehicle from their axle (m). */
+const REACH_M = 3;
+
+/**
+ * Read-only side view (y against z) of the review card: the whole vehicle with its axles and the GT
+ * guide, or (`focus`) the close-up of one axle with the neighbours' part veiled. It handles no
+ * input: the review screen drives it through zoomAt / panBy / fit, the same way in every gesture mode.
+ */
+@Component({
+  selector: 'app-review-view',
+  template: `<canvas></canvas>`,
+  styles: `
+    :host { position: relative; display: block; overflow: hidden; min-width: 0; min-height: 0; background: var(--canvas-bg); }
+    canvas { position: absolute; inset: 0; }
+  `,
+})
+export class ReviewView extends CanvasView {
+  readonly points = input<Points | null>(null);
+  /** LUT index per point (null: one colour). */
+  readonly colors = input<Uint8Array | null>(null);
+  /** The label axles, front first. */
+  readonly axles = input<readonly LabelAxle[]>([]);
+  readonly guide = input<GtGuide | null>(null);
+  /** The index of the axle (in `axles`) this view is the close-up of; null: the whole vehicle. */
+  readonly focus = input<number | null>(null);
+
+  private readonly settings = inject(SettingsStore);
+  private readonly vp = new Viewport();
+  /** The scale of the fitted view (zoomed in beyond it: one finger pans instead of swiping). */
+  private fitScale = Infinity;
+  /** Point indices by colour index (-1: no colouring), for the points this view draws. */
+  private buckets: Map<number, number[]> | null = null;
+
+  constructor() {
+    super();
+    // another item or axle: fit again
+    effect(() => {
+      this.points();
+      this.colors();
+      this.axles();
+      this.focus();
+      untracked(() => {
+        this.buckets = null;
+        this.fit();
+      });
+    });
+    effect(() => {
+      this.guide();
+      this.settings.palette();
+      this.settings.lut();
+      this.settings.view();
+      this.requestDraw();
+    });
+  }
+
+  get element(): HTMLElement {
+    return this.host.nativeElement;
+  }
+
+  /** Fit again on every size change (a phone turned round). */
+  protected override onResize(): void {
+    this.fit();
+  }
+
+  fit(): void {
+    if (this.width === 0) return;
+    const f = this.focus();
+    const axles = this.axles();
+    const b = this.points()?.bounds;
+    if (f !== null && axles[f]) {
+      const w = closeUpWindow(axles, axles[f]);
+      this.vp.fit(w.u0, w.u1, w.v0, w.v1, this.width, this.height, 8);
+    } else if (f === null && b) {
+      this.vp.fit(b.yMin - 0.4, b.yMax + 0.4, Math.min(0, b.zMin) - 0.3, b.zMax + 0.2, this.width, this.height, 8);
+    } else {
+      this.fitScale = Infinity;
+      return;
+    }
+    this.fitScale = this.vp.scale;
+    this.requestDraw();
+  }
+
+  zoomedIn(): boolean {
+    return this.vp.scale > this.fitScale * 1.05;
+  }
+
+  /** Zoom by `factor` about the screen point (clientX, clientY). */
+  zoomAt(clientX: number, clientY: number, factor: number): void {
+    const [px, py] = this.local({ clientX, clientY });
+    this.vp.zoomAt(px, py, factor);
+    this.requestDraw();
+  }
+
+  panBy(dx: number, dy: number): void {
+    this.vp.pan(dx, dy);
+    this.requestDraw();
+  }
+
+  protected draw(ctx: CanvasRenderingContext2D): void {
+    const pal = this.settings.palette();
+    this.begin(ctx, pal.background);
+    drawSideGrid(ctx, this.vp, this.width, this.height, pal);
+    const p = this.points();
+    if (p) {
+      const lut = this.settings.lut().css;
+      const groups = [...this.bucketsOf(p)].sort((a, b) => a[0] - b[0]).map(([b, list]) => [b < 0 ? pal.plain : lut[b], list] as const);
+      drawPoints(ctx, this.vp, p.data, groups, pointPx(this.vp.scale, this.settings.view().pointSize), this.width, this.height);
+    }
+    const axles = this.axles();
+    const f = this.focus();
+    if (f === null) {
+      drawGtGuide(ctx, this.vp, this.guide(), pal.gt);
+      drawAxles(ctx, this.vp, axles, pal);
+    } else {
+      drawVeil(ctx, this.vp, axles.map((a) => a.y), f, pal, this.width, this.height);
+      drawCloseUpAxles(ctx, this.vp, axles, f, -1, pal, this.width);
+    }
+  }
+
+  private bucketsOf(p: Points): Map<number, number[]> {
+    if (this.buckets) return this.buckets;
+    const index = this.colors();
+    const f = this.focus();
+    const axle = f === null ? null : this.axles()[f];
+    const m = new Map<number, number[]>();
+    for (let i = 0; i < p.count; i++) {
+      if (axle && Math.abs(p.data[i * STRIDE + 1] - axle.y) > REACH_M) continue;
+      const b = index ? index[i] : -1;
+      let list = m.get(b);
+      if (!list) m.set(b, (list = []));
+      list.push(i);
+    }
+    return (this.buckets = m);
+  }
+}

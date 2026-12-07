@@ -1,9 +1,11 @@
+@if (!onReview()) {
 <header class="topbar">
   <span class="brand">Axel Labler</span>
   <span class="muted small">{{ app.config().version ? 'v' + app.config().version : '' }}</span>
   <nav class="nav-main" aria-label="Main">
     <a [routerLink]="labelingLink().commands" [queryParams]="labelingLink().queryParams"
       [attr.aria-current]="onSettings() ? null : 'page'">Labeling</a>
+    <a routerLink="/review" title="Review vehicles with two verdicts at a time, made for a phone">Review</a>
     <a routerLink="/settings" [attr.aria-current]="onSettings() ? 'page' : null">Settings</a>
   </nav>
   @for (p of problems(); track p) {
@@ -32,6 +34,7 @@
     <app-icon name="keyboard" />Shortcuts <kbd>?</kbd>
   </button>
 </header>
+}
 
 <div class="content">
   <router-outlet />
@@ -117,7 +120,7 @@
 
 <app-confirm-dialog />
 
-<div class="toasts">
+<div class="toasts" [class.top]="onReview()">
   @for (t of notify.toasts(); track t.id) {
     <div class="c-alert toast-msg" [class.c-alert--danger]="t.kind === 'error'" [class.c-alert--info]="t.kind === 'info'"
       [attr.role]="t.kind === 'error' ? 'alert' : 'status'" (mouseenter)="notify.pause(t.id)" (mouseleave)="notify.resume(t.id)">

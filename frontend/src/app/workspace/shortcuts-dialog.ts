@@ -77,6 +77,16 @@ const GROUPS: { name: string; rows: Row[] }[] = [
       { what: 'Close-ups: zoom / pan', keys: 'Wheel / Drag' },
     ],
   },
+  {
+    name: 'Review view (Review in the top bar)',
+    rows: [
+      { what: 'Left / right verdict of the scope', keys: '← / →' },
+      { what: 'Skip / back', keys: '↑ / ↓' },
+      { what: 'Undo the last verdict', keys: 'Ctrl Z / Backspace' },
+      { what: 'Fit the views', keys: 'F' },
+      { what: 'End the review', keys: 'Esc' },
+    ],
+  },
 ];
 
 const MODIFIERS = ['Ctrl', 'Shift'];

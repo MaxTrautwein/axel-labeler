@@ -1,4 +1,5 @@
-:host { display: flex; flex-direction: column; height: 100vh; }
+/* dvh: on a phone the browser bars are taken off (vh would reach under them) */
+:host { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .topbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px;
   border-bottom: 1px solid var(--border); background: var(--bg-raised);
@@ -26,5 +27,7 @@ fieldset.field legend { float: none; margin: 0 0 4px; font-size: inherit; }
   position: fixed; right: 16px; bottom: 16px; z-index: 1090; display: flex; flex-direction: column; gap: 8px;
   width: 420px; max-width: calc(100vw - 32px);
 }
+/* the review has its buttons at the bottom */
+.toasts.top { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
 .toast-msg { align-items: center; background: var(--bg-raised); box-shadow: var(--shadow-raised); }
 .topbar > .task-status { flex: 1 1 0; min-width: 0; justify-content: flex-end; }

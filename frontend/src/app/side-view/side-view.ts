@@ -1,6 +1,6 @@
 import { Component, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 
-import { CanvasView, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
+import { CanvasView, drawAxles, drawGtGuide, drawPoints, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
 import { ColorBy } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
@@ -304,17 +304,9 @@ export class SideView extends CanvasView {
     if (!p) return;
     const pal = this.settings.palette();
     const lut = this.settings.lut().css;
-    const size = pointPx(this.vp.scale, this.ed.pointSize());
-    const half = size / 2;
     const order = [...this.buckets.keys()].sort((a, b) => (a === OUT ? -1 : b === OUT ? 1 : a - b));
-    for (const b of order) {
-      ctx.fillStyle = b === OUT ? pal.filteredOut : b === PLAIN ? pal.plain : lut[b];
-      for (const i of this.buckets.get(b)!) {
-        const [sx, sy] = this.vp.toScreen(p.data[i * STRIDE + 1], p.data[i * STRIDE + 2]);
-        if (sx < -4 || sy < -4 || sx > this.width + 4 || sy > this.height + 4) continue;
-        ctx.fillRect(sx - half, sy - half, size, size);
-      }
-    }
+    const groups = order.map((b) => [b === OUT ? pal.filteredOut : b === PLAIN ? pal.plain : lut[b], this.buckets.get(b)!] as const);
+    drawPoints(ctx, this.vp, p.data, groups, pointPx(this.vp.scale, this.ed.pointSize()), this.width, this.height);
     this.layerDirty = false;
   }
 
@@ -325,7 +317,7 @@ export class SideView extends CanvasView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.layer, 0, 0);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawGtGuide(ctx);
+    drawGtGuide(ctx, this.vp, this.ed.gtGuide(), this.pal().gt);
     if (this.settings.view().showPrelabel) this.drawPrelabel(ctx, this.ed.prelabelAxles(), this.pal().prelabel, [6, 5]);
     if (this.settings.view().showSelectedPrelabel) {
       const pal = this.pal();
@@ -334,36 +326,25 @@ export class SideView extends CanvasView {
     this.drawAxles(ctx);
   }
 
+  /** The axles; the selected one with its rim handle (drag it to change the radius). */
+  private drawAxles(ctx: CanvasRenderingContext2D): void {
+    const sorted = this.ed.sortedAxles();
+    const sel = sorted.findIndex((a) => a.key === this.ed.selectedKey());
+    drawAxles(ctx, this.vp, sorted, this.pal(), sel);
+    if (sel < 0) return;
+    const a = sorted[sel];
+    const [sx, sy] = this.vp.toScreen(a.y, a.z);
+    const [hx, hy] = this.rimHandle(sx, sy, a.radius * this.vp.scale);
+    ctx.fillStyle = this.pal().selected;
+    ctx.fillRect(hx - HANDLE_PX / 2, hy - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX);
+  }
+
   private circle(ctx: CanvasRenderingContext2D, y: number, z: number, r: number): [number, number, number] {
     const [sx, sy] = this.vp.toScreen(y, z);
     const sr = r * this.vp.scale;
     ctx.beginPath();
     ctx.arc(sx, sy, sr, 0, Math.PI * 2);
     return [sx, sy, sr];
-  }
-
-  private drawGtGuide(ctx: CanvasRenderingContext2D): void {
-    const guide = this.ed.gtGuide();
-    if (!guide) return;
-    ctx.save();
-    ctx.setLineDash([2, 4]);
-    ctx.strokeStyle = this.pal().gt;
-    ctx.fillStyle = this.pal().gt;
-    ctx.lineWidth = 1.2;
-    ctx.font = '12px ui-monospace, monospace';
-    const [, gy] = this.vp.toScreen(0, 0);
-    guide.positions.forEach((y, i) => {
-      const [sx, sy, sr] = this.circle(ctx, y, guide.z, guide.radius);
-      ctx.globalAlpha = 0.7;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(sx, gy);
-      ctx.lineTo(sx, sy - sr - 18);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.fillText(`GT${i + 1}`, sx + 3, sy - sr - 8);
-    });
-    ctx.restore();
   }
 
   private drawPrelabel(ctx: CanvasRenderingContext2D, axles: PrelabelAxle[], color: string, dash: number[]): void {
@@ -376,41 +357,6 @@ export class SideView extends CanvasView {
       ctx.stroke();
     }
     ctx.restore();
-  }
-
-  private drawAxles(ctx: CanvasRenderingContext2D): void {
-    const selected = this.ed.selectedKey();
-    const pal = this.pal();
-    ctx.font = 'bold 12px ui-monospace, monospace';
-    this.ed.sortedAxles().forEach((a, i) => {
-      const color = a.type === 'axle' ? pal.axle : pal.liftAxle;
-      const isSel = a.key === selected;
-      const [sx, sy, sr] = this.circle(ctx, a.y, a.z, a.radius);
-      if (isSel) {
-        ctx.fillStyle = color + '22';
-        ctx.fill();
-      }
-      ctx.strokeStyle = isSel ? pal.selected : color;
-      ctx.lineWidth = isSel ? 2.5 : 1.8;
-      ctx.setLineDash(a.type === 'lift_axle' ? [8, 4] : []); // not by colour alone
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.moveTo(sx - 5, sy);
-      ctx.lineTo(sx + 5, sy);
-      ctx.moveTo(sx, sy - 5);
-      ctx.lineTo(sx, sy + 5);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = color;
-      ctx.fillText(`${i + 1}${a.type === 'lift_axle' ? ' lift' : ''}`, sx - 4, sy + sr + 15);
-      if (isSel) {
-        const [hx, hy] = this.rimHandle(sx, sy, sr);
-        ctx.fillStyle = pal.selected;
-        ctx.fillRect(hx - HANDLE_PX / 2, hy - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX);
-      }
-    });
   }
 
   private rimHandle(sx: number, sy: number, sr: number): [number, number] {

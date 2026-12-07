@@ -11,5 +11,8 @@ colours, sizes and component looks of the Clear design system in its compact var
   `.fbar` (floating tool groups), `.seg`. The canvas colours are in `core/colors.ts` `PALETTES`.
 - Icons: `<app-icon name="…">` (`core/icon.ts`), inline outline SVGs; no icon font, no glyphs.
 - Dialogs: `<app-dialog>` and `ConfirmService` (`core/dialog.ts`) instead of `window.confirm()`.
+- Touch: the review view (`review/`) handles pointer events itself (`core/gestures.ts`: swipes,
+  pinch, double tap); no gesture library. Its views only draw. On a phone it uses 16 px text and
+  40 px or larger touch targets, as Clear's touch rule asks.
 
 Ideas for later UI work: `UI-NOTES.md`.

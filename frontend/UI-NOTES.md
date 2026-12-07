@@ -34,6 +34,23 @@ Open points from the redesign (Clear design system, compact variant) for later U
 - **Contrast check.** The Clear tokens are made to pass (text 4.5:1, edges and icons 3:1); colours
   added later (canvas palettes, frame colours of the close-ups) should be checked the same way.
 
+## Review view (phone)
+
+- **Shake and screen.** Shake to undo (motion events) and keeping the screen on (wake lock) need a
+  secure context: HTTPS, or `localhost` (USB port forwarding). The app serves plain HTTP, so they are
+  left out; they would fit in `review/review.ts`.
+- **Thresholds.** The swipe distances and speeds (`SWIPE` in `core/gestures.ts`) are starting values;
+  tune them on the phone.
+- **Edge back gesture.** Android's back swipe from the screen edge cannot be blocked; it leaves the
+  review. Forward comes back to the same vehicle, because the address holds it.
+- **After a reload** the queue is taken again from the filter, so the progress counts what is left.
+- **Undo and review time.** Undo restores status and comment, not `reviewed_at`; the API keeps no
+  history of reviews.
+- **Custom scopes** can be added and deleted, not edited.
+- **Key hints** on the buttons show only with a mouse (`pointer: fine`).
+- **Canvases.** The views are not readable by screen readers; the line above them says the state in
+  words.
+
 ## Other
 
 - **Font.** The design uses Atkinson Hyperlegible. The app keeps the system font (closed network,

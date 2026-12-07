@@ -1,4 +1,4 @@
-import { compareGt, gtPositions, parseAxleSpace } from './gt';
+import { compareGt, gtGuideFront, gtPositions, parseAxleSpace } from './gt';
 
 describe('ground truth', () => {
   it('parses verbatim axle_space strings', () => {
@@ -32,5 +32,20 @@ describe('ground truth', () => {
     expect(p[0]).toBeCloseTo(10);
     expect(p[1]).toBe(6);
     expect(p[2]).toBeCloseTo(4.7);
+  });
+
+  it('hangs the guide on the front-most regular axle', () => {
+    const axles = [
+      { type: 'axle', y: 6, z: 0.5, radius: 0.5 },
+      { type: 'lift_axle', y: 12, z: 0.7, radius: 0.4 },
+      { type: 'axle', y: 10, z: 0.52, radius: 0.51 },
+    ];
+    const g = gtGuideFront(axles, [0, 400, 130])!;
+    expect(g.z).toBe(0.52);
+    expect(g.radius).toBe(0.51);
+    expect(g.positions[0]).toBe(10);
+    expect(g.positions[1]).toBeCloseTo(6);
+    expect(gtGuideFront(axles, null)).toBeNull();
+    expect(gtGuideFront([{ type: 'lift_axle', y: 1, z: 1, radius: 1 }], [0, 400])).toBeNull();
   });
 });

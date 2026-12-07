@@ -95,6 +95,8 @@
 html { font-size: 14px; }
 /* the app scrolls inside its panes; the page itself never does */
 html, body { height: 100%; overflow: hidden; }
+/* no pull-to-refresh or overscroll navigation (the review is swiped) */
+html { overscroll-behavior: none; }
 body { --bs-body-line-height: 1.4286; }
 h1, h2, h3, h4, h5, h6 { font-weight: 700; }
 b, strong, th { font-weight: 700; }

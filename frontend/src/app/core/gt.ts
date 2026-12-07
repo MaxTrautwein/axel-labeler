@@ -65,3 +65,23 @@ export function gtPositions(anchorY: number, values: number[], anchorIndex = 0):
   const shift = anchorY - out[anchorIndex];
   return out.map((y) => y + shift);
 }
+
+/** The GT axles drawn as dashed circles: centres along y (front to back), at the anchor's height and size. */
+export interface GtGuide {
+  positions: number[];
+  z: number;
+  radius: number;
+}
+
+/**
+ * The GT guide hung on the front-most regular axle (as the labeling view without a selection); null
+ * without readable GT values or without a regular axle.
+ */
+export function gtGuideFront(
+  axles: readonly { type: string; y: number; z: number; radius: number }[],
+  values: number[] | null,
+): GtGuide | null {
+  if (!values) return null;
+  const front = axles.filter((a) => a.type === 'axle').sort((a, b) => b.y - a.y)[0];
+  return front ? { positions: gtPositions(front.y, values, 0), z: front.z, radius: front.radius } : null;
+}

@@ -1,0 +1,130 @@
+@let swipe = mode() === 'swipe';
+<header class="head">
+  <button type="button" class="btn btn-outline-secondary ib" (click)="end()" aria-label="End review" title="End review (Esc)">
+    <app-icon name="x" />
+  </button>
+  <div class="prog">
+    <div class="prog-line">
+      <span class="n"><b>{{ position() }}</b> / {{ total() }}</span>
+      <span class="scope" [title]="scopeName()">{{ scopeName() }}</span>
+    </div>
+    <div class="bar" role="progressbar" aria-label="Progress" [attr.aria-valuenow]="session.index()" aria-valuemin="0"
+      [attr.aria-valuemax]="total()"><span [style.width.%]="percent()"></span></div>
+  </div>
+  @if (app.status(); as st) {
+    <span class="task-status" [title]="st.text"><span class="spinner" aria-hidden="true"></span><span class="task-text">{{ st.text }}</span></span>
+  }
+</header>
+
+<section #card class="card" [class.swipe]="swipe" aria-label="Vehicle"
+  (pointerdown)="swipe && down($event, 'card')" (pointermove)="swipe && move($event)"
+  (pointerup)="swipe && up($event)" (pointercancel)="swipe && cancel()">
+  @if (!ready()) {
+    <div class="msg"><span class="spinner" aria-hidden="true"></span>Taking the queue…</div>
+  } @else if (session.done()) {
+    <div class="msg">
+      <app-icon [name]="total() ? 'check' : 'circle-dashed'" [size]="32" />
+      <h2>{{ total() ? 'All done' : 'No vehicles to review' }}</h2>
+      <p>{{ total() ? 'You went through all ' + total() + ' vehicles of the queue.' : 'No vehicle matches the chosen filter.' }}</p>
+      @if (session.pending()) { <p class="muted">Saving…</p> }
+      <div class="msg-btns">
+        @if (total()) { <button type="button" class="btn btn-outline-secondary" (click)="commit('down')"><app-icon name="chevron-left" />Back</button> }
+        <a routerLink="/review" class="btn btn-outline-secondary">Back to start</a>
+      </div>
+    </div>
+  } @else {
+    @if (info(); as i) {
+      <div class="info">
+        <span class="mono id">{{ i.id }}</span>
+        <span class="muted">{{ i.day }}</span>
+        @if (i.cls) { <span>{{ i.cls }}</span> }
+        @if (i.axles) { <span>{{ i.axles }}</span> }
+        @if (i.gt; as g) {
+          <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
+        }
+        <span class="c-badge c-badge--icon c-badge--{{ i.status.tone }}"><app-icon [name]="i.status.icon" [size]="14" [stroke]="2.5" />{{ i.status.text }}</span>
+        @if (i.stale) { <span class="c-badge c-badge--warning">PCD changed</span> }
+        @if (i.comment) { <span class="comment" [title]="i.comment">“{{ i.comment }}”</span> }
+      </div>
+    }
+    @if (error(); as err) {
+      <div class="msg">
+        <app-icon name="alert-triangle" [size]="32" />
+        <p>Loading {{ info()?.id }} failed: {{ err }}</p>
+        <div class="msg-btns">
+          <button type="button" class="btn btn-outline-secondary" (click)="session.retry()"><app-icon name="refresh" />Try again</button>
+          <button type="button" class="btn btn-outline-secondary" (click)="commit('up')">Skip<app-icon name="chevron-right" /></button>
+        </div>
+      </div>
+    } @else {
+      <div class="views" [class.free]="!swipe" (wheel)="wheel($event)"
+        (pointerdown)="!swipe && down($event, 'views')" (pointermove)="!swipe && move($event)"
+        (pointerup)="!swipe && up($event)" (pointercancel)="!swipe && cancel()">
+        <div class="vgrid">
+          <app-review-view class="overview" [points]="points()" [colors]="colors()" [axles]="axles()" [guide]="guide()" />
+          <div #closeups class="closeups" [style.--cols]="cols()">
+            @for (a of axles(); track $index) {
+              <app-review-view [points]="points()" [colors]="colors()" [axles]="axles()" [focus]="$index" />
+            }
+          </div>
+        </div>
+        @if (loading()) {
+          <div class="loading"><span class="spinner" aria-hidden="true"></span>Loading…</div>
+        }
+      </div>
+    }
+  }
+  @if (hint(); as h) {
+    @let s = stamp(h.dir);
+    <div class="stamp stamp-{{ h.dir }} c-badge--{{ s.tone }}" [class.go]="h.t >= 1" [style.opacity]="0.4 + 0.6 * h.t" aria-hidden="true">
+      <app-icon [name]="s.icon" [size]="20" [stroke]="2.5" />{{ s.text }}
+    </div>
+  }
+</section>
+
+<div class="last" aria-live="polite">
+  @if (session.last(); as l) {
+    <span class="last-text" [class.failed]="l.state === 'failed'">
+      @if (l.state === 'saving') { <span class="spinner" aria-hidden="true"></span> }
+      @if (l.state === 'failed') { <app-icon name="alert-circle" [size]="16" /> }
+      {{ lastText(l) }}
+    </span>
+    @if (l.state === 'failed') {
+      <button type="button" class="btn btn-outline-secondary" (click)="showLast()">Show</button>
+    }
+  }
+  @if (session.canUndo()) {
+    <button type="button" class="btn btn-outline-secondary undo" (click)="undo()" title="Undo the last verdict (Ctrl+Z)">
+      <app-icon name="undo" />Undo
+    </button>
+  }
+</div>
+
+@if (mode() === 'pad') {
+  <div #pad class="pad" aria-hidden="true"
+    (pointerdown)="down($event, 'pad')" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="cancel()">
+    @if (side('left'); as l) { <span class="ph ph-l">← {{ actionText(l) }}</span> }
+    <span class="ph ph-u">↑ Skip</span>
+    <span class="ph ph-d">↓ Back</span>
+    @if (side('right'); as r) { <span class="ph ph-r">{{ actionText(r) }} →</span> }
+  </div>
+}
+
+<div class="actions">
+  <div class="side-l">
+    @if (side('left'); as l) {
+      <button type="button" class="btn btn-outline-secondary verdict v-{{ l.status }}" [disabled]="!can('left')" (click)="commit('left')"
+        [title]="actionText(l) + ' (←)'"><app-icon [name]="reviewIcon[l.status]" [stroke]="2.5" /><span>{{ actionText(l) }}</span><kbd>←</kbd></button>
+    }
+    <button type="button" class="btn btn-outline-secondary nav" [disabled]="!can('down')" (click)="commit('down')"
+      aria-label="Back" title="Back to the previous vehicle (↓)"><app-icon name="chevron-left" /><span class="nt">Back</span><kbd>↓</kbd></button>
+  </div>
+  <div class="side-r">
+    <button type="button" class="btn btn-outline-secondary nav" [disabled]="!can('up')" (click)="commit('up')"
+      aria-label="Skip" title="Skip to the next vehicle without a verdict (↑)"><span class="nt">Skip</span><app-icon name="chevron-right" /><kbd>↑</kbd></button>
+    @if (side('right'); as r) {
+      <button type="button" class="btn btn-outline-secondary verdict v-{{ r.status }}" [disabled]="!can('right')" (click)="commit('right')"
+        [title]="actionText(r) + ' (→)'"><app-icon [name]="reviewIcon[r.status]" [stroke]="2.5" /><span>{{ actionText(r) }}</span><kbd>→</kbd></button>
+    }
+  </div>
+</div>

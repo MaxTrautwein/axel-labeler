@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 
-import { CanvasView, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
-import { closeUpWindow, ownSegment } from '../core/close-up';
+import { CanvasView, drawCloseUpAxles, drawPoints, drawProposals, drawSideGrid, drawVeil, pointPx } from '../core/canvas-view';
+import { closeUpWindow } from '../core/close-up';
 import { FRAME_COLORS } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
@@ -163,36 +163,11 @@ export class AxleView extends CanvasView {
     if (this.settings.view().showSelectedPrelabel) {
       drawProposals(ctx, this.vp, this.ed.selectedPrelabelAxles(), pal.sfPrelabel, pal.background, false);
     }
-    this.drawVeil(ctx);
-    this.drawAxles(ctx);
-  }
-
-  /** Veil the parts that belong to the neighbours, with a dashed line where they start. */
-  private drawVeil(ctx: CanvasRenderingContext2D): void {
     const sorted = this.ed.sortedAxles();
-    const i = sorted.findIndex((a) => a.key === this.axle().key);
-    if (i < 0) return;
-    const [lo, hi] = ownSegment(sorted.map((a) => a.y), i);
-    const pal = this.settings.palette();
-    const left = Math.max(0, Math.min(this.width, this.vp.toScreen(lo, 0)[0]));
-    const right = Math.max(0, Math.min(this.width, this.vp.toScreen(hi, 0)[0]));
-    ctx.save();
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = pal.background;
-    if (left > 0) ctx.fillRect(0, 0, left, this.height);
-    if (right < this.width) ctx.fillRect(right, 0, this.width - right, this.height);
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = pal.gridLabel;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    for (const x of [left, right]) {
-      if (x <= 0 || x >= this.width) continue;
-      ctx.moveTo(Math.round(x) + 0.5, 0);
-      ctx.lineTo(Math.round(x) + 0.5, this.height);
-    }
-    ctx.stroke();
-    ctx.restore();
+    const own = sorted.findIndex((a) => a.key === this.axle().key);
+    drawVeil(ctx, this.vp, sorted.map((a) => a.y), own, pal, this.width, this.height);
+    const selected = sorted.findIndex((a) => a.key === this.ed.selectedKey());
+    drawCloseUpAxles(ctx, this.vp, sorted, own, selected, pal, this.width);
   }
 
   private drawPrelabel(ctx: CanvasRenderingContext2D, axles: PrelabelAxle[], color: string, dash: number[]): void {
@@ -234,16 +209,7 @@ export class AxleView extends CanvasView {
       if (!list) buckets.set(color, (list = []));
       list.push(i);
     }
-    const size = pointPx(this.vp.scale, view.framePointSize);
-    const half = size / 2;
-    for (const [color, list] of buckets) {
-      ctx.fillStyle = color;
-      for (const i of list) {
-        const [sx, sy] = this.vp.toScreen(data[i * STRIDE + 1], data[i * STRIDE + 2]);
-        if (sx < -4 || sy < -4 || sx > this.width + 4 || sy > this.height + 4) continue;
-        ctx.fillRect(sx - half, sy - half, size, size);
-      }
-    }
+    drawPoints(ctx, this.vp, data, buckets, pointPx(this.vp.scale, view.framePointSize), this.width, this.height);
   }
 
   private circle(ctx: CanvasRenderingContext2D, y: number, z: number, r: number): CanvasRenderingContext2D {
@@ -251,50 +217,6 @@ export class AxleView extends CanvasView {
     ctx.beginPath();
     ctx.arc(sx, sy, r * this.vp.scale, 0, Math.PI * 2);
     return ctx;
-  }
-
-  /**
-   * All axles (a neighbour may reach into the window), each with its number as in the side view;
-   * lift axles dashed (not by colour alone). This one bold with its centre, the others faint.
-   */
-  private drawAxles(ctx: CanvasRenderingContext2D): void {
-    const pal = this.settings.palette();
-    const own = this.axle().key;
-    const selected = this.ed.selectedKey();
-    ctx.save();
-    ctx.font = 'bold 12px ui-monospace, monospace';
-    this.ed.sortedAxles().forEach((a, i) => {
-      const isOwn = a.key === own;
-      const lift = a.type === 'lift_axle';
-      const color = lift ? pal.liftAxle : pal.axle;
-      const [sx, sy] = this.vp.toScreen(a.y, a.z);
-      const sr = a.radius * this.vp.scale;
-      if (sx + sr < -40 || sx - sr > this.width + 40) return;
-      ctx.globalAlpha = isOwn ? 1 : 0.6;
-      ctx.strokeStyle = a.key === selected ? pal.selected : color;
-      ctx.lineWidth = isOwn ? 2 : 1.2;
-      ctx.setLineDash(lift ? [8, 4] : []);
-      this.circle(ctx, a.y, a.z, a.radius).stroke();
-      ctx.setLineDash([]);
-      if (isOwn) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(sx - 5, sy);
-        ctx.lineTo(sx + 5, sy);
-        ctx.moveTo(sx, sy - 5);
-        ctx.lineTo(sx, sy + 5);
-        ctx.stroke();
-      }
-      // above the circle: below it are the metre labels of the grid
-      const text = `${i + 1}${lift ? ' lift' : ''}`;
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = pal.background;
-      ctx.strokeText(text, sx - 4, sy - sr - 6);
-      ctx.fillStyle = color;
-      ctx.fillText(text, sx - 4, sy - sr - 6);
-    });
-    ctx.restore();
   }
 
   down(e: PointerEvent): void {

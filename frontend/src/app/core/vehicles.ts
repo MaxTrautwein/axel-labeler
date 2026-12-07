@@ -131,6 +131,26 @@ export function stepOrder(g: FrameGroups, restOpen: boolean): (number | null)[] 
   return [null, ...listed.filter((f) => f.has_pcd).map((f) => f.frame_index!)];
 }
 
+/** Values per filter category (the chips) and how many vehicles each would match. */
+export type FacetCounts = Record<FilterCategory, Record<string, number>>;
+
+/** Per chip: how many of `all` the filter `f` would match with only that value in its category. */
+export function facetCounts(
+  all: readonly VehicleSummary[],
+  f: VehicleFilter,
+  options: Record<FilterCategory, readonly string[]>,
+): FacetCounts {
+  const counts = {} as FacetCounts;
+  for (const c of FILTER_CATEGORIES) {
+    counts[c] = {};
+    for (const value of options[c]) {
+      const g = { ...f, [c]: [value] };
+      counts[c][value] = all.reduce((n, v) => n + (matches(v, g) ? 1 : 0), 0);
+    }
+  }
+  return counts;
+}
+
 /** URL query parameters for a filter; null removes the parameter. */
 export function filterToParams(f: VehicleFilter): Record<string, string | null> {
   const params: Record<string, string | null> = { search: f.search || null };
@@ -163,20 +183,7 @@ export class VehicleStore {
     this.filter().flag.includes('no_pcd') ? 0 : this.all().length - this.withPcd(),
   );
   /** Per chip: how many vehicles the filter would show with only that value in its category. */
-  readonly facetCounts = computed(() => {
-    const f = this.filter();
-    const all = this.all();
-    const counts = {} as Record<FilterCategory, Record<string, number>>;
-    const options = this.options();
-    for (const c of FILTER_CATEGORIES) {
-      counts[c] = {};
-      for (const value of options[c]) {
-        const g = { ...f, [c]: [value] };
-        counts[c][value] = all.reduce((n, v) => n + (matches(v, g) ? 1 : 0), 0);
-      }
-    }
-    return counts;
-  });
+  readonly facetCounts = computed(() => facetCounts(this.all(), this.filter(), this.options()));
 
   /** Single frames of the vehicle `framesOf` (the open one), in frame order. */
   readonly frames = signal<VehicleSummary[]>([]);

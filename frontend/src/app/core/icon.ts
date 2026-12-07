@@ -10,6 +10,7 @@ const ICONS = {
   'chevron-down': ['m6 9 6 6 6-6'],
   'chevron-left': ['m15 18-6-6 6-6'],
   'chevron-right': ['m9 18 6-6-6-6'],
+  'chevron-up': ['m18 15-6-6-6 6'],
   'circle-dashed': ['M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0'],
   copy: [
     'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z',

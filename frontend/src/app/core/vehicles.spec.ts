@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 
 import { VehicleSummary } from './models';
 import {
-  EMPTY_FILTER, VehicleFilter, VehicleStore, classOf, filterFromParams, filterToParams, groupFrames, matches, stepOrder,
+  EMPTY_FILTER, FILTER_OPTIONS, VehicleFilter, VehicleStore, classOf, facetCounts, filterFromParams, filterToParams, groupFrames,
+  matches, stepOrder,
 } from './vehicles';
 
 function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
@@ -144,5 +145,21 @@ describe('VehicleStore', () => {
     expect(store.facetCounts().days).toEqual({ '2000-01-01': 2, '2000-01-02': 1 }); // a, c (b, d: no PCD)
     store.filter.set(f({ days: ['2000-01-02'] }));
     expect(store.filtered().map((v) => v.id)).toEqual(['2000-01-02/e']);
+  });
+});
+
+describe('facetCounts', () => {
+  it('counts each chip with the other categories as they are', () => {
+    const all = [
+      vehicle('a', { review_status: 'ok', gt_state: 'match' }),
+      vehicle('b', { review_status: 'unreviewed', gt_state: 'match' }),
+      vehicle('c', { review_status: 'unreviewed', gt_state: 'gap_mismatch' }),
+    ];
+    const options = { ...FILTER_OPTIONS, days: ['2000-01-01'] };
+    const counts = facetCounts(all, f({ gt: ['match'] }), options);
+    expect(counts.review).toMatchObject({ ok: 1, unreviewed: 1, bad_data: 0 });
+    // within its own category a chip counts as if it were the only one chosen
+    expect(counts.gt).toMatchObject({ match: 2, mismatch: 1 });
+    expect(counts.days).toEqual({ '2000-01-01': 2 });
   });
 });
