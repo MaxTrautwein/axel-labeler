@@ -23,7 +23,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -133,6 +133,30 @@ class OpenResult:
     warnings: list[str] = field(default_factory=list)
     # False: a single frame's doc that is not written yet (written on its first save)
     exists: bool = True
+
+
+@dataclass
+class Activity:
+    """A long task (rescan, import, export) in progress, reported by `Store.health`."""
+
+    task: str
+    step: str = ""
+    done: int = 0
+    total: int = 0
+    started: float = field(default_factory=time.monotonic)
+
+    def step_to(self, step: str, total: int = 0) -> None:
+        self.step, self.done, self.total = step, 0, total
+
+    def as_dict(self) -> dict[str, Any]:
+        seconds = round(time.monotonic() - self.started, 1)
+        return {
+            "task": self.task,
+            "step": self.step,
+            "done": self.done,
+            "total": self.total,
+            "seconds": seconds,
+        }
 
 
 # ETag of a single frame's doc that has no label file yet; saving with it creates the file
@@ -250,13 +274,9 @@ def _entries(directory: Path | None) -> list[os.DirEntry]:
         return []
 
 
-def _scan(directory: Path | None, suffix: str) -> dict[str, os.DirEntry]:
-    """id -> entry for regular files `<id><suffix>` (temp files and invalid ids skipped)."""
-    return _pick(_entries(directory), suffix)
-
-
 def _pick(entries: list[os.DirEntry], suffix: str) -> dict[str, os.DirEntry]:
-    """`_scan` on a directory listing that is already there."""
+    """id -> entry for regular files `<id><suffix>` of a directory listing (temp files and invalid
+    ids skipped)."""
     out = {}
     for e in entries:
         name = e.name
@@ -291,14 +311,20 @@ def _scan_frame_files(directory: Path | None, suffix: str) -> dict[int, os.DirEn
     return out
 
 
-def _scan_frames(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
-    """(id, n) -> entry for files `<id>/frame_<n><suffix>` one level below `directory`.
+def _scan_frames(
+    subdirs: list[os.DirEntry], suffix: str, act: Activity | None = None
+) -> dict[Key, os.DirEntry]:
+    """(id, n) -> entry for files `<id>/frame_<n><suffix>` in the vehicle folders `subdirs`.
 
-    The subfolders are listed in parallel (one round trip to the share each).
+    The subfolders are listed in parallel (one round trip to the share each); `act` counts them.
     """
-    subdirs = _subdirs(directory)
+    act = act or Activity("")
+    act.total += len(subdirs)
+    listed = []
     with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
-        listed = list(pool.map(lambda d: _scan_frame_files(Path(d.path), suffix), subdirs))
+        for files in pool.map(lambda d: _scan_frame_files(Path(d.path), suffix), subdirs):
+            listed.append(files)
+            act.done += 1
     out = {}
     for d, files in zip(subdirs, listed, strict=True):
         for n, e in files.items():
@@ -306,17 +332,24 @@ def _scan_frames(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
     return out
 
 
-def _scan_items(directory: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
+def _scan_items(
+    directory: Path | None, suffix: str, act: Activity | None = None
+) -> dict[Key, os.DirEntry]:
     """Aggregate files `<id><suffix>` and frame files `<id>/frame_<n><suffix>`."""
-    out: dict[Key, os.DirEntry] = {(vid, None): e for vid, e in _scan(directory, suffix).items()}
-    return out | _scan_frames(directory, suffix)
+    entries = _entries(directory)  # one listing for the files and the vehicle folders
+    out: dict[Key, os.DirEntry] = {(vid, None): e for vid, e in _pick(entries, suffix).items()}
+    subdirs = [e for e in entries if ID_RE.match(e.name) and e.is_dir()]
+    return out | _scan_frames(subdirs, suffix, act)
 
 
-def _scan_days(root: Path | None, suffix: str) -> dict[Key, os.DirEntry]:
-    """`_scan_items` of every day folder of `root`, keyed `<day>/<id>`."""
+def _scan_days(
+    root: Path | None, suffix: str, act: Activity | None = None
+) -> dict[Key, os.DirEntry]:
+    """`_scan_items` of every day folder of `root`, keyed `<day>/<id>`; `act` counts the vehicle
+    folders listed."""
     out: dict[Key, os.DirEntry] = {}
     for d in _day_dirs(root):
-        for (vid, frame), e in _scan_items(Path(d.path), suffix).items():
+        for (vid, frame), e in _scan_items(Path(d.path), suffix, act).items():
             out[(f"{d.name}/{vid}", frame)] = e
     return out
 
@@ -396,6 +429,33 @@ class Store:
         self._stale: dict[Key, bool] = {}
         self._summaries: dict[str, VehicleSummary] = {}
         self._days: list[str] = []  # the day folders of pcd_dir
+        # long tasks per thread, read by `health()` without the lock (it answers during a scan)
+        self._tasks: dict[int, Activity] = {}
+        self.last_rescan_s: float | None = None
+
+    # --- long tasks -------------------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def task(self, name: str) -> Iterator[Activity]:
+        """Report a long task in `health()`. Nested (the rescan of an import): the outer one."""
+        tid = threading.get_ident()
+        outer = self._tasks.get(tid)
+        if outer is not None:
+            yield outer
+            return
+        act = self._tasks[tid] = Activity(name)
+        try:
+            yield act
+        finally:
+            del self._tasks[tid]
+
+    def _activity(self) -> Activity | None:
+        """The task of the calling thread, if it runs one."""
+        return self._tasks.get(threading.get_ident())
+
+    def activity(self) -> Activity | None:
+        """The longest-running task."""
+        return min(list(self._tasks.values()), key=lambda a: a.started, default=None)
 
     # --- setup / paths ----------------------------------------------------------------------
 
@@ -458,6 +518,7 @@ class Store:
         prelabel_ok = None if cfg.prelabel_dir is None else cfg.prelabel_dir.is_dir()
         export_ok = writable(cfg.export_dir)
         ok = pcd_ok and bool(labels_ok) and prelabel_ok is not False and export_ok is not False
+        act = self.activity()
         return {
             "ok": ok,
             "version": __version__,
@@ -467,16 +528,19 @@ class Store:
             "labels_dir_writable": labels_ok,
             "prelabel_dir": prelabel_ok,
             "export_dir_writable": export_ok,
+            "activity": act.as_dict() if act else None,
+            "last_rescan_s": self.last_rescan_s,
         }
 
     # --- index --------------------------------------------------------------------------------
 
     def rescan(self) -> None:
-        t0 = time.monotonic()
         cfg = self.cfg
-        with self.lock:
+        with self.lock, self.task("rescan") as act:
+            t0 = time.monotonic()
             log.info("rescan: listing PCDs in the day folders of %s", cfg.pcd_dir)
             days = _day_dirs(cfg.pcd_dir)
+            act.step_to("listing PCD folders", len(days))
             pcds: dict[str, os.DirEntry] = {}
             transform_files: dict[str, os.DirEntry] = {}
             for d in days:
@@ -484,6 +548,7 @@ class Store:
                 pcds |= {f"{d.name}/{v}": e for v, e in _pick(entries, PCD_SUFFIX).items()}
                 found = _pick(entries, TRANSFORM_SUFFIX).items()
                 transform_files |= {f"{d.name}/{v}": e for v, e in found}
+                act.done += 1
             seen: set[str] = set()
             log.info(
                 "rescan: %d day folders, %d PCDs, %d transform files",
@@ -497,16 +562,27 @@ class Store:
                 TRANSFORM_SUFFIX,
                 self._read_transform_info,
                 seen,
+                "transform files",
             )
             log.info("rescan: indexing label files in %s", cfg.labels_dir)
-            label_files = _scan_days(cfg.labels_dir, LABEL_SUFFIX)
-            labels = self._index(label_files, "L", LABEL_SUFFIX, self._read_label_info, seen)
+            act.step_to("listing label folders")
+            label_files = _scan_days(cfg.labels_dir, LABEL_SUFFIX, act)
+            labels = self._index(
+                label_files, "L", LABEL_SUFFIX, self._read_label_info, seen, "label files"
+            )
             if cfg.prelabel_dir is not None:
                 log.info("rescan: indexing prelabel files in %s", cfg.prelabel_dir)
-            prelabel_files = _scan_days(cfg.prelabel_dir, PRELABEL_SUFFIX)
+                act.step_to("listing prelabel folders")
+            prelabel_files = _scan_days(cfg.prelabel_dir, PRELABEL_SUFFIX, act)
             prelabels = self._index(
-                prelabel_files, "P", PRELABEL_SUFFIX, self._read_prelabel_info, seen
+                prelabel_files,
+                "P",
+                PRELABEL_SUFFIX,
+                self._read_prelabel_info,
+                seen,
+                "prelabel files",
             )
+            act.step_to("vehicles")
             self._cache.prune(seen)
             self._cache.save()
             self._days = [d.name for d in days]
@@ -520,12 +596,13 @@ class Store:
                     self._frame_labels.setdefault(vid, set()).add(frame)
             ids = self._pcd_ids | {vid for vid, _ in labels}
             self._summaries = {vid: self._summary((vid, None)) for vid in ids}
+            self.last_rescan_s = round(time.monotonic() - t0, 1)
         log.info(
             "rescan: %d vehicles, %d label / %d prelabel files in %.1f s",
             len(ids),
             len(labels),
             len(prelabels),
-            time.monotonic() - t0,
+            self.last_rescan_s,
         )
 
     def _index(
@@ -535,15 +612,22 @@ class Store:
         suffix: str,
         reader: Callable[[Path, Key], dict[str, Any]],
         seen: set[str],
+        what: str,
     ) -> dict[Key, dict[str, Any]]:
         """Info per item file: from the cache, files not in it are read in parallel.
 
         The files are stat-ed in parallel as well: the cache needs size and mtime of each.
+        `what` names the files in the progress of the running task.
         """
         out: dict[Key, dict[str, Any]] = {}
         todo: list[tuple[Key, str, os.stat_result, Path]] = []
+        act = self._activity() or Activity("")
+        act.step_to(f"checking {what}", len(items))
+        stats: list[os.stat_result | None] = []
         with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
-            stats = list(pool.map(_stat, items.values()))
+            for st in pool.map(_stat, items.values()):
+                stats.append(st)
+                act.done += 1
         for (key, entry), st in zip(items.items(), stats, strict=True):
             cache_key = f"{prefix}:{_rel(key, suffix)}"
             seen.add(cache_key)
@@ -558,12 +642,14 @@ class Store:
         if not todo:
             return out
         log.info("index: reading %d of %d %s files (not cached)", len(todo), len(items), suffix)
+        act.step_to(f"reading {what}", len(todo))
         t0 = time.monotonic()
         with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
             infos = pool.map(lambda t: reader(t[3], t[0]), todo)
             for i, ((key, cache_key, st, _), info) in enumerate(zip(todo, infos, strict=True), 1):
                 self._cache.put(cache_key, st, info)
                 out[key] = info
+                act.done = i
                 if i % PROGRESS_EVERY == 0:
                     log.info("index: read %d / %d %s files", i, len(todo), suffix)
         log.info("index: done in %.1f s", time.monotonic() - t0)
@@ -1142,22 +1228,25 @@ class Store:
 
     def import_all(self) -> dict[str, Any]:
         """Import every prelabel that has not been imported into an untouched label doc yet."""
-        self.rescan()
-        keys: list[Key] = [(s.id, None) for s in self.summaries()]
-        keys += sorted((k for k in self._prelabels if k[1] is not None), key=_sort_key)
-        imported, failed = 0, []
-        for vid, frame in keys:
-            s = self._summaries[vid] if frame is None else self._summary((vid, frame))
-            if s.label_state != "prelabel_available" or not s.has_pcd:
-                continue
-            try:
-                result = self.open(vid, frame)
-            except StoreError as exc:
-                failed.append({"id": vid, "frame_index": frame, "error": str(exc)})
-                continue
-            if result.doc.prelabel is not None:
-                imported += 1
-            else:
-                error = "; ".join(result.warnings)
-                failed.append({"id": vid, "frame_index": frame, "error": error})
+        with self.task("import_prelabels") as act:
+            self.rescan()
+            keys: list[Key] = [(s.id, None) for s in self.summaries()]
+            keys += sorted((k for k in self._prelabels if k[1] is not None), key=_sort_key)
+            act.step_to("importing prelabels", len(keys))
+            imported, failed = 0, []
+            for vid, frame in keys:
+                act.done += 1
+                s = self._summaries[vid] if frame is None else self._summary((vid, frame))
+                if s.label_state != "prelabel_available" or not s.has_pcd:
+                    continue
+                try:
+                    result = self.open(vid, frame)
+                except StoreError as exc:
+                    failed.append({"id": vid, "frame_index": frame, "error": str(exc)})
+                    continue
+                if result.doc.prelabel is not None:
+                    imported += 1
+                else:
+                    error = "; ".join(result.warnings)
+                    failed.append({"id": vid, "frame_index": frame, "error": error})
         return {"imported": imported, "failed": failed}

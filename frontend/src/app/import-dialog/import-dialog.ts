@@ -1,6 +1,7 @@
 import { Component, computed, inject, output, signal } from '@angular/core';
 
 import { Api, errorMessage } from '../core/api';
+import { AppState, formatDuration } from '../core/app-state';
 import { DialogShell } from '../core/dialog';
 import { EditorStore } from '../core/editor';
 import { Icon } from '../core/icon';
@@ -74,6 +75,7 @@ const SHOWN = 20;
             <li>Changed PCD: only <b>Bad data</b> comes over, as the review of the new labels.</li>
             <li>Nothing already reviewed or edited here is overwritten.</li>
           </ul>
+          <p class="small muted mb-0">It starts with a rescan{{ lastRescan() }}. Opening and saving wait until the import is done.</p>
           <div class="field">
             <label for="im-export" class="fw-bold">Export</label>
             @if (exports(); as list) {
@@ -105,9 +107,13 @@ const SHOWN = 20;
           }
         </div>
         <div class="modal-footer">
+          @if (app.status(); as st) {
+            <span class="task-status"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
+              <span class="task-progress">{{ st.progress }}</span></span>
+          }
           <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closed.emit()">Cancel</button>
           <button type="button" class="btn btn-sm btn-primary" (click)="run()" [disabled]="busy() || !chosen()">
-            <app-icon name="upload" />{{ busy() ? 'Importing…' : 'Import' }}
+            <app-icon name="upload" />{{ app.busy() === 'import' ? 'Importing…' : 'Import' }}
           </button>
         </div>
       }
@@ -125,6 +131,7 @@ const SHOWN = 20;
 export class ImportDialog {
   readonly closed = output<void>();
   readonly ed = inject(EditorStore);
+  readonly app = inject(AppState);
   private readonly api = inject(Api);
   private readonly vehicles = inject(VehicleStore);
   readonly shortId = shortId;
@@ -139,7 +146,13 @@ export class ImportDialog {
   readonly exports = signal<ExportInfo[] | null>(null);
   readonly loadError = signal<string | null>(null);
   readonly chosen = signal('');
-  readonly busy = signal(false);
+  /** A long task of this tab runs (this import, or one started before the dialog opened). */
+  readonly busy = computed(() => this.app.busy() !== null);
+  /** ` (the last one took 1 min 40 s)`. */
+  readonly lastRescan = computed(() => {
+    const s = this.app.health()?.last_rescan_s;
+    return s == null ? '' : ` (the last one took ${formatDuration(s)})`;
+  });
   readonly report = signal<ImportReport | null>(null);
   /** The skipped items per reason. */
   readonly groups = computed(() => {
@@ -174,18 +187,17 @@ export class ImportDialog {
 
   async run(): Promise<void> {
     if (!(await this.ed.save())) return;
-    this.busy.set(true);
-    try {
-      const report = await this.api.importExport(this.chosen());
-      this.report.set(report);
-      setTimeout(() => document.getElementById('im-done')?.focus()); // the Import button is gone
-      await this.vehicles.refresh();
-      // the open item may have been changed
-      if (this.ed.id() !== null && report.labels + report.reviews > 0) await this.ed.reloadFromDisk();
-    } catch (err) {
-      this.notify.error(`Import failed: ${errorMessage(err)}`);
-    } finally {
-      this.busy.set(false);
-    }
+    await this.app.track('import', async () => {
+      try {
+        const report = await this.api.importExport(this.chosen());
+        this.report.set(report);
+        setTimeout(() => document.getElementById('im-done')?.focus()); // the Import button is gone
+        await this.vehicles.refresh();
+        // the open item may have been changed
+        if (this.ed.id() !== null && report.labels + report.reviews > 0) await this.ed.reloadFromDisk();
+      } catch (err) {
+        this.notify.error(`Import failed: ${errorMessage(err)}`);
+      }
+    });
   }
 }

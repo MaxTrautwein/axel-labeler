@@ -6,8 +6,8 @@ import { filter, map } from 'rxjs';
 import { Api, errorMessage } from './core/api';
 import { Icon } from './core/icon';
 import { itemCommands, shortId } from './core/keys';
-import { AppState } from './core/app-state';
-import { ConfirmDialog, DialogShell } from './core/dialog';
+import { AppState, formatDuration } from './core/app-state';
+import { ConfirmDialog, ConfirmService, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
 import { ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
 import { ImportDialog } from './import-dialog/import-dialog';
@@ -32,8 +32,10 @@ export class App {
   private readonly vehicles = inject(VehicleStore);
   readonly ed = inject(EditorStore);
   private readonly router = inject(Router);
+  private readonly confirm = inject(ConfirmService);
 
-  readonly busy = signal(false);
+  /** A long task of this tab runs (the backend holds its lock). */
+  readonly busy = computed(() => this.app.busy() !== null);
   readonly exportOpen = signal(false);
   readonly importOpen = signal(false);
   readonly statuses = REVIEW_STATUSES;
@@ -86,13 +88,35 @@ export class App {
     void this.app.init();
   }
 
+  /** `The last rescan took 1 min 40 s.` (empty if none ran yet). */
+  private lastRescan(): string {
+    const s = this.app.health()?.last_rescan_s;
+    return s == null ? '' : `The last rescan took ${formatDuration(s)}.`;
+  }
+
   async rescan(): Promise<void> {
-    await this.vehicles.refresh(true);
-    await this.app.checkHealth();
+    const ok = await this.confirm.ask({
+      title: 'Rescan the share?',
+      text: `Reads the PCD, label and prelabel folders again. Opening and saving wait until it is done. ${this.lastRescan()}`,
+      confirm: 'Rescan',
+    });
+    if (!ok) return;
+    await this.app.track('rescan', () => this.vehicles.refresh(true));
   }
 
   async importPrelabels(): Promise<void> {
-    this.busy.set(true);
+    const ok = await this.confirm.ask({
+      title: 'Import all prelabels?',
+      text:
+        'Creates a label file for every vehicle and frame that has a prelabel but no label yet. Existing label files ' +
+        `stay as they are. It starts with a rescan, during which opening and saving wait. ${this.lastRescan()}`,
+      confirm: 'Import',
+    });
+    if (!ok) return;
+    await this.app.track('import_prelabels', () => this.runImportPrelabels());
+  }
+
+  private async runImportPrelabels(): Promise<void> {
     try {
       const r = await this.api.importPrelabels();
       this.notify.info(`Imported ${r.imported} prelabel(s)` + (r.failed.length ? `, ${r.failed.length} failed` : ''));
@@ -103,22 +127,19 @@ export class App {
       await this.vehicles.refresh();
     } catch (err) {
       this.notify.error(`Import failed: ${errorMessage(err)}`);
-    } finally {
-      this.busy.set(false);
     }
   }
 
   async runExport(): Promise<void> {
     if (!(await this.ed.save())) return;
-    this.busy.set(true);
-    try {
-      this.exportResult.set(await this.api.export(this.exportStatuses()));
-      setTimeout(() => document.getElementById('ex-done')?.focus()); // the Export button is gone
-    } catch (err) {
-      this.notify.error(`Export failed: ${errorMessage(err)}`);
-    } finally {
-      this.busy.set(false);
-    }
+    await this.app.track('export', async () => {
+      try {
+        this.exportResult.set(await this.api.export(this.exportStatuses()));
+        setTimeout(() => document.getElementById('ex-done')?.focus()); // the Export button is gone
+      } catch (err) {
+        this.notify.error(`Export failed: ${errorMessage(err)}`);
+      }
+    });
   }
 
   toggleExportStatus(status: ReviewStatus, on: boolean): void {

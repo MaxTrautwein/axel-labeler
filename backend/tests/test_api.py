@@ -33,7 +33,8 @@ def test_startup_logs(cfg, vehicle, caplog):
 
 
 def test_health_and_config(client):
-    assert client.get("/api/health").json()["ok"]
+    health = client.get("/api/health").json()
+    assert health["ok"] and health["activity"] is None and health["last_rescan_s"] >= 0
     assert client.get("/api/config").json()["gt_tolerance_m"] == 0.1
 
 

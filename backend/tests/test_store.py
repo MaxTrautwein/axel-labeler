@@ -19,6 +19,7 @@ from conftest import (
     write_pcd,
 )
 
+from axel_labler import store as store_module
 from axel_labler.fsio import sha256_file
 from axel_labler.model import LabelDoc, LabelEdit, ReviewEdit
 from axel_labler.store import (
@@ -208,6 +209,26 @@ def test_import_all(store, prelabel, dirs):
     assert result["imported"] == 1 and result["failed"] == []
     assert store.summary(KEY).label_state == "prelabeled"
     assert store.summary(f"{DAY}/veh-0002").label_state == "none"
+
+
+def test_health_reports_the_running_task(store, prelabel, monkeypatch):
+    seen = []
+    real_stat = store_module._stat
+
+    def spy(entry):
+        seen.append(store.health()["activity"])
+        return real_stat(entry)
+
+    monkeypatch.setattr(store_module, "_stat", spy)
+    store.rescan()
+    running = {(a["task"], a["step"], a["total"]) for a in seen}
+    assert ("rescan", "checking prelabel files", 1) in running
+    assert store.health()["activity"] is None
+    assert store.health()["last_rescan_s"] >= 0
+    seen.clear()
+    store.import_all()  # its rescan reports as part of the import
+    assert seen and {a["task"] for a in seen} == {"import_prelabels"}
+    assert store.health()["activity"] is None
 
 
 def test_raw_pcds_and_tmp_files_ignored(store, dirs, vehicle):

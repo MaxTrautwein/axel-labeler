@@ -10,15 +10,22 @@
     <span class="c-badge c-badge--warning c-badge--icon problem"><app-icon name="alert-triangle" />{{ p }}</span>
   }
   <span class="flex-grow-1"></span>
-  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="rescan()"
-    title="Re-read the folders on the share (there is no file watching)"><app-icon name="refresh" />Rescan</button>
+  <span class="task-status" role="status">
+    @if (app.status(); as st) {
+      <span class="spinner" aria-hidden="true"></span>
+      <span>{{ st.text }}</span>
+      @if (st.progress) { <span class="task-progress" aria-hidden="true">{{ st.progress }}</span> }
+    }
+  </span>
+  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="rescan()" [disabled]="busy()"
+    title="Re-read the folders on the share (there is no file watching)"><app-icon name="refresh" />{{ app.busy() === 'rescan' ? 'Rescanning…' : 'Rescan' }}</button>
   @if (app.config().prelabel_enabled) {
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="importPrelabels()" [disabled]="busy()"
-      title="Import all prelabel files that are not imported yet">Import prelabels</button>
+      title="Import all prelabel files that are not imported yet">{{ app.busy() === 'import_prelabels' ? 'Importing prelabels…' : 'Import prelabels' }}</button>
   }
   @if (app.config().export_enabled) {
-    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)"><app-icon name="download" />Export…</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="importOpen.set(true)"
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export…</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="importOpen.set(true)" [disabled]="busy()"
       title="Take the labels of an earlier export over, e.g. after switching to fresh folders"><app-icon name="upload" />Import…</button>
   }
   <button type="button" class="btn btn-sm btn-outline-secondary" (click)="app.shortcutsOpen.set(true)" title="Keyboard shortcuts (?)">
@@ -87,6 +94,10 @@
         }
       </div>
       <div class="modal-footer">
+        @if (app.status(); as st) {
+          <span class="task-status"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
+            <span class="task-progress">{{ st.progress }}</span></span>
+        }
         <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>
         <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy() || !exportStatuses().length">
           <app-icon name="download" />{{ busy() ? 'Exporting…' : 'Export' }}

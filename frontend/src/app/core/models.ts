@@ -100,6 +100,21 @@ export interface Health {
   labels_dir_writable: boolean | null;
   prelabel_dir: boolean | null;
   export_dir_writable: boolean | null;
+  /** The long task (rescan, import, export) the backend is running, if any. */
+  activity: Activity | null;
+  /** Duration of the last rescan in seconds (null before the first one). */
+  last_rescan_s: number | null;
+}
+
+export type TaskName = 'rescan' | 'import_prelabels' | 'import' | 'export';
+
+/** Progress of a long task: `step` with `done` of `total` (total 0: no count). */
+export interface Activity {
+  task: TaskName;
+  step: string;
+  done: number;
+  total: number;
+  seconds: number;
 }
 
 export interface DepthFit {

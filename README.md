@@ -75,6 +75,10 @@ ignored. The app shows all days at once. The labels go to the day folder of thei
 - The app was built with a share in mind:
   - Files are written to a temp file and renamed into place, with retries.
   - Nothing relies on file watching, locks or modification times; use **Rescan** after files change.
+    A rescan reads every folder again and can take a while. Opening and saving wait until it is
+    done. That is why **Rescan** and **Import prelabels** ask first and say how long the last rescan
+    took. While a rescan, import or export runs, the top bar shows its step and progress
+    (`/api/health` reports it), and the buttons that start another one are off.
   - The directory index is cached on a local volume.
 - The top bar shows problems such as a missing directory or missing write permission.
 

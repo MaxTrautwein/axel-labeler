@@ -8,7 +8,11 @@ Open points from the redesign (Clear design system, compact variant) for later U
   review status of aggregates only, not of their single frames. A dry run of the export (or the
   per-status counts in `/api/vehicles`) would allow it.
 - **Import count.** "Import prelabels" has no count for the same reason: prelabels of single frames
-  are not in the summaries.
+  are not in the summaries. (Its confirmation and progress are there: `/api/health` reports the
+  running task.)
+- **Progress in other tabs.** Only the tab that started a rescan, import or export polls its
+  progress. Another tab sees it only at its next health check, while its own opening and saving
+  wait.
 
 ## Layout
 

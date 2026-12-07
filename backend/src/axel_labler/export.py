@@ -53,7 +53,7 @@ def run_export(
     if cfg.export_dir is None:
         raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
     statuses: list[ReviewStatus] = list(dict.fromkeys(review_statuses or ["ok"]))
-    with store.lock:
+    with store.lock, store.task("export") as act:
         store.rescan()
         created = utc_now()
         stamp = created.strftime("%Y%m%d-%H%M%S")
@@ -68,7 +68,10 @@ def run_export(
         items: list[ExportItem] = []
         skipped: list[ExportSkipped] = []
         # aggregates and single frames alike; each item has its own review
-        for key, frame in store.label_keys(set(statuses)):
+        keys = store.label_keys(set(statuses))
+        act.step_to("copying label files", len(keys))
+        for key, frame in keys:
+            act.done += 1
             day, vid = split_key(key)
             path = store.label_path(key, frame)
             try:
@@ -236,9 +239,11 @@ def run_import(store: Store, folder: Path) -> ImportReport:
     """
     data = read_manifest(folder)
     report = ImportReport()
-    with store.lock:
+    with store.lock, store.task("import") as act:
         store.rescan()
+        act.step_to("taking over labels", len(data["items"]))
         for item, day in zip(data["items"], _item_days(data), strict=True):
+            act.done += 1
             item = item if isinstance(item, dict) else {}
             vid, frame = item.get("vehicle_id"), item.get("frame_index")
             frame_ok = frame is None or (type(frame) is int and frame >= 0)

@@ -277,3 +277,15 @@ kbd {
 .modal-backdrop { --bs-backdrop-opacity: 0.6; }
 .dlg-title { margin: 0; font-size: 20px; line-height: 28px; }
 .btn.ghost { --bs-btn-border-color: transparent; --bs-btn-bg: transparent; --bs-btn-hover-border-color: transparent; }
+
+/* a running long task (rescan, import, export) and how far it is: top bar, export and import dialogs */
+.task-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.task-progress { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* in a dialog: a row of its own above the buttons */
+.modal-footer > .task-status { flex: 1 0 100%; }
+.spinner {
+  flex: none; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
