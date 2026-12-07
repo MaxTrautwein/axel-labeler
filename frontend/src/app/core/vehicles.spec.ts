@@ -68,10 +68,20 @@ describe('vehicle filter', () => {
   it('round-trips through URL parameters and drops unknown values', () => {
     const filter = f({ search: 'ab', review: ['unreviewed', 'not_ok'], flag: ['no_pcd'] });
     const params = filterToParams(filter);
-    expect(params).toEqual({ search: 'ab', class: null, review: 'unreviewed,not_ok', label: null, gt: null, flag: 'no_pcd' });
+    expect(params).toEqual({
+      search: 'ab', days: null, class: null, review: 'unreviewed,not_ok', label: null, gt: null, flag: 'no_pcd',
+    });
     expect(filterFromParams((k) => params[k] ?? null)).toEqual(filter);
     const old = { label: 'labeled', gt: 'match,nope,match', review: '' } as Record<string, string>;
     expect(filterFromParams((k) => old[k] ?? null)).toEqual(f({ gt: ['match'] }));
+  });
+
+  it('filters by day; the URL keeps only YYYY-MM-DD values', () => {
+    const a = vehicle('2000-01-01/a', { day: '2000-01-01' });
+    const b = vehicle('2000-01-02/b', { day: '2000-01-02' });
+    expect([a, b].filter((v) => matches(v, f({ days: ['2000-01-02'] }))).map((v) => v.id)).toEqual(['2000-01-02/b']);
+    expect(filterToParams(f({ days: ['2000-01-01', '2000-01-02'] }))['days']).toBe('2000-01-01,2000-01-02');
+    expect(filterFromParams((k) => (k === 'days' ? '2000-01-02,yesterday,2000-1-1' : null)).days).toEqual(['2000-01-02']);
   });
 });
 
@@ -125,5 +135,14 @@ describe('VehicleStore', () => {
     expect(store.hiddenNoPcd()).toBe(0);
     expect(store.filtered().map((v) => v.id)).toEqual(['b', 'd']);
     expect(store.facetCounts().review['ok']).toBe(1);
+  });
+
+  it('lists the days and counts them', () => {
+    expect(store.days()).toEqual(['2000-01-01']);
+    store.all.update((list) => [...list, vehicle('2000-01-02/e', { day: '2000-01-02' })]);
+    expect(store.days()).toEqual(['2000-01-01', '2000-01-02']);
+    expect(store.facetCounts().days).toEqual({ '2000-01-01': 2, '2000-01-02': 1 }); // a, c (b, d: no PCD)
+    store.filter.set(f({ days: ['2000-01-02'] }));
+    expect(store.filtered().map((v) => v.id)).toEqual(['2000-01-02/e']);
   });
 });

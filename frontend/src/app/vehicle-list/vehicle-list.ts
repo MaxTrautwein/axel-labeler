@@ -8,7 +8,6 @@ import { shortId } from '../core/keys';
 import {
   CLASS_SHORT,
   EMPTY_FILTER,
-  FILTER_OPTIONS,
   FilterCategory,
   REVIEW_ICON,
   REVIEW_TEXT,
@@ -31,11 +30,11 @@ interface Chip {
   title: string;
 }
 
-/** Filter groups in display order. */
-const CATEGORIES: readonly FilterCategory[] = ['review', 'label', 'gt', 'class', 'flag'];
+/** Filter groups in display order (Day only with more than one day). */
+const CATEGORIES: readonly FilterCategory[] = ['days', 'review', 'label', 'gt', 'class', 'flag'];
 
 const CATEGORY_LABEL: Record<FilterCategory, string> = {
-  review: 'Review', label: 'Labels', gt: 'Ground truth', class: 'Vehicle class', flag: 'Flags',
+  days: 'Day', review: 'Review', label: 'Labels', gt: 'Ground truth', class: 'Vehicle class', flag: 'Flags',
 };
 
 const LABEL_BADGE: Record<LabelState, Badge> = {
@@ -111,8 +110,8 @@ function badgesOf(v: VehicleSummary): Badge[] {
         </button>
         @if (!filtersOpen()) {
           @for (a of activeChips(); track a.key) {
-            <button type="button" class="chip on" [attr.aria-label]="'Remove filter ' + a.label" [title]="'Remove filter ' + a.label"
-              (click)="toggle(a.c, a.value)">{{ a.text }}<app-icon name="x" [size]="14" /></button>
+            <button type="button" class="chip on" [class.day]="a.c === 'days'" [attr.aria-label]="'Remove filter ' + a.label"
+              [title]="'Remove filter ' + a.label" (click)="toggle(a.c, a.value)">{{ a.text }}<app-icon name="x" [size]="14" /></button>
           }
         }
         @if (active()) {
@@ -121,16 +120,16 @@ function badgesOf(v: VehicleSummary): Badge[] {
       </div>
       @if (filtersOpen()) {
         <div id="vl-groups" class="groups">
-          @for (c of categories; track c) {
+          @for (c of categories(); track c) {
             <div class="group" role="group" [attr.aria-labelledby]="'vl-cat-' + c">
               <span class="gname" [id]="'vl-cat-' + c">{{ categoryLabel[c] }}</span>
               <div class="chips">
-                @for (value of options[c]; track value) {
-                  @let chip = chips[c + ':' + value];
+                @for (value of store.options()[c]; track value) {
+                  @let chip = chipOf(c, value);
                   @let n = store.facetCounts()[c][value];
                   @let on = isOn(c, value);
-                  <button type="button" class="chip" [class.on]="on" [class.empty]="n === 0" [attr.aria-pressed]="on" [title]="chip.title"
-                    (click)="toggle(c, value)">
+                  <button type="button" class="chip" [class.on]="on" [class.empty]="n === 0" [class.day]="c === 'days'" [attr.aria-pressed]="on"
+                    [title]="chip.title" (click)="toggle(c, value)">
                     @if (on) { <app-icon name="check" [size]="14" [stroke]="2.5" /> }{{ chip.text }}<span class="n">{{ fmt(n) }}</span>
                   </button>
                 }
@@ -167,6 +166,8 @@ function badgesOf(v: VehicleSummary): Badge[] {
               @for (b of r.badges; track $index) {
                 <span class="c-badge c-badge--{{ b.tone }}">{{ b.text }}</span>
               }
+              <!-- the day goes under the axle info: the first line has no room for it in the narrow column -->
+              @if (showDay()) { <span class="day small muted mono"><span class="visually-hidden">Day </span>{{ v.day }}</span> }
             </span>
           </button>
           <!-- the open vehicle unfolds into its aggregate and single frames -->
@@ -243,6 +244,8 @@ function badgesOf(v: VehicleSummary): Badge[] {
     .chip.on { background: var(--bg-sel); border-color: var(--accent); font-weight: 700; }
     .chip.empty:not(.on) { opacity: 0.6; }
     .chip .n { font: 12px var(--mono); color: var(--muted); }
+    /* dates keep the chip font, with tabular figures so the chips line up; never broken at a hyphen */
+    .chip.day { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .count { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
     .count b { color: var(--fg); }
     .list { position: relative; flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); }
@@ -256,6 +259,8 @@ function badgesOf(v: VehicleSummary): Badge[] {
     .row[aria-current='true'], .sub[aria-current='true'] { background: var(--bg-sel); }
     .line { display: flex; align-items: center; gap: 8px; }
     .badges { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 24px; }
+    /* right-aligned under the axle info; on a line of its own (still right) when the badges fill theirs */
+    .badges .day { margin-left: auto; align-self: center; white-space: nowrap; }
     .tree { background: var(--bg); padding: 4px 0; border-bottom: 1px solid var(--border); }
     .sub { align-items: center; gap: 8px; padding: 5px 12px 5px 36px; }
     .sub[aria-current='true'] { box-shadow: inset 3px 0 0 var(--accent); font-weight: 700; }
@@ -278,8 +283,12 @@ export class VehicleList {
   readonly filterChange = output<VehicleFilter>();
 
   readonly shortId = shortId;
-  readonly categories = CATEGORIES;
-  readonly options = FILTER_OPTIONS as Record<FilterCategory, readonly string[]>;
+  /** The filter groups shown: Day only if there is more than one day (or a day is chosen). */
+  readonly categories = computed(() =>
+    CATEGORIES.filter((c) => c !== 'days' || this.store.days().length > 1 || this.store.filter().days.length > 0),
+  );
+  /** Rows show their day when the list has more than one. */
+  readonly showDay = computed(() => this.store.days().length > 1);
   readonly categoryLabel = CATEGORY_LABEL;
   readonly chips = CHIPS;
   readonly reviewIcon = REVIEW_ICON;
@@ -294,7 +303,7 @@ export class VehicleList {
     const f = this.store.filter();
     return CATEGORIES.flatMap((c) =>
       (f[c] as readonly string[]).map((value) => {
-        const text = CHIPS[`${c}:${value}`].text;
+        const text = this.chipOf(c, value).text;
         return { key: `${c}:${value}`, c, value, text, label: `${CATEGORY_LABEL[c]}: ${text}` };
       }),
     );
@@ -332,6 +341,11 @@ export class VehicleList {
   active(): boolean {
     const f = this.store.filter();
     return !!f.search || CATEGORIES.some((c) => f[c].length > 0);
+  }
+
+  /** Words of a chip; a day is its own word. */
+  chipOf(c: FilterCategory, value: string): Chip {
+    return c === 'days' ? { text: value, title: `Recorded on ${value}` } : CHIPS[`${c}:${value}`];
   }
 
   isOn(c: FilterCategory, value: string): boolean {

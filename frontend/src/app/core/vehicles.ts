@@ -38,6 +38,8 @@ export function classOf(v: VehicleSummary): VehicleClass {
 /** Chip filters: values within a category are OR-ed, categories are AND-ed; empty = all. */
 export interface VehicleFilter {
   search: string;
+  /** Day folders `YYYY-MM-DD` (URL parameter `days`: not `day`, which is the route's). */
+  days: string[];
   class: VehicleClass[];
   review: ReviewStatus[];
   label: LabelState[];
@@ -46,9 +48,13 @@ export interface VehicleFilter {
 }
 
 export type FilterCategory = Exclude<keyof VehicleFilter, 'search'>;
+/** Categories with a fixed set of values; the days are those of the vehicles. */
+export type FixedCategory = Exclude<FilterCategory, 'days'>;
 
-/** Allowed values per category, in display order. */
-export const FILTER_OPTIONS: { [C in FilterCategory]: readonly VehicleFilter[C][number][] } = {
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Allowed values per fixed category, in display order. */
+export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][number][] } = {
   class: [...VEHICLE_CLASSES, 'none'],
   review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
@@ -56,9 +62,9 @@ export const FILTER_OPTIONS: { [C in FilterCategory]: readonly VehicleFilter[C][
   flag: ['lift', 'frames', 'stale', 'prelabel_updated', 'error', 'no_pcd'],
 };
 
-export const FILTER_CATEGORIES = Object.keys(FILTER_OPTIONS) as FilterCategory[];
+export const FILTER_CATEGORIES: FilterCategory[] = ['days', ...(Object.keys(FILTER_OPTIONS) as FixedCategory[])];
 
-export const EMPTY_FILTER: VehicleFilter = { search: '', class: [], review: [], label: [], gt: [], flag: [] };
+export const EMPTY_FILTER: VehicleFilter = { search: '', days: [], class: [], review: [], label: [], gt: [], flag: [] };
 
 function gtMatches(v: VehicleSummary, g: GtFilter): boolean {
   if (g === 'mismatch') return v.gt_state === 'count_mismatch' || v.gt_state === 'gap_mismatch';
@@ -80,6 +86,7 @@ function flagMatches(v: VehicleSummary, f: Flag): boolean {
 export function matches(v: VehicleSummary, f: VehicleFilter): boolean {
   if (!v.has_pcd && !f.flag.includes('no_pcd')) return false;
   if (f.search && !v.id.toLowerCase().includes(f.search.toLowerCase())) return false;
+  if (f.days.length && !f.days.includes(v.day)) return false;
   if (f.class.length && !f.class.includes(classOf(v))) return false;
   if (f.review.length && !f.review.includes(v.review_status)) return false;
   if (f.label.length && !f.label.includes(v.label_state)) return false;
@@ -91,13 +98,14 @@ export function matches(v: VehicleSummary, f: VehicleFilter): boolean {
 /** Filter from URL query parameters (comma-separated values; unknown values are dropped). */
 export function filterFromParams(get: (key: string) => string | null): VehicleFilter {
   const pick = <C extends FilterCategory>(c: C): VehicleFilter[C] => {
-    const allowed = FILTER_OPTIONS[c] as readonly string[];
-    const values = (get(c) ?? '').split(',').filter((x) => allowed.includes(x));
+    const fixed = c === 'days' ? null : (FILTER_OPTIONS[c as FixedCategory] as readonly string[]);
+    const ok = (x: string) => (fixed ? fixed.includes(x) : DAY_RE.test(x));
+    const values = (get(c) ?? '').split(',').filter(ok);
     return [...new Set(values)] as VehicleFilter[C];
   };
   return {
-    search: get('search') ?? '', class: pick('class'), review: pick('review'), label: pick('label'), gt: pick('gt'),
-    flag: pick('flag'),
+    search: get('search') ?? '', days: pick('days'), class: pick('class'), review: pick('review'), label: pick('label'),
+    gt: pick('gt'), flag: pick('flag'),
   };
 }
 
@@ -144,6 +152,12 @@ export class VehicleStore {
     return this.all().filter((v) => matches(v, f));
   });
   readonly withPcd = computed(() => this.all().filter((v) => v.has_pcd).length);
+  /** The day folders of the vehicles, in order. */
+  readonly days = computed(() => [...new Set(this.all().map((v) => v.day))].sort());
+  /** Values per filter category: the fixed ones, and the days present. */
+  readonly options = computed(
+    () => ({ ...FILTER_OPTIONS, days: this.days() }) as Record<FilterCategory, readonly string[]>,
+  );
   /** Vehicles without a PCD that the current filter hides. */
   readonly hiddenNoPcd = computed(() =>
     this.filter().flag.includes('no_pcd') ? 0 : this.all().length - this.withPcd(),
@@ -153,9 +167,10 @@ export class VehicleStore {
     const f = this.filter();
     const all = this.all();
     const counts = {} as Record<FilterCategory, Record<string, number>>;
+    const options = this.options();
     for (const c of FILTER_CATEGORIES) {
       counts[c] = {};
-      for (const value of FILTER_OPTIONS[c]) {
+      for (const value of options[c]) {
         const g = { ...f, [c]: [value] };
         counts[c][value] = all.reduce((n, v) => n + (matches(v, g) ? 1 : 0), 0);
       }

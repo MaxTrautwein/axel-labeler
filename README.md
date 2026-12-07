@@ -151,7 +151,8 @@ nginx proxies `/api`.
    last two. A later edit of the axles resets OK / Not OK to *unreviewed*; Bad data stays. Each frame
    is reviewed independently of its aggregate, so a good frame of a bad aggregate can still be OK.
 
-   **Filters** in the vehicle list unfolds chips for the review status, label state, ground-truth
+   **Filters** in the vehicle list unfolds chips for the day (when there is more than one day
+   folder; the rows then show their day too), the review status, label state, ground-truth
    match, vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = none or unknown)
    and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
    them). Each chip shows how many vehicles it would match. Chips in one group combine with *or*,
