@@ -53,7 +53,7 @@ cache) can take a while before the UI responds.
 
 | Variable | Meaning |
 |---|---|
-| `PCD_DIR` | Transformed PCDs: the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. |
+| `PCD_DIR` | Transformed PCDs: the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. If the folder is named after the recording day (`YYYY-MM-DD`), exports record that day. |
 | `PRELABEL_DIR` | Prelabel files from the prelabeler. Mounted read-only; it may stay empty. |
 | `LABELS_DIR` | Where the label files are written. |
 | `EXPORT_DIR` | Where exports are written. |
@@ -154,8 +154,9 @@ nginx proxies `/api`.
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
    - `labels/` with copies of the label files (frames under `labels/<uuid>/`)
 
-   Only label files with the chosen review status (default OK) are exported. Items whose PCD has
-   changed since labeling are skipped, and the manifest lists them.
+   Only label files with one of the chosen review statuses (default OK) are exported; the
+   manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
+   the manifest lists them.
 
 **Settings** (top bar) holds the defaults of the view, stored per browser: dark, light or the
 system's theme, colormap, point size (one for the aggregate, one for single frames), and the colour scale for lateral x and reflectivity: *auto* stretches
@@ -192,7 +193,7 @@ or overwrite it with your version.
 
 ```bash
 docker compose run --rm api axel-labler import-prelabels
-docker compose run --rm api axel-labler export --status ok   # or not_ok, bad_data, unreviewed
+docker compose run --rm api axel-labler export --status ok bad_data   # any of ok, not_ok, bad_data, unreviewed
 ```
 
 ## Development

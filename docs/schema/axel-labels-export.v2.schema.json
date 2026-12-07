@@ -1,20 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "axel-labels-export.v1.schema.json",
+  "$id": "axel-labels-export.v2.schema.json",
   "$defs": {
     "ExportFilter": {
       "additionalProperties": false,
       "properties": {
         "review_status": {
-          "default": "ok",
-          "enum": [
-            "unreviewed",
-            "ok",
-            "not_ok",
-            "bad_data"
-          ],
+          "description": "The review statuses of the exported label files.",
+          "items": {
+            "enum": [
+              "unreviewed",
+              "ok",
+              "not_ok",
+              "bad_data"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
           "title": "Review Status",
-          "type": "string"
+          "type": "array"
         }
       },
       "required": [
@@ -56,6 +60,18 @@
           "description": "`single_frame.selected` of the label file; null for the aggregate.",
           "title": "Selected"
         },
+        "day": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`YYYY-MM-DD` name of the PCD folder (the recording day); null if the folder is not named like a date.",
+          "title": "Day"
+        },
         "pcd": {
           "description": "Absolute (host) path of the PCD file.",
           "title": "Pcd",
@@ -64,6 +80,17 @@
         "labels": {
           "description": "Absolute (host) path of the exported label JSON copy.",
           "title": "Labels",
+          "type": "string"
+        },
+        "review_status": {
+          "description": "`review.status` of the label file.",
+          "enum": [
+            "unreviewed",
+            "ok",
+            "not_ok",
+            "bad_data"
+          ],
+          "title": "Review Status",
           "type": "string"
         },
         "axle_count": {
@@ -91,8 +118,10 @@
         "vehicle_id",
         "frame_index",
         "selected",
+        "day",
         "pcd",
         "labels",
+        "review_status",
         "axle_count",
         "lift_axle_count",
         "reviewed_at"
@@ -169,8 +198,8 @@
       "type": "string"
     },
     "format_version": {
-      "const": 1,
-      "default": 1,
+      "const": 2,
+      "default": 2,
       "title": "Format Version",
       "type": "integer"
     },

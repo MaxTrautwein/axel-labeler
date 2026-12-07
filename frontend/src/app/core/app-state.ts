@@ -12,6 +12,7 @@ export class AppState {
     max_depth_m: 0.8,
     prelabel_enabled: false,
     export_enabled: false,
+    day: null,
   });
   readonly health = signal<Health | null>(null);
   readonly healthError = signal<string | null>(null);

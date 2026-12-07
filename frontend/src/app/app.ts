@@ -8,7 +8,7 @@ import { Icon } from './core/icon';
 import { AppState } from './core/app-state';
 import { ConfirmDialog, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
-import { ExportResponse, ReviewStatus } from './core/models';
+import { ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
 import { Notify } from './core/notify';
 import { SettingsStore } from './core/settings';
 import { VehicleStore, filterToParams } from './core/vehicles';
@@ -33,7 +33,10 @@ export class App {
 
   readonly busy = signal(false);
   readonly exportOpen = signal(false);
-  readonly exportStatus = signal<ReviewStatus>('ok');
+  readonly statuses = REVIEW_STATUSES;
+  readonly statusText = REVIEW_STATUS_TEXT;
+  /** The review statuses to export, in the order of `statuses`. */
+  readonly exportStatuses = signal<ReviewStatus[]>(['ok']);
   readonly exportResult = signal<ExportResponse | null>(null);
   readonly skipReason: Record<string, string> = {
     stale_pcd: 'the PCD changed since it was labeled',
@@ -104,13 +107,20 @@ export class App {
     if (!(await this.ed.save())) return;
     this.busy.set(true);
     try {
-      this.exportResult.set(await this.api.export(this.exportStatus()));
+      this.exportResult.set(await this.api.export(this.exportStatuses()));
       setTimeout(() => document.getElementById('ex-done')?.focus()); // the Export button is gone
     } catch (err) {
       this.notify.error(`Export failed: ${errorMessage(err)}`);
     } finally {
       this.busy.set(false);
     }
+  }
+
+  toggleExportStatus(status: ReviewStatus, on: boolean): void {
+    const chosen = new Set(this.exportStatuses());
+    if (on) chosen.add(status);
+    else chosen.delete(status);
+    this.exportStatuses.set(this.statuses.filter((s) => chosen.has(s)));
   }
 
   beforeUnload(e: BeforeUnloadEvent): void {

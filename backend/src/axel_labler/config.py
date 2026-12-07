@@ -2,10 +2,19 @@
 
 import logging
 import os
+import posixpath
+import re
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 ENV_PREFIX = "AXEL_"
+DAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def folder_day(path: str | Path) -> str | None:
+    """The day `YYYY-MM-DD` a folder is named after (the recording day), None if it is not."""
+    name = posixpath.basename(str(path).rstrip("/"))
+    return name if DAY_RE.match(name) else None
 
 
 def setup_logging() -> None:
@@ -56,6 +65,11 @@ class Config:
             else:
                 out[f.name] = str(v)
         return cls(**out)  # type: ignore[arg-type]
+
+    @property
+    def pcd_day(self) -> str | None:
+        """The day of the PCD folder; only the host path has it when running in Docker."""
+        return folder_day(self.pcd_dir_host or self.pcd_dir.resolve())
 
     def with_overrides(self, **overrides: object) -> "Config":
         return replace(self, **{k: v for k, v in overrides.items() if v is not None})

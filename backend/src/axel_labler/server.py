@@ -57,7 +57,7 @@ class AutodepthResponse(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    review_status: ReviewStatus = "ok"
+    review_status: list[ReviewStatus] = Field(default_factory=lambda: ["ok"], min_length=1)
 
 
 class ExportResponse(BaseModel):
@@ -119,6 +119,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             "max_depth_m": cfg.max_depth_m,
             "prelabel_enabled": cfg.prelabel_dir is not None,
             "export_enabled": cfg.export_dir is not None,
+            "day": cfg.pcd_day,
         }
 
     @app.get("/api/vehicles")

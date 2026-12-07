@@ -12,6 +12,7 @@ LABEL_FORMAT = "axel-labels"
 PRELABEL_FORMAT = "axel-prelabel"
 EXPORT_FORMAT = "axel-labels-export"
 FORMAT_VERSION = 1
+EXPORT_FORMAT_VERSION = 2
 
 AxleType = Literal["axle", "lift_axle"]
 ReviewStatus = Literal["unreviewed", "ok", "not_ok", "bad_data"]
@@ -284,7 +285,11 @@ class VehicleSummary(BaseModel):
 
 
 class ExportFilter(Strict):
-    review_status: ReviewStatus = "ok"
+    review_status: list[ReviewStatus] = Field(
+        default_factory=lambda: ["ok"],
+        min_length=1,
+        description="The review statuses of the exported label files.",
+    )
 
 
 class ExportRoots(Strict):
@@ -302,8 +307,13 @@ class ExportItem(Strict):
         default=None,
         description="`single_frame.selected` of the label file; null for the aggregate.",
     )
+    day: str | None = Field(
+        description="`YYYY-MM-DD` name of the PCD folder (the recording day); null if the folder "
+        "is not named like a date."
+    )
     pcd: str = Field(description="Absolute (host) path of the PCD file.")
     labels: str = Field(description="Absolute (host) path of the exported label JSON copy.")
+    review_status: ReviewStatus = Field(description="`review.status` of the label file.")
     axle_count: int
     lift_axle_count: int
     reviewed_at: datetime | None
@@ -321,7 +331,7 @@ class ExportManifest(Strict):
     model_config = ConfigDict(title="AxelLabelsExport")
 
     format: Literal["axel-labels-export"] = EXPORT_FORMAT
-    format_version: Literal[1] = FORMAT_VERSION
+    format_version: Literal[2] = EXPORT_FORMAT_VERSION
     created_at: datetime
     labeler_version: str
     filter: ExportFilter
@@ -336,7 +346,7 @@ JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 SCHEMA_FILES: dict[str, type[BaseModel]] = {
     "axel-labels.v1.schema.json": LabelDoc,
     "axel-prelabel.v1.schema.json": PrelabelDoc,
-    "axel-labels-export.v1.schema.json": ExportManifest,
+    "axel-labels-export.v2.schema.json": ExportManifest,
 }
 
 

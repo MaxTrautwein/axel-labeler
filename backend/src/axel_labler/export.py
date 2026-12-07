@@ -24,10 +24,14 @@ def _host(configured: str | None, actual: Path) -> str:
     return (configured or str(actual.resolve())).rstrip("/") or "/"
 
 
-def run_export(store: Store, review_status: ReviewStatus = "ok") -> tuple[ExportManifest, Path]:
+def run_export(
+    store: Store, review_statuses: list[ReviewStatus] | None = None
+) -> tuple[ExportManifest, Path]:
+    """Export the label files with one of `review_statuses` (default: ok)."""
     cfg = store.cfg
     if cfg.export_dir is None:
         raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
+    statuses: list[ReviewStatus] = list(dict.fromkeys(review_statuses or ["ok"]))
     with store.lock:
         store.rescan()
         created = utc_now()
@@ -38,12 +42,13 @@ def run_export(store: Store, review_status: ReviewStatus = "ok") -> tuple[Export
             folder = cfg.export_dir / f"{stamp}-{n}"
         (folder / "labels").mkdir(parents=True)
         pcd_root = _host(cfg.pcd_dir_host, cfg.pcd_dir)
+        day = cfg.pcd_day
         export_root = posixpath.join(_host(cfg.export_dir_host, cfg.export_dir), folder.name)
 
         items: list[ExportItem] = []
         skipped: list[ExportSkipped] = []
         # aggregates and single frames alike; each item has its own review
-        for vid, frame in store.label_keys(review_status):
+        for vid, frame in store.label_keys(set(statuses)):
             path = store.label_path(vid, frame)
             try:
                 raw = path.read_bytes()
@@ -51,7 +56,7 @@ def run_export(store: Store, review_status: ReviewStatus = "ok") -> tuple[Export
             except (OSError, ValidationError):
                 skipped.append(ExportSkipped(vehicle_id=vid, frame_index=frame, reason="invalid"))
                 continue
-            if doc.review.status != review_status:
+            if doc.review.status not in statuses:
                 continue
             pcd = store.pcd_path(vid, frame)
             if not pcd.exists():
@@ -72,8 +77,10 @@ def run_export(store: Store, review_status: ReviewStatus = "ok") -> tuple[Export
                     vehicle_id=vid,
                     frame_index=sf.frame_index if sf else None,
                     selected=sf.selected if sf else None,
+                    day=day,
                     pcd=posixpath.join(pcd_root, pcd.relative_to(cfg.pcd_dir).as_posix()),
                     labels=posixpath.join(export_root, "labels", rel_label),
+                    review_status=doc.review.status,
                     axle_count=sum(1 for a in doc.axles if a.type == "axle"),
                     lift_axle_count=sum(1 for a in doc.axles if a.type == "lift_axle"),
                     reviewed_at=doc.review.reviewed_at,
@@ -82,7 +89,7 @@ def run_export(store: Store, review_status: ReviewStatus = "ok") -> tuple[Export
         manifest = ExportManifest(
             created_at=created,
             labeler_version=__version__,
-            filter=ExportFilter(review_status=review_status),
+            filter=ExportFilter(review_status=statuses),
             roots=ExportRoots(pcd=pcd_root, export=export_root),
             count=len(items),
             items=items,

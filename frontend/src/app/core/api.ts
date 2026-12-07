@@ -184,9 +184,9 @@ export class Api {
     return firstValueFrom(this.http.post<ImportResult>('/api/prelabels/import', {}));
   }
 
-  export(reviewStatus: ReviewStatus): Promise<ExportResponse> {
+  export(reviewStatuses: ReviewStatus[]): Promise<ExportResponse> {
     return firstValueFrom(
-      this.http.post<ExportResponse>('/api/export', { review_status: reviewStatus }),
+      this.http.post<ExportResponse>('/api/export', { review_status: reviewStatuses }),
     );
   }
 }

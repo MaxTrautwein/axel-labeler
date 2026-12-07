@@ -53,9 +53,16 @@ def main(argv: list[str] | None = None) -> None:
     imp = sub.add_parser("import-prelabels", help="import all not yet imported prelabel files")
     _add_dirs(imp)
 
-    exp = sub.add_parser("export", help="export labels with the given review status")
+    exp = sub.add_parser("export", help="export labels with the given review statuses")
     _add_dirs(exp)
-    exp.add_argument("--status", choices=get_args(ReviewStatus), default="ok")
+    exp.add_argument(
+        "--status",
+        nargs="+",
+        choices=get_args(ReviewStatus),
+        default=["ok"],
+        metavar="STATUS",
+        help=f"one or more of {', '.join(get_args(ReviewStatus))} (default: ok)",
+    )
 
     schema = sub.add_parser("schema", help="regenerate the JSON Schema files")
     schema.add_argument("--out", type=Path, default=DEFAULT_SCHEMA_DIR)

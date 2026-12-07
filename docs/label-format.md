@@ -6,7 +6,7 @@ export. It is the contract for every application that consumes the labels.
 | Artifact | File | JSON Schema |
 |---|---|---|
 | Label file, one per vehicle (aggregate) and per labeled single frame | `<vehicle_id>.axles.json`, `<vehicle_id>/frame_<n>.axles.json` | [`schema/axel-labels.v1.schema.json`](schema/axel-labels.v1.schema.json) |
-| Export manifest | `manifest.json` | [`schema/axel-labels-export.v1.schema.json`](schema/axel-labels-export.v1.schema.json) |
+| Export manifest (version 2) | `manifest.json` | [`schema/axel-labels-export.v2.schema.json`](schema/axel-labels-export.v2.schema.json) |
 | Prelabel input (embedded copy) | see [prelabel-format.md](prelabel-format.md) | [`schema/axel-prelabel.v1.schema.json`](schema/axel-prelabel.v1.schema.json) |
 
 Examples: [`examples/example.axles.json`](examples/example.axles.json) (aggregate),
@@ -202,26 +202,28 @@ export contains.
 An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
 
 - `labels/<vehicle_id>.axles.json`, `labels/<vehicle_id>/frame_<n>.axles.json` — byte-identical
-  copies of the label files with the chosen review status, aggregates and single frames alike (a
-  frozen snapshot)
-- `manifest.json` — the list of exported label files
+  copies of the label files with one of the chosen review statuses, aggregates and single frames
+  alike (a frozen snapshot)
+- `manifest.json` — the list of exported label files (`format_version` 2)
 
 ```json
 {
   "format": "axel-labels-export",
-  "format_version": 1,
+  "format_version": 2,
   "created_at": "2000-01-01T12:00:00.681094Z",
   "labeler_version": "0.1.0",
-  "filter": {"review_status": "ok"},
-  "roots": {"pcd": "/mnt/share/pcd", "export": "/mnt/share/export/20000101-120000"},
+  "filter": {"review_status": ["ok", "bad_data"]},
+  "roots": {"pcd": "/mnt/share/pcd/2000-01-01", "export": "/mnt/share/export/20000101-120000"},
   "count": 2,
   "items": [
     {
       "vehicle_id": "UUID",
       "frame_index": null,
       "selected": null,
-      "pcd": "/mnt/share/pcd/UUID.pcd",
+      "day": "2000-01-01",
+      "pcd": "/mnt/share/pcd/2000-01-01/UUID.pcd",
       "labels": "/mnt/share/export/20000101-120000/labels/UUID.axles.json",
+      "review_status": "ok",
       "axle_count": 3,
       "lift_axle_count": 1,
       "reviewed_at": "2000-01-01T12:00:00.679280Z"
@@ -230,8 +232,10 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
       "vehicle_id": "UUID",
       "frame_index": 1001,
       "selected": true,
-      "pcd": "/mnt/share/pcd/UUID/frame_1001.pcd",
+      "day": "2000-01-01",
+      "pcd": "/mnt/share/pcd/2000-01-01/UUID/frame_1001.pcd",
       "labels": "/mnt/share/export/20000101-120000/labels/UUID/frame_1001.axles.json",
+      "review_status": "bad_data",
       "axle_count": 3,
       "lift_axle_count": 1,
       "reviewed_at": "2000-01-01T12:10:00.512000Z"
@@ -241,8 +245,13 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
 }
 ```
 
+- `filter.review_status` lists the chosen review statuses; `items[].review_status` is the
+  `review.status` of each exported label file. **Consumers that want correct labels only take items
+  with `review_status: "ok"`.**
 - `items[].frame_index` / `items[].selected` are `single_frame.frame_index` / `.selected` of the
   label file, null for an aggregate.
+- `items[].day` is the name of the PCD folder if it is a date `YYYY-MM-DD` (the recording day; the
+  PCDs of one day are kept in a folder named after it), else null.
 - `items[].pcd` / `items[].labels` are absolute paths **as seen on the host** (not inside the
   container). `roots` gives the two base directories so a consumer with a different mount point can
   replace the prefix.
@@ -260,3 +269,7 @@ check `format` and `format_version` and reject unknown versions.
 Version 1 was extended compatibly with single frames (`single_frame`, the export's `frame_index` /
 `selected`) and the review status `bad_data`. Files written before stay valid; a consumer that
 only uses `status: "ok"` is not affected.
+
+The export manifest is at version 2 (label files stay at version 1): an export can take several
+review statuses. Version 1 manifests have a single string `filter.review_status` and no
+`items[].review_status` / `items[].day`; all their items have the status of the filter.

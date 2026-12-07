@@ -66,18 +66,17 @@
       </div>
     } @else {
       <div class="modal-body">
-        <p>Copies the label files (aggregates and single frames) with the chosen review status into a new folder and writes
-          <code>manifest.json</code> next to them.</p>
-        <div class="field">
-          <label for="ex-status" class="fw-bold">Review status</label>
-          <select id="ex-status" class="form-select form-select-sm" data-autofocus [value]="exportStatus()"
-            (change)="exportStatus.set($any($event.target).value)">
-            <option value="ok">OK</option>
-            <option value="not_ok">Not OK</option>
-            <option value="bad_data">Bad data</option>
-            <option value="unreviewed">Unreviewed</option>
-          </select>
-        </div>
+        <p>Copies the label files (aggregates and single frames) with the chosen review statuses into a new folder and
+          writes <code>manifest.json</code> next to them.</p>
+        <fieldset class="field">
+          <legend class="fw-bold">Review status</legend>
+          <div class="checks">
+            @for (s of statuses; track s) {
+              <label class="check"><input type="checkbox" [checked]="exportStatuses().includes(s)"
+                (change)="toggleExportStatus(s, $any($event.target).checked)" />{{ statusText[s] }}</label>
+            }
+          </div>
+        </fieldset>
         @if (ed.dirty()) {
           <div class="c-alert c-alert--info">
             <app-icon name="info" [size]="20" />
@@ -87,7 +86,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>
-        <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy()">
+        <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy() || !exportStatuses().length">
           <app-icon name="download" />{{ busy() ? 'Exporting…' : 'Export' }}
         </button>
       </div>

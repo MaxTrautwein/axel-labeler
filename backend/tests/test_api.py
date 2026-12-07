@@ -90,13 +90,15 @@ def test_export(client, dirs):
         )
     write_pcd(dirs["pcd"] / "veh-0002.pcd", make_points(seed=3))  # now stale
 
-    r = client.post("/api/export", json={"review_status": "ok"})
+    r = client.post("/api/export", json={"review_status": ["ok"]})
     assert r.status_code == 200
     manifest = r.json()["manifest"]
+    assert manifest["format_version"] == 2 and manifest["filter"] == {"review_status": ["ok"]}
     assert manifest["count"] == 1
     item = manifest["items"][0]
     assert item["pcd"] == f"/mnt/share/pcd/{VID}.pcd"
     assert item["labels"].startswith("/mnt/share/export/") and item["axle_count"] == 3
+    assert item["review_status"] == "ok" and item["day"] is None  # "pcd" is not a date
     assert manifest["skipped"] == [
         {"vehicle_id": "veh-0002", "frame_index": None, "reason": "stale_pcd"}
     ]
@@ -167,7 +169,7 @@ def test_export_with_frames(client, frames, dirs):
         assert r.status_code == 200
     write_pcd(frames / f"frame_{UNSELECTED}.pcd", make_points(seed=9))  # now stale
 
-    manifest = client.post("/api/export", json={"review_status": "ok"}).json()["manifest"]
+    manifest = client.post("/api/export", json={"review_status": ["ok"]}).json()["manifest"]
     assert manifest["count"] == 1  # the frame of a bad-data aggregate is exported on its own
     item = manifest["items"][0]
     assert (item["vehicle_id"], item["frame_index"], item["selected"]) == (VID, SELECTED, True)
@@ -182,8 +184,31 @@ def test_export_with_frames(client, frames, dirs):
         copied.read_bytes() == (dirs["labels"] / VID / f"frame_{SELECTED}.axles.json").read_bytes()
     )
 
-    bad = client.post("/api/export", json={"review_status": "bad_data"}).json()["manifest"]
+    bad = client.post("/api/export", json={"review_status": ["bad_data"]}).json()["manifest"]
     assert [(i["vehicle_id"], i["frame_index"]) for i in bad["items"]] == [(VID, None)]
+
+    both = {"review_status": ["bad_data", "ok"]}
+    mixed = client.post("/api/export", json=both).json()["manifest"]
+    assert mixed["filter"] == both
+    items = [(i["vehicle_id"], i["frame_index"], i["review_status"]) for i in mixed["items"]]
+    assert items == [(VID, None, "bad_data"), (VID, SELECTED, "ok")]
+
+
+def test_export_needs_a_status(client):
+    assert client.post("/api/export", json={"review_status": []}).status_code == 422
+    assert client.post("/api/export", json={"review_status": "ok"}).status_code == 422
+
+
+def test_export_day_from_pcd_folder(cfg, prelabel):
+    day_cfg = cfg.with_overrides(pcd_dir_host="/mnt/share/pcd/2000-01-01/")
+    client = TestClient(create_app(day_cfg))
+    assert client.get("/api/config").json()["day"] == "2000-01-01"
+    r = client.get(f"/api/vehicles/{VID}")
+    edit = {"axles": r.json()["doc"]["axles"], "review": {"status": "ok", "comment": ""}}
+    client.put(f"/api/vehicles/{VID}", json=edit, headers={"If-Match": r.headers["etag"]})
+    manifest = client.post("/api/export", json={}).json()["manifest"]
+    assert manifest["roots"]["pcd"] == "/mnt/share/pcd/2000-01-01"
+    assert [i["day"] for i in manifest["items"]] == ["2000-01-01"]
 
 
 def test_selected_frames_points(client, selected_frames):

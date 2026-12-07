@@ -6,13 +6,21 @@ import type {
   PrelabelAxle,
   Review,
 } from './generated/axel-labels.v1.schema';
-import type { AxelLabelsExport } from './generated/axel-labels-export.v1.schema';
+import type { AxelLabelsExport } from './generated/axel-labels-export.v2.schema';
 import type { AxelPrelabel } from './generated/axel-prelabel.v1.schema';
 
 export type { AxelLabels, AxelLabelsExport, AxelPrelabel, GroundTruth, LabelAxle, PrelabelAxle, Review };
 
 export type AxleType = LabelAxle['type'];
 export type ReviewStatus = Review['status'];
+/** The review statuses in the order of the review buttons, with their words. */
+export const REVIEW_STATUS_TEXT: Record<ReviewStatus, string> = {
+  ok: 'OK',
+  not_ok: 'Not OK',
+  bad_data: 'Bad data',
+  unreviewed: 'Unreviewed',
+};
+export const REVIEW_STATUSES = Object.keys(REVIEW_STATUS_TEXT) as ReviewStatus[];
 export type LabelState = 'none' | 'prelabel_available' | 'prelabeled' | 'edited';
 export type GtState = 'missing' | 'invalid' | 'count_mismatch' | 'gap_mismatch' | 'match';
 
@@ -77,6 +85,8 @@ export interface AppConfig {
   max_depth_m: number;
   prelabel_enabled: boolean;
   export_enabled: boolean;
+  /** `YYYY-MM-DD` name of the PCD folder (the recording day), null if it is not named like a date. */
+  day: string | null;
 }
 
 export interface Health {

@@ -654,11 +654,12 @@ class Store:
             return set()
         return {i for i in ids if isinstance(i, int) and not isinstance(i, bool)}
 
-    def label_keys(self, review_status: ReviewStatus) -> list[Key]:
-        """Items with a label file of this review status (invalid files count as unreviewed)."""
+    def label_keys(self, review_statuses: set[ReviewStatus]) -> list[Key]:
+        """Items with a label file of one of these review statuses (invalid files count as
+        unreviewed)."""
         with self.lock:
             labels = self._labels.items()
-            keys = [k for k, i in labels if i.get("review", "unreviewed") == review_status]
+            keys = [k for k, i in labels if i.get("review", "unreviewed") in review_statuses]
             return sorted(keys, key=_sort_key)
 
     def _refresh(self, key: Key, doc: LabelDoc | None = None) -> None:
