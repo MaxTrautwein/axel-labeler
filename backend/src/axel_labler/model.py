@@ -341,6 +341,36 @@ class ExportManifest(Strict):
     skipped: list[ExportSkipped]
 
 
+# --- import of an export folder (API payloads, not file formats) -------------------------------
+
+ImportSkipReason = Literal[
+    "other_day", "missing_pcd", "pcd_changed", "day_unknown", "already_labeled", "invalid"
+]
+
+
+class ExportInfo(BaseModel):
+    """An export folder in the export directory, from its manifest."""
+
+    name: str
+    created_at: str | None
+    format_version: int
+    review_status: list[str]
+    count: int
+    days: list[str] = Field(description="The days of the items (sorted, without unknown).")
+
+
+class ImportSkipped(BaseModel):
+    vehicle_id: str
+    frame_index: int | None = None
+    reason: ImportSkipReason
+
+
+class ImportReport(BaseModel):
+    labels: int = Field(default=0, description="Label files taken over (identical PCD).")
+    reviews: int = Field(default=0, description="Bad-data reviews taken over (PCD changed).")
+    skipped: list[ImportSkipped] = Field(default_factory=list)
+
+
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
 SCHEMA_FILES: dict[str, type[BaseModel]] = {

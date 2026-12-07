@@ -261,6 +261,10 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
   aggregate): `stale_pcd` (PCD changed since labeling), `missing_pcd`, `invalid` (label file does not
   validate).
 
+An export folder can be imported again into another labels folder (for example after the PCDs were
+regenerated): label files whose PCD is unchanged come over whole, of the others only `bad_data`
+reviews, matched by `day` and vehicle id. See the README, "Switching to fresh folders".
+
 ## 8. Versioning
 
 Any incompatible change increments `format_version` (and the schema file name). Consumers must

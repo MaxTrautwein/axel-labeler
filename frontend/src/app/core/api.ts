@@ -6,9 +6,11 @@ import {
   AppConfig,
   Bounds,
   DepthFit,
+  ExportInfo,
   ExportResponse,
   FrameSet,
   Health,
+  ImportReport,
   ImportResult,
   LabelEdit,
   Points,
@@ -188,5 +190,15 @@ export class Api {
     return firstValueFrom(
       this.http.post<ExportResponse>('/api/export', { review_status: reviewStatuses }),
     );
+  }
+
+  /** The export folders in the export directory, newest first. */
+  exports(): Promise<ExportInfo[]> {
+    return firstValueFrom(this.http.get<ExportInfo[]>('/api/exports'));
+  }
+
+  /** Take the export folder `name` over into the current labels folder. */
+  importExport(name: string): Promise<ImportReport> {
+    return firstValueFrom(this.http.post<ImportReport>(`/api/exports/${encodeURIComponent(name)}/import`, {}));
   }
 }

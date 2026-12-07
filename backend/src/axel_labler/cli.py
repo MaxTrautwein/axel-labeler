@@ -1,4 +1,4 @@
-"""Command line: serve | import-prelabels | export | schema."""
+"""Command line: serve | import-prelabels | export | import-labels | schema."""
 
 import argparse
 import json
@@ -64,6 +64,14 @@ def main(argv: list[str] | None = None) -> None:
         help=f"one or more of {', '.join(get_args(ReviewStatus))} (default: ok)",
     )
 
+    imp_labels = sub.add_parser(
+        "import-labels", help="take the label files of an export folder over (see the README)"
+    )
+    _add_dirs(imp_labels)
+    imp_labels.add_argument(
+        "folder", type=Path, help="an export folder; a bare name is one in the export directory"
+    )
+
     schema = sub.add_parser("schema", help="regenerate the JSON Schema files")
     schema.add_argument("--out", type=Path, default=DEFAULT_SCHEMA_DIR)
 
@@ -103,3 +111,24 @@ def main(argv: list[str] | None = None) -> None:
         for s in manifest.skipped:
             frame = "" if s.frame_index is None else f" frame {s.frame_index}"
             log.warning("skipped %s%s: %s", s.vehicle_id, frame, s.reason)
+    elif args.cmd == "import-labels":
+        from axel_labler.export import export_folder, run_import
+        from axel_labler.store import StoreError
+
+        folder: Path = args.folder
+        try:
+            if len(folder.parts) == 1 and cfg.export_dir and (cfg.export_dir / folder).is_dir():
+                folder = export_folder(store, folder.name)
+            report = run_import(store, folder)
+        except StoreError as exc:
+            raise SystemExit(f"import failed: {exc}") from exc
+        log.info(
+            "took over %d label file(s) and %d bad-data review(s) from %s, skipped %d",
+            report.labels,
+            report.reviews,
+            folder,
+            len(report.skipped),
+        )
+        for s in report.skipped:
+            frame = "" if s.frame_index is None else f" frame {s.frame_index}"
+            log.info("skipped %s%s: %s", s.vehicle_id, frame, s.reason)

@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import ValidationError
@@ -45,6 +45,7 @@ from axel_labler.gt import compare
 from axel_labler.model import (
     Frame,
     GroundTruth,
+    ImportSkipReason,
     LabelAxle,
     LabelDoc,
     LabelEdit,
@@ -172,6 +173,14 @@ def unchanged_from_prelabel(doc: LabelDoc) -> bool:
             if theirs is not None and abs(ours - theirs) > EPS_M:
                 return False
     return True
+
+
+def untouched(doc: LabelDoc) -> bool:
+    """Nothing was done by hand: unreviewed, no comment, no axles or the prelabel's unchanged."""
+    review = doc.review
+    if review.status != "unreviewed" or review.comment:
+        return False
+    return not doc.axles or unchanged_from_prelabel(doc)
 
 
 class _FileCache:
@@ -955,6 +964,51 @@ class Store:
             doc.updated_at = utc_now()
             self._write_doc(doc)
             return self.open(vid, frame)
+
+    def take_over(
+        self, src: LabelDoc, days_known: bool
+    ) -> Literal["labels", "review"] | ImportSkipReason:
+        """Take over an exported label file into this labels folder (`export.run_import`).
+
+        The PCD is identical (same SHA-256): the whole label file, if the current one is untouched.
+        The PCD changed: only a bad-data review, and only if the item was matched by day as well as
+        by id (`days_known`) and the current label file is unreviewed. Nothing is overwritten.
+        Returns "labels", "review" or the reason the item was skipped.
+        """
+        key = key_of(src)
+        vid, frame = key
+        if not ID_RE.match(vid):
+            return "invalid"
+        with self.lock:
+            pcd = self.pcd_path(vid, frame)
+            if not pcd.is_file():
+                return "missing_pcd"
+            same_pcd = sha256_file(pcd) == src.pcd.sha256
+            if not same_pcd and src.review.status != "bad_data":
+                return "pcd_changed"
+            if not same_pcd and not days_known:
+                return "day_unknown"
+            try:
+                current = self.read_doc(vid, frame)
+            except InvalidError:
+                return "invalid"
+            if same_pcd:
+                if current is not None and not untouched(current):
+                    return "already_labeled"
+                doc = src.model_copy(deep=True)
+                doc.frame = Frame(transform=_read_json(self.transform_path(vid, frame)))
+                doc.single_frame = self._single_frame(key)
+                outcome: Literal["labels", "review"] = "labels"
+            else:
+                if current is not None and current.review.status != "unreviewed":
+                    return "already_labeled"
+                # a new label file is made as on opening the item (with its prelabel)
+                doc = self.open(vid, frame).doc
+                doc.review = src.review.model_copy()
+                outcome = "review"
+            doc.updated_at = utc_now()
+            self._write_doc(doc)
+            return outcome
 
     def points(self, vid: str, frame: int | None = None) -> np.ndarray:
         self.check_id(vid, frame)

@@ -10,9 +10,11 @@ from pydantic import BaseModel, Field
 
 from axel_labler import __version__
 from axel_labler.config import Config, setup_logging
-from axel_labler.export import run_export
+from axel_labler.export import export_folder, list_exports, run_export, run_import
 from axel_labler.model import (
+    ExportInfo,
     ExportManifest,
+    ImportReport,
     LabelDoc,
     LabelEdit,
     PrelabelDoc,
@@ -209,5 +211,14 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     def export(req: ExportRequest) -> ExportResponse:
         manifest, _folder = run_export(store, req.review_status)
         return ExportResponse(folder=manifest.roots.export, manifest=manifest)
+
+    @app.get("/api/exports")
+    def exports() -> list[ExportInfo]:
+        return list_exports(store)
+
+    @app.post("/api/exports/{name}/import")
+    def import_export(name: str) -> ImportReport:
+        """Take the export folder `name` over into the current labels folder."""
+        return run_import(store, export_folder(store, name))
 
     return app

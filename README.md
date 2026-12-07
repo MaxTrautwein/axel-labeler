@@ -53,7 +53,7 @@ cache) can take a while before the UI responds.
 
 | Variable | Meaning |
 |---|---|
-| `PCD_DIR` | Transformed PCDs: the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. If the folder is named after the recording day (`YYYY-MM-DD`), exports record that day. |
+| `PCD_DIR` | Transformed PCDs: the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. If the folder is named after the recording day (`YYYY-MM-DD`), exports record that day and the import matches vehicles by it. |
 | `PRELABEL_DIR` | Prelabel files from the prelabeler. Mounted read-only; it may stay empty. |
 | `LABELS_DIR` | Where the label files are written. |
 | `EXPORT_DIR` | Where exports are written. |
@@ -157,6 +157,23 @@ nginx proxies `/api`.
    Only label files with one of the chosen review statuses (default OK) are exported; the
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
    the manifest lists them.
+6. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
+   new PCD, prelabel and label folders, and carry the old results over with an export:
+   1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
+   2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
+      one.
+   3. **Import…** (top bar) lists the exports in `EXPORT_DIR`; pick one.
+
+   Items are matched by day (the name `YYYY-MM-DD` of the PCD folder; for older exports the last
+   folder of the manifest's `roots.pcd`), vehicle id and frame:
+   - **Unchanged PCD** (same SHA-256): the whole label file comes over (axles, review, prelabel
+     reference), whatever its status. Its `frame` / `single_frame` copies are refreshed from the
+     current PCD folder. If the new prelabel differs, the prelabel panel offers it as usual.
+   - **Changed PCD:** only **Bad data** comes over, as the review (status, comment, time) of the
+     current labels; the label file is created as on opening the item, with the new prelabel. This
+     needs a known day on both sides. Everything else is skipped (*PCD changed*).
+   - Nothing already reviewed or edited in the new folder is overwritten, so running the import
+     twice changes nothing. The result lists the skipped items with the reason.
 
 **Settings** (top bar) holds the defaults of the view, stored per browser: dark, light or the
 system's theme, colormap, point size (one for the aggregate, one for single frames), and the colour scale for lateral x and reflectivity: *auto* stretches
@@ -194,6 +211,7 @@ or overwrite it with your version.
 ```bash
 docker compose run --rm api axel-labler import-prelabels
 docker compose run --rm api axel-labler export --status ok bad_data   # any of ok, not_ok, bad_data, unreviewed
+docker compose run --rm api axel-labler import-labels 20000101-120000   # an export folder in EXPORT_DIR
 ```
 
 ## Development

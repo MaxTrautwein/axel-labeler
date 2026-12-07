@@ -116,6 +116,27 @@ export interface ExportResponse {
   manifest: AxelLabelsExport;
 }
 
+/** An export folder in the export directory, from its manifest (version 1 or 2). */
+export interface ExportInfo {
+  name: string;
+  created_at: string | null;
+  format_version: number;
+  review_status: string[];
+  count: number;
+  /** The days of its items, sorted, without unknown ones. */
+  days: string[];
+}
+
+export type ImportSkipReason = 'other_day' | 'missing_pcd' | 'pcd_changed' | 'day_unknown' | 'already_labeled' | 'invalid';
+
+export interface ImportReport {
+  /** Label files taken over whole (identical PCD). */
+  labels: number;
+  /** Bad-data reviews taken over onto a changed PCD. */
+  reviews: number;
+  skipped: { vehicle_id: string; frame_index: number | null; reason: ImportSkipReason }[];
+}
+
 export interface Bounds {
   xMin: number;
   xMax: number;

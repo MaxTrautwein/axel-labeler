@@ -18,6 +18,8 @@
   }
   @if (app.config().export_enabled) {
     <button type="button" class="btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)"><app-icon name="download" />Export…</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="importOpen.set(true)"
+      title="Take the labels of an earlier export over, e.g. after switching to fresh folders"><app-icon name="upload" />Import…</button>
   }
   <button type="button" class="btn btn-sm btn-outline-secondary" (click)="app.shortcutsOpen.set(true)" title="Keyboard shortcuts (?)">
     <app-icon name="keyboard" />Shortcuts <kbd>?</kbd>
@@ -72,7 +74,7 @@
           <legend class="fw-bold">Review status</legend>
           <div class="checks">
             @for (s of statuses; track s) {
-              <label class="check"><input type="checkbox" [checked]="exportStatuses().includes(s)"
+              <label class="check"><input type="checkbox" [attr.data-autofocus]="$first ? '' : null" [checked]="exportStatuses().includes(s)"
                 (change)="toggleExportStatus(s, $any($event.target).checked)" />{{ statusText[s] }}</label>
             }
           </div>
@@ -92,6 +94,10 @@
       </div>
     }
   </app-dialog>
+}
+
+@if (importOpen()) {
+  <app-import-dialog (closed)="importOpen.set(false)" />
 }
 
 @if (app.shortcutsOpen()) {

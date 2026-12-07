@@ -14,10 +14,9 @@
 .nav-main a[aria-current='page'] { background: var(--bg-sel); color: var(--accent); }
 .content { flex: 1; min-height: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; }
-.field select { max-width: 240px; }
-fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0; }
-fieldset.field legend { float: none; font-size: inherit; line-height: inherit; margin: 0; }
-.checks { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+/* Bootstrap's reboot already resets the fieldset; a legend is no flex item, so its margin stands in for the gap */
+fieldset.field legend { float: none; margin: 0 0 4px; font-size: inherit; }
+.checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .pathbox {
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--bg-hover);
 }

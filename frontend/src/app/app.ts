@@ -9,6 +9,7 @@ import { AppState } from './core/app-state';
 import { ConfirmDialog, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
 import { ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
+import { ImportDialog } from './import-dialog/import-dialog';
 import { Notify } from './core/notify';
 import { SettingsStore } from './core/settings';
 import { VehicleStore, filterToParams } from './core/vehicles';
@@ -16,7 +17,7 @@ import { ShortcutsDialog } from './workspace/shortcuts-dialog';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog],
+  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog, ImportDialog],
   host: {
     '(window:beforeunload)': 'beforeUnload($event)',
   },
@@ -33,6 +34,7 @@ export class App {
 
   readonly busy = signal(false);
   readonly exportOpen = signal(false);
+  readonly importOpen = signal(false);
   readonly statuses = REVIEW_STATUSES;
   readonly statusText = REVIEW_STATUS_TEXT;
   /** The review statuses to export, in the order of `statuses`. */
