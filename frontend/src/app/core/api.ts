@@ -159,15 +159,19 @@ export class Api {
     return firstValueFrom(this.http.post<DepthFit>(this.url(id, '/autodepth'), { y, z, radius }, { params }));
   }
 
-  /** `selectedFrames`: import the aggregate's selected-frames prelabel instead of its own. */
+  /**
+   * `selectedFrames`: import the aggregate's selected-frames prelabel instead of its own. `etag`: the
+   * label file as read (409 if it changed since); none: no check.
+   */
   async reimport(
-    id: string, frame: number | null, keepAxles: boolean, selectedFrames = false,
+    id: string, frame: number | null, keepAxles: boolean, selectedFrames = false, etag: string | null = null,
   ): Promise<WithEtag<VehicleResponse>> {
+    const headers = etag === null ? undefined : new HttpHeaders({ 'If-Match': etag });
     const r = await firstValueFrom(
       this.http.post<VehicleResponse>(
         this.url(id, '/reimport-prelabel'),
         { keep_axles: keepAxles, selected_frames: selectedFrames },
-        { params: this.params(frame), observe: 'response' },
+        { headers, params: this.params(frame), observe: 'response' },
       ),
     );
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };

@@ -326,3 +326,23 @@ def test_reimport_selected_prelabel(client, selected_frames, dirs):
         f"{url}/reimport-prelabel", params={"frame": SELECTED}, json={"selected_frames": True}
     )
     assert r.status_code == 422
+
+
+def test_reimport_checks_if_match(client, selected_frames, dirs):
+    url = f"/api/vehicles/{KEY}"
+    stale = client.get(url).headers["etag"]
+    path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(selected_prelabel_doc()))
+    body = {"selected_frames": True}
+    r = client.post(f"{url}/reimport-prelabel", json=body, headers={"If-Match": stale})
+    assert r.status_code == 200
+    # the label file changed since `stale` was read: refused, nothing written
+    current = r.headers["etag"]
+    r = client.post(f"{url}/reimport-prelabel", json={}, headers={"If-Match": stale})
+    assert r.status_code == 409
+    assert client.get(url).headers["etag"] == current
+    # back to the own prelabel with the current ETag
+    r = client.post(f"{url}/reimport-prelabel", json={}, headers={"If-Match": current})
+    assert r.status_code == 200
+    assert r.json()["doc"]["prelabel"]["document"]["pcd"]["file"] != "selected_frames.pcd"

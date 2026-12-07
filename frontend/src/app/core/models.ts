@@ -22,6 +22,19 @@ export const REVIEW_STATUS_TEXT: Record<ReviewStatus, string> = {
 };
 export const REVIEW_STATUSES = Object.keys(REVIEW_STATUS_TEXT) as ReviewStatus[];
 export type LabelState = 'none' | 'prelabel_available' | 'prelabeled' | 'edited';
+
+/** `own`: the item's prelabel file; `selected_frames`: the aggregate's selected-frames prelabel. */
+export type PrelabelSource = 'own' | 'selected_frames';
+
+/**
+ * Where the imported prelabel of a label file comes from: the item's own prelabel file, or (aggregate
+ * only) the prelabel of selected_frames.pcd. Null without an imported prelabel.
+ */
+export function prelabelSourceOf(doc: AxelLabels): PrelabelSource | null {
+  if (!doc.prelabel) return null;
+  const own = doc.single_frame != null || doc.prelabel.document.pcd.file !== 'selected_frames.pcd';
+  return own ? 'own' : 'selected_frames';
+}
 export type GtState = 'missing' | 'invalid' | 'count_mismatch' | 'gap_mismatch' | 'match';
 
 /** A label axle being edited; `key` is a client-side identity, never sent to the server. */

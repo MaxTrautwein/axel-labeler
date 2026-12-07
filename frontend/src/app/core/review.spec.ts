@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { Api } from './api';
-import { AxelLabels, FrameSet, LabelEdit, Points, ReviewStatus, VehicleSummary } from './models';
+import { AxelLabels, AxelPrelabel, FrameSet, LabelAxle, LabelEdit, Points, ReviewStatus, VehicleSummary, prelabelSourceOf } from './models';
 import { Notify } from './notify';
 import {
   BUILTIN_SCOPES,
@@ -34,9 +34,20 @@ describe('review actions', () => {
   it('names the scopes by their verdicts', () => {
     expect(BUILTIN_SCOPES.map(scopeText)).toEqual([
       '← Not OK · OK →',
+      '← Not OK · ↑ OK · SF prelabel + OK →',
       '← Bad data · Bad data: Incorrect GT →',
       '← Bad data · OK →',
     ]);
+  });
+
+  it('tells where the imported prelabel comes from', () => {
+    const doc = (file: string | null, frame: object | null = null) =>
+      ({ single_frame: frame, prelabel: file === null ? null : { document: { pcd: { file } } } }) as unknown as AxelLabels;
+    expect(prelabelSourceOf(doc(null))).toBeNull();
+    expect(prelabelSourceOf(doc('veh-0001.pcd'))).toBe('own');
+    expect(prelabelSourceOf(doc('selected_frames.pcd'))).toBe('selected_frames');
+    // a single frame's prelabel is always its own
+    expect(prelabelSourceOf(doc('selected_frames.pcd', { frame_index: 3 }))).toBe('own');
   });
 
   it('draws the close-ups from the selected frames, the side view as chosen', () => {
@@ -107,36 +118,70 @@ function summary(key: string, status: ReviewStatus): VehicleSummary {
 
 const pts = (count: number): Points => ({ data: new Float32Array(4 * count), count, bounds: {} as Points['bounds'] });
 
-const AXLES = [{ type: 'axle' as const, y: 9, z: 0.5, radius: 0.5, x_min: 0, x_max: 0.3, prelabel_index: null }];
+const axle = (y: number): LabelAxle => ({ type: 'axle', y, z: 0.5, radius: 0.5, x_min: 0, x_max: 0.3, prelabel_index: null });
+const AXLES = [axle(9)];
+/** The axles the selected-frames prelabel gives. */
+const SF_AXLES = [axle(9.1), axle(5)];
+const SF_PRELABEL = { pcd: { file: 'selected_frames.pcd' }, axles: SF_AXLES, ground_truth: null } as unknown as AxelPrelabel;
+
+type PrelabelFile = 'own' | 'selected_frames';
 
 /** A server in memory: label files with a counter as ETag. */
 class FakeApi {
   readonly calls: string[] = [];
   readonly edits: LabelEdit[] = [];
-  readonly files = new Map<string, { status: ReviewStatus; comment: string; etag: number }>();
+  readonly files = new Map<
+    string,
+    { status: ReviewStatus; comment: string; etag: number; axles: LabelAxle[]; source: PrelabelFile }
+  >();
   /** Keys whose PUT fails with 409. */
   readonly conflicts = new Set<string>();
   /** Keys without selected_frames.pcd (404), and keys whose selected frames fail (500). */
   readonly noFrames = new Set<string>();
   readonly badFrames = new Set<string>();
+  /** Keys with a selected-frames prelabel. */
+  readonly withSf = new Set<string>();
 
-  private file(key: string) {
-    if (!this.files.has(key)) this.files.set(key, { status: 'unreviewed', comment: '', etag: 1 });
+  file(key: string) {
+    if (!this.files.has(key)) this.files.set(key, { status: 'unreviewed', comment: '', etag: 1, axles: AXLES, source: 'own' });
     return this.files.get(key)!;
   }
 
   private doc(key: string): AxelLabels {
     const f = this.file(key);
-    return { vehicle_id: key, axles: AXLES, review: { status: f.status, comment: f.comment, reviewed_at: null } } as unknown as AxelLabels;
+    const file = f.source === 'selected_frames' ? 'selected_frames.pcd' : 'veh.pcd';
+    return {
+      vehicle_id: key, axles: f.axles, single_frame: null, prelabel: { document: { pcd: { file } } },
+      review: { status: f.status, comment: f.comment, reviewed_at: null },
+    } as unknown as AxelLabels;
+  }
+
+  private response(key: string) {
+    const f = this.file(key);
+    return {
+      body: {
+        doc: this.doc(key), summary: summary(key, f.status), vehicle: summary(key, f.status), stale: false,
+        prelabel_updated: false, warnings: [], selected_prelabel: this.withSf.has(key) ? SF_PRELABEL : null,
+      },
+      etag: `e${f.etag}`,
+    };
   }
 
   vehicle(key: string) {
     this.calls.push(`GET ${key}`);
+    return Promise.resolve(this.response(key));
+  }
+
+  /** Replaces the axles by the prelabel's; new axles reset the status (as the server does). */
+  reimport(key: string, _frame: null, _keep: false, selected: boolean, etag: string | null) {
+    const source: PrelabelFile = selected ? 'selected_frames' : 'own';
+    this.calls.push(`POST ${key} ${source} ${etag}`);
     const f = this.file(key);
-    return Promise.resolve({
-      body: { doc: this.doc(key), summary: summary(key, f.status), vehicle: summary(key, f.status), stale: false },
-      etag: `e${f.etag}`,
-    });
+    if (etag !== null && etag !== `e${f.etag}`) return Promise.reject(new HttpErrorResponse({ status: 409 }));
+    const axles = selected ? SF_AXLES : AXLES;
+    if (JSON.stringify(axles) !== JSON.stringify(f.axles)) f.status = 'unreviewed';
+    Object.assign(f, { source, axles, etag: f.etag + 1 });
+    return Promise.resolve(this.response(key));
   }
 
   points(key: string): Promise<Points> {
@@ -156,7 +201,7 @@ class FakeApi {
     this.edits.push(edit);
     const f = this.file(key);
     if (this.conflicts.has(key) || etag !== `e${f.etag}`) return Promise.reject(new HttpErrorResponse({ status: 409 }));
-    Object.assign(f, edit.review, { etag: f.etag + 1 });
+    Object.assign(f, edit.review, { axles: edit.axles, etag: f.etag + 1 });
     const s = summary(key, f.status);
     return Promise.resolve({ body: { doc: this.doc(key), summary: s, vehicle: s }, etag: `e${f.etag}` });
   }
@@ -246,7 +291,7 @@ describe('ReviewSession', () => {
   });
 
   it('chains the writes of one item in order', async () => {
-    session.begin('s', BUILTIN_SCOPES[1], [k(1), k(2)], null);
+    session.begin('s', findScope('bad-gt', [])!, [k(1), k(2)], null);
     await settle();
     session.verdict('right'); // bad data: Incorrect GT
     session.back();
@@ -284,6 +329,63 @@ describe('ReviewSession', () => {
     session.undo();
     await settle();
     expect(api.calls.filter((c) => c.startsWith('PUT'))).toEqual([`PUT ${k(1)} ok e1`, `PUT ${k(1)} ok e1`]);
+  });
+
+  it('uses the selected-frames prelabel, then accepts it; its undo puts the axles and the prelabel back', async () => {
+    const edited = [axle(8.95)];
+    api.withSf.add(k(1));
+    api.file(k(1)).axles = edited;
+    session.begin('s', findScope('sf-ok-notok', [])!, [k(1), k(2)], null);
+    await settle();
+    expect(session.canVerdict('right')).toBe(true);
+    session.verdict('right');
+    expect(session.last()).toMatchObject({ key: k(1), text: 'SF prelabel + OK', state: 'saving' });
+    await settle();
+    const writes = () => api.calls.filter((c) => !c.startsWith('GET') && !c.startsWith('PTS') && !c.startsWith('SF'));
+    expect(writes()).toEqual([`POST ${k(1)} selected_frames e1`, `PUT ${k(1)} ok e2`]);
+    expect(api.edits[0].axles).toEqual(SF_AXLES);
+    expect(api.file(k(1))).toMatchObject({ status: 'ok', source: 'selected_frames', axles: SF_AXLES });
+    expect(session.items().get(k(1))).toMatchObject({ doc: { axles: SF_AXLES, review: { status: 'ok' } }, selected: SF_PRELABEL });
+
+    session.undo();
+    expect(session.index()).toBe(0);
+    await settle();
+    expect(writes().slice(2)).toEqual([`POST ${k(1)} own e3`, `PUT ${k(1)} unreviewed e4`]);
+    expect(api.file(k(1))).toMatchObject({ status: 'unreviewed', source: 'own', axles: edited });
+    expect(session.current()?.doc.axles).toEqual(edited);
+    expect(session.last()).toMatchObject({ undo: true, state: 'saved' });
+  });
+
+  it('gives the up verdict, and the SF verdict only with a selected-frames prelabel', async () => {
+    session.begin('s', findScope('sf-ok-notok', [])!, [k(1), k(2)], null);
+    await settle();
+    expect(session.canVerdict('right')).toBe(false);
+    session.verdict('right');
+    expect(session.index()).toBe(0);
+    expect(session.canVerdict('up')).toBe(true);
+    session.verdict('up');
+    expect(session.index()).toBe(1);
+    await settle();
+    expect(api.calls.filter((c) => c.startsWith('PUT') || c.startsWith('POST'))).toEqual([`PUT ${k(1)} ok e1`]);
+    // a two-verdict scope has no up verdict
+    session.begin('s2', scope, [k(1)], null);
+    await settle();
+    expect(session.canVerdict('up')).toBe(false);
+  });
+
+  it('does not use the SF prelabel on a label file changed elsewhere', async () => {
+    const notify = TestBed.inject(Notify);
+    api.withSf.add(k(1));
+    session.begin('s', findScope('sf-ok-notok', [])!, [k(1), k(2)], null);
+    await settle();
+    api.file(k(1)).etag = 7; // written elsewhere since it was loaded
+    session.verdict('right');
+    await settle();
+    expect(api.calls.filter((c) => c.startsWith('PUT') || c.startsWith('POST'))).toEqual([`POST ${k(1)} selected_frames e1`]);
+    expect(api.file(k(1))).toMatchObject({ source: 'own', axles: AXLES });
+    expect(session.last()).toMatchObject({ key: k(1), state: 'failed' });
+    expect(notify.toasts().at(-1)?.text).toContain('changed elsewhere');
+    expect(session.canUndo()).toBe(false);
   });
 
   it('steps, stops at the ends and resumes', async () => {

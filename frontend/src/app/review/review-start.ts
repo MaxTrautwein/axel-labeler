@@ -22,7 +22,7 @@ import { FilterChips } from '../filter-chips/filter-chips';
 const MODES: { mode: GestureMode; text: string; hint: string }[] = [
   {
     mode: 'swipe', text: 'Card swipe',
-    hint: 'Swipe the card: left and right give the verdicts, up skips, down goes back. Pinch to zoom; zoomed in, one finger pans; double-tap fits again.',
+    hint: 'Swipe the card: left and right give the verdicts, up skips (or gives the third verdict), down goes back. Pinch to zoom; zoomed in, one finger pans; double-tap fits again.',
   },
   {
     mode: 'pad', text: 'Swipe pad',
@@ -47,7 +47,8 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
 
       <section aria-labelledby="rs-scope">
         <h2 id="rs-scope">Verdicts</h2>
-        <p class="muted">Two verdicts at a time, one on each side.</p>
+        <p class="muted">Two verdicts at a time, one on each side. A scope with ↑ has a third verdict on swipe up instead of skip.
+          “SF prelabel + OK” uses the selected-frames prelabel (shown on the card) and accepts it.</p>
         <div class="opts" role="radiogroup" aria-labelledby="rs-scope">
           @for (s of scopes(); track s.id) {
             <div class="opt" [class.on]="s.id === scopeId()">

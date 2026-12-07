@@ -46,7 +46,10 @@ Open points from the redesign (Clear design system, compact variant) for later U
 - **After a reload** the queue is taken again from the filter, so the progress counts what is left.
 - **Undo and review time.** Undo restores status and comment, not `reviewed_at`; the API keeps no
   history of reviews.
-- **Custom scopes** can be added and deleted, not edited.
+- **Custom scopes** can be added and deleted, not edited. They have two verdicts; a third one (on
+  swipe up) and *SF prelabel + OK* exist only in the built-in scope.
+- **SF prelabel + OK** is two writes (import, then the review). If the second fails, the label file
+  keeps the selected-frames prelabel unreviewed; the card reloads and shows it.
 - **Key hints** on the buttons show only with a mouse (`pointer: fine`).
 - **Canvases.** The views are not readable by screen readers; the line above them says the state in
   words.

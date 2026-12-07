@@ -8,7 +8,7 @@ import { PointerTracker, Swipe, classifySwipe, swipeHint } from '../core/gesture
 import { GT_WORD, compareGt, gtGuideFront } from '../core/gt';
 import { Icon, IconName } from '../core/icon';
 import { shortId, splitKey } from '../core/keys';
-import { GtState, REVIEW_STATUS_TEXT, ReviewStatus } from '../core/models';
+import { GtState, PrelabelAxle, REVIEW_STATUS_TEXT, ReviewStatus, prelabelSourceOf } from '../core/models';
 import { Notify } from '../core/notify';
 import {
   GESTURE_MODES,
@@ -27,6 +27,7 @@ import {
   saveReviewPrefs,
   scopeText,
   sessionSignature,
+  usesSelectedPrelabel,
 } from '../core/review';
 import { SettingsStore } from '../core/settings';
 import { CLASS_SHORT, REVIEW_ICON, VehicleFilter, VehicleStore, classOf, filterFromParams, matches } from '../core/vehicles';
@@ -43,7 +44,8 @@ const MOTION_MS = 150;
 
 /**
  * The scoped review: one vehicle at a time as a card (overview and one close-up per axle), two
- * verdicts (left / right), skip (up) and back (down), by swipes, buttons or keys; undo.
+ * verdicts (left / right) and skip (up), or three verdicts (up too, no skip), and back (down), by
+ * swipes, buttons or keys; undo.
  *
  * All gestures are handled here, the views only draw: the card (card swipe), or the views and the
  * pad (swipe pad, buttons only) take the pointers. Two fingers pinch the view under them; a drag
@@ -110,6 +112,13 @@ export class Review {
     ),
   );
   readonly guide = computed(() => gtGuideFront(this.axles(), this.gt().values));
+  /** The scope offers the selected-frames prelabel: the card shows it (null: the item has none). */
+  readonly sfShown = computed(() => {
+    const s = this.scope();
+    return !!s && usesSelectedPrelabel(s);
+  });
+  readonly sfPrelabel = computed(() => (this.sfShown() ? (this.session.current()?.selected ?? null) : null));
+  readonly proposals = computed<readonly PrelabelAxle[]>(() => this.sfPrelabel()?.axles ?? []);
   private readonly aggregateColors = computed(() => {
     const s = this.settings.colorSpec();
     return colorize(this.clouds()?.aggregate ?? null, s.colorBy, s.scale).index;
@@ -167,6 +176,29 @@ export class Review {
       status: { text: REVIEW_STATUS_TEXT[status], tone: STATUS_TONE[status], icon: REVIEW_ICON[status] },
       comment: doc?.review.comment ?? '',
       stale: this.session.current()?.stale ?? false,
+      sf: doc ? this.sfInfo() : null,
+    };
+  });
+  /** The selected-frames prelabel against the GT, and whether it is the prelabel in use. */
+  private readonly sfInfo = computed<{ text: string; tone: Tone; icon: IconName; title: string; inUse: boolean } | null>(() => {
+    const doc = this.doc();
+    if (!this.sfShown() || !doc) return null;
+    const sf = this.sfPrelabel();
+    if (!sf) {
+      return {
+        text: 'No SF prelabel', tone: 'neutral', icon: 'circle-dashed', inUse: false,
+        title: 'This vehicle has no selected-frames prelabel: only the other verdicts are open.',
+      };
+    }
+    const regular = sf.axles.filter((a) => a.type === 'axle');
+    const state = compareGt(doc.ground_truth?.axle_space ?? sf.ground_truth?.axle_space, regular.map((a) => a.y), this.app.config().gt_tolerance_m).state;
+    const lift = sf.axles.length - regular.length;
+    return {
+      text: state === 'missing' ? 'SF prelabel' : `SF GT ${GT_WORD[state].text.toLowerCase()}`,
+      tone: GT_WORD[state].tone,
+      icon: GT_ICON[state],
+      inUse: prelabelSourceOf(doc) === 'selected_frames',
+      title: `Selected-frames prelabel (SF1…, dashed): ${regular.length} axle${regular.length === 1 ? '' : 's'}${lift ? ` + ${lift} lift` : ''}`,
     };
   });
 
@@ -247,13 +279,18 @@ export class Review {
     this.ready.set(true);
   }
 
-  /** The action on each side, for the buttons and the stamp. */
+  /** The action on each side, for the buttons and the stamp (up: null if it skips). */
   side(s: Side): ReviewAction | null {
     return this.scope()?.[s] ?? null;
   }
 
+  /** Up skips: the scope has no verdict there. */
+  private skips(dir: Swipe): boolean {
+    return dir === 'up' && !this.side('up');
+  }
+
   stamp(dir: Swipe): { text: string; icon: IconName; tone: Tone } {
-    if (dir === 'up') return { text: 'Skip', icon: 'chevron-up', tone: 'neutral' };
+    if (this.skips(dir)) return { text: 'Skip', icon: 'chevron-up', tone: 'neutral' };
     if (dir === 'down') return { text: 'Back', icon: 'chevron-down', tone: 'neutral' };
     const a = this.side(dir)!;
     return { text: actionText(a), icon: REVIEW_ICON[a.status], tone: STATUS_TONE[a.status] };
@@ -276,8 +313,8 @@ export class Review {
   /** Can the action in this direction be taken now? */
   can(dir: Swipe): boolean {
     if (dir === 'down') return this.session.index() > 0;
-    if (dir === 'up') return !this.session.done();
-    return !this.session.done() && this.session.current() !== null;
+    if (this.skips(dir)) return !this.session.done();
+    return this.session.canVerdict(dir);
   }
 
   /** Take the action of a swipe, button or key: the card flies out that way first. */
@@ -306,7 +343,7 @@ export class Review {
   }
 
   private act(dir: Swipe): void {
-    if (dir === 'up') this.session.skip();
+    if (this.skips(dir)) this.session.skip();
     else if (dir === 'down') this.session.back();
     else {
       this.session.verdict(dir);

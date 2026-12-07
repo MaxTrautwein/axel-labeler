@@ -185,10 +185,16 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    is written on its first save). The **PCD missing** chip shows them. The files stay on disk, and the
    export skips them.
 5. **Scoped review (phone).** **Review** in the top bar opens a view made for a phone that works on a
-   PC as well. It shows one vehicle at a time and offers two verdicts, one per side.
+   PC as well. It shows one vehicle at a time and offers two verdicts, one per side (or three).
    - **Start.** Pick the scope, the vehicles and the gesture style.
-     - The built-in scopes are *Not OK | OK*, *Bad data | Bad data: Incorrect GT* and
-       *Bad data | OK*.
+     - The built-in scopes are *Not OK | OK*, *Not OK | ↑ OK | SF prelabel + OK*,
+       *Bad data | Bad data: Incorrect GT* and *Bad data | OK*.
+     - *Not OK | ↑ OK | SF prelabel + OK* chooses between the prelabel in use and the
+       selected-frames prelabel. It has a third verdict on swipe up (`↑`) and therefore no skip.
+       *SF prelabel + OK* (right) first replaces the axles by the selected-frames prelabel (as
+       **Use as the prelabel** does, depths fitted on `selected_frames.pcd`), then marks it OK.
+       It is open only on vehicles with a `selected_frames.prelabel.json`. By default the scope
+       takes the unreviewed vehicles whose axles were not edited by hand.
      - **New scope…** adds your own: a status and an optional comment per side.
      - A scope brings its vehicles (for example *Unreviewed*, or *Bad data*). You can change them
        with the same filter chips as the list.
@@ -198,8 +204,12 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      **Aggregate | Selected frames** on the side view (`S`) shows it with the aggregate's points or
      with the selected frames too; the choice is kept per browser. Without a `selected_frames.pcd`
      (badge **No selected frames**) both show the aggregate.
+     - In a scope with *SF prelabel + OK*, the card also draws the selected-frames prelabel (dashed,
+       SF1… on the side view). A badge tells how it fits the ground truth (**SF GT match**, …),
+       **No SF prelabel** if there is none, and **SF in use** if it already is the prelabel.
    - **Gestures.** The buttons are there in every style.
-     - *Card swipe*: swipe the card left or right for the verdict, up to skip, down to go back.
+     - *Card swipe*: swipe the card left or right for the verdict, up to skip (or for the third
+       verdict), down to go back.
        Pinch zooms a view. Zoomed in, one finger pans it; a double tap fits it again.
      - *Swipe pad*: the views pan and zoom, and a strip at the bottom takes the swipes.
      - *Buttons only*: no swipes.
@@ -210,10 +220,11 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      holds it already.
    - **Undo** (the button under the card, or `Ctrl+Z`) takes the verdicts back one after another and
      returns to each vehicle. The status and comment come back exactly. The review time becomes the
-     time of the undo, or none for *Unreviewed*.
+     time of the undo, or none for *Unreviewed*. Undoing *SF prelabel + OK* imports the prelabel
+     there was before again and puts back the axles exactly as they were.
    - **Saving.** Verdicts are saved in the background, and the bar under the card shows how it went.
      If a save fails, for example because the file was changed elsewhere, the vehicle keeps its old
-     review and the bar says so.
+     review and the bar says so. *SF prelabel + OK* also leaves a label file changed elsewhere alone.
    - **The queue** is fixed when you start, so reviewed vehicles stay in it and **Back** reaches them.
      - The address holds the scope, the filter and the vehicle, so a reload carries on there.
      - The queue is then taken again: with *Unreviewed*, the vehicles reviewed so far are no longer
@@ -286,7 +297,7 @@ In the scoped review (**Review**):
 | Key | Action |
 |---|---|
 | `←` `→` | the left / right verdict of the scope |
-| `↑` `↓` | skip / back |
+| `↑` `↓` | skip (or the third verdict of the scope) / back |
 | `Ctrl+Z`, `Backspace` | undo the last verdict |
 | `S` | the side view with the aggregate's points or with the selected frames |
 | `F`, `Esc` | fit the views, end the review |

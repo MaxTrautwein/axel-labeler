@@ -43,6 +43,10 @@
           <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
         }
         <span class="c-badge c-badge--icon c-badge--{{ i.status.tone }}"><app-icon [name]="i.status.icon" [size]="14" [stroke]="2.5" />{{ i.status.text }}</span>
+        @if (i.sf; as sf) {
+          <span class="c-badge c-badge--icon c-badge--{{ sf.tone }}" [title]="sf.title"><app-icon [name]="sf.icon" [size]="14" [stroke]="2.5" />{{ sf.text }}</span>
+          @if (sf.inUse) { <span class="c-badge c-badge--info" title="The prelabel in use is the selected-frames one">SF in use</span> }
+        }
         @if (i.stale) { <span class="c-badge c-badge--warning">PCD changed</span> }
         @if (framesNote(); as fn) { <span class="c-badge c-badge--{{ fn.tone }}" [title]="fn.title">{{ fn.text }}</span> }
         @if (i.comment) { <span class="comment" [title]="i.comment">“{{ i.comment }}”</span> }
@@ -54,7 +58,7 @@
         <p>Loading {{ info()?.id }} failed: {{ err }}</p>
         <div class="msg-btns">
           <button type="button" class="btn btn-outline-secondary" (click)="session.retry()"><app-icon name="refresh" />Try again</button>
-          <button type="button" class="btn btn-outline-secondary" (click)="commit('up')">Skip<app-icon name="chevron-right" /></button>
+          <button type="button" class="btn btn-outline-secondary" (click)="session.skip()">Skip<app-icon name="chevron-right" /></button>
         </div>
       </div>
     } @else {
@@ -64,7 +68,8 @@
         <div class="vgrid">
           @let c = shown();
           <div class="overview">
-            <app-review-view [points]="c.overview" [dense]="c.overviewDense" [colors]="overviewColors()" [axles]="axles()" [guide]="guide()" />
+            <app-review-view [points]="c.overview" [dense]="c.overviewDense" [colors]="overviewColors()" [axles]="axles()" [guide]="guide()"
+              [proposals]="proposals()" />
             <div class="seg src" role="group" aria-label="Points of the side view"
               title="The side view with the aggregate's points or with the denser points of selected_frames.pcd (S)">
               <button type="button" [attr.aria-pressed]="sideShown() === 'aggregate'" (click)="setSidePoints('aggregate')">Aggregate</button>
@@ -75,7 +80,8 @@
           </div>
           <div #closeups class="closeups" [style.--cols]="cols()">
             @for (a of axles(); track $index) {
-              <app-review-view [points]="c.closeups" [dense]="c.closeupsDense" [colors]="closeupColors()" [axles]="axles()" [focus]="$index" />
+              <app-review-view [points]="c.closeups" [dense]="c.closeupsDense" [colors]="closeupColors()" [axles]="axles()" [focus]="$index"
+                [proposals]="proposals()" />
             }
           </div>
         </div>
@@ -115,13 +121,13 @@
   <div #pad class="pad" aria-hidden="true"
     (pointerdown)="down($event, 'pad')" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="cancel()">
     @if (side('left'); as l) { <span class="ph ph-l">← {{ actionText(l) }}</span> }
-    <span class="ph ph-u">↑ Skip</span>
+    <span class="ph ph-u">↑ {{ side('up') ? actionText(side('up')!) : 'Skip' }}</span>
     <span class="ph ph-d">↓ Back</span>
     @if (side('right'); as r) { <span class="ph ph-r">{{ actionText(r) }} →</span> }
   </div>
 }
 
-<div class="actions">
+<div class="actions" [class.three]="!!side('up')">
   <div class="side-l">
     @if (side('left'); as l) {
       <button type="button" class="btn btn-outline-secondary verdict v-{{ l.status }}" [disabled]="!can('left')" (click)="commit('left')"
@@ -131,8 +137,13 @@
       aria-label="Back" title="Back to the previous vehicle (↓)"><app-icon name="chevron-left" /><span class="nt">Back</span><kbd>↓</kbd></button>
   </div>
   <div class="side-r">
-    <button type="button" class="btn btn-outline-secondary nav" [disabled]="!can('up')" (click)="commit('up')"
-      aria-label="Skip" title="Skip to the next vehicle without a verdict (↑)"><span class="nt">Skip</span><app-icon name="chevron-right" /><kbd>↑</kbd></button>
+    @if (side('up'); as u) {
+      <button type="button" class="btn btn-outline-secondary verdict up v-{{ u.status }}" [disabled]="!can('up')" (click)="commit('up')"
+        [title]="actionText(u) + ' (↑)'"><app-icon [name]="reviewIcon[u.status]" [stroke]="2.5" /><span>{{ actionText(u) }}</span><kbd>↑</kbd></button>
+    } @else {
+      <button type="button" class="btn btn-outline-secondary nav" [disabled]="!can('up')" (click)="commit('up')"
+        aria-label="Skip" title="Skip to the next vehicle without a verdict (↑)"><span class="nt">Skip</span><app-icon name="chevron-right" /><kbd>↑</kbd></button>
+    }
     @if (side('right'); as r) {
       <button type="button" class="btn btn-outline-secondary verdict v-{{ r.status }}" [disabled]="!can('right')" (click)="commit('right')"
         [title]="actionText(r) + ' (→)'"><app-icon [name]="reviewIcon[r.status]" [stroke]="2.5" /><span>{{ actionText(r) }}</span><kbd>→</kbd></button>

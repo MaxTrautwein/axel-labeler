@@ -205,9 +205,11 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         frame: int | None = None,
         keep_axles: bool = Body(False, embed=True),
         selected_frames: bool = Body(False, embed=True),
+        if_match: str | None = Header(None),
     ) -> VehicleResponse:
+        """`If-Match` (optional): refuse (409) if the label file changed since it was read."""
         key = make_key(day, vid)
-        result = store.reimport_prelabel(key, keep_axles, frame, selected_frames)
+        result = store.reimport_prelabel(key, keep_axles, frame, selected_frames, if_match)
         return vehicle_response(key, frame, result, response)
 
     @app.post("/api/vehicles/{day}/{vid}/accept-pcd")

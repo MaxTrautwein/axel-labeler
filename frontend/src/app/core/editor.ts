@@ -15,9 +15,11 @@ import {
   LabelAxle,
   Points,
   PrelabelAxle,
+  PrelabelSource,
   ReviewStatus,
   VehicleResponse,
   VehicleSummary,
+  prelabelSourceOf,
 } from './models';
 import { Notify } from './notify';
 import { SettingsStore } from './settings';
@@ -29,9 +31,6 @@ const DEFAULT_DEPTH = 0.35;
 const MIN_RADIUS = 0.05;
 const MIN_Z = 0.01;
 const MIN_DEPTH = 0.01;
-
-/** `own`: the item's prelabel file; `selected_frames`: the aggregate's selected-frames prelabel. */
-export type PrelabelSource = 'own' | 'selected_frames';
 
 export function round4(v: number): number {
   return Math.round(v * 1e4) / 1e4;
@@ -177,9 +176,7 @@ export class EditorStore {
    */
   readonly prelabelSource = computed((): PrelabelSource | null => {
     const doc = this.doc();
-    if (!doc?.prelabel) return null;
-    const own = doc.single_frame != null || doc.prelabel.document.pcd.file !== 'selected_frames.pcd';
-    return own ? 'own' : 'selected_frames';
+    return doc ? prelabelSourceOf(doc) : null;
   });
   /** Aggregate only: the prelabel of selected_frames.pcd, compared and imported on request. */
   readonly selectedPrelabel = signal<AxelPrelabel | null>(null);

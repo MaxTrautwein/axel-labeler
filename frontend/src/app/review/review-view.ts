@@ -1,7 +1,7 @@
 import { Component, effect, inject, input, untracked } from '@angular/core';
 
 import {
-  CanvasView, drawAxles, drawCloseUpAxles, drawGtGuide, drawPoints, drawSideGrid, drawVeil, pointPx,
+  CanvasView, drawAxles, drawCloseUpAxles, drawGtGuide, drawPoints, drawProposals, drawSideGrid, drawVeil, pointPx,
 } from '../core/canvas-view';
 import { closeUpWindow } from '../core/close-up';
 import { GtGuide } from '../core/gt';
@@ -14,7 +14,8 @@ const REACH_M = 3;
 
 /**
  * Read-only side view (y against z) of the review card: the whole vehicle with its axles and the GT
- * guide, or (`focus`) the close-up of one axle with the neighbours' part veiled. It handles no
+ * guide, or (`focus`) the close-up of one axle with the neighbours' part veiled; both with the
+ * selected-frames prelabel (`proposals`) if given. It handles no
  * input: the review screen drives it through zoomAt / panBy / fit, the same way in every gesture mode.
  */
 @Component({
@@ -34,6 +35,8 @@ export class ReviewView extends CanvasView {
   /** The label axles, front first. */
   readonly axles = input<readonly LabelAxle[]>([]);
   readonly guide = input<GtGuide | null>(null);
+  /** The selected-frames prelabel axles, drawn dashed over the labels (SF1… in the whole view). */
+  readonly proposals = input<readonly { y: number; z: number; radius: number }[]>([]);
   /** The index of the axle (in `axles`) this view is the close-up of; null: the whole vehicle. */
   readonly focus = input<number | null>(null);
 
@@ -59,6 +62,7 @@ export class ReviewView extends CanvasView {
     });
     effect(() => {
       this.guide();
+      this.proposals();
       this.dense();
       this.settings.palette();
       this.settings.lut();
@@ -126,9 +130,11 @@ export class ReviewView extends CanvasView {
     const f = this.focus();
     if (f === null) {
       drawGtGuide(ctx, this.vp, this.guide(), pal.gt);
+      drawProposals(ctx, this.vp, this.proposals(), pal.sfPrelabel, pal.background, true);
       drawAxles(ctx, this.vp, axles, pal);
     } else {
       drawVeil(ctx, this.vp, axles.map((a) => a.y), f, pal, this.width, this.height);
+      drawProposals(ctx, this.vp, this.proposals(), pal.sfPrelabel, pal.background, false);
       drawCloseUpAxles(ctx, this.vp, axles, f, -1, pal, this.width);
     }
   }

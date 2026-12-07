@@ -1,40 +1,52 @@
-// The scoped review (phone view): two verdicts at a time, a queue of vehicles, undo.
+// The scoped review (phone view): two or three verdicts at a time, a queue of vehicles, undo.
 import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { Api, WithEtag, errorMessage, isConflict, isNotFound } from './api';
 import { shortId } from './keys';
 import {
   AxelLabels,
+  AxelPrelabel,
   FrameSet,
+  LabelAxle,
   LabelEdit,
   Points,
+  PrelabelSource,
   REVIEW_STATUSES,
   REVIEW_STATUS_TEXT,
   ReviewStatus,
   VehicleResponse,
   VehicleSummary,
+  prelabelSourceOf,
 } from './models';
 import { Notify } from './notify';
 import { EMPTY_FILTER, VehicleFilter, VehicleStore, filterFromParams, filterToParams } from './vehicles';
 
 export type ReviewEdit = LabelEdit['review'];
 
-/** What a verdict does: set the review status, and add a preset comment (empty: none). */
+/**
+ * What a verdict does: set the review status, and add a preset comment (empty: none).
+ * `selectedPrelabel`: first import the selected-frames prelabel (it replaces the axles).
+ */
 export interface ReviewAction {
   status: ReviewStatus;
   comment: string;
+  selectedPrelabel?: boolean;
 }
 
-/** Two verdicts on offer, on the left and the right, and the vehicles it reviews by default. */
+/**
+ * The verdicts on offer, on the left and the right (and, if `up` is set, on swipe up instead of
+ * skip), and the vehicles it reviews by default.
+ */
 export interface Scope {
   id: string;
   left: ReviewAction;
   right: ReviewAction;
+  up?: ReviewAction;
   filter: VehicleFilter;
   builtin: boolean;
 }
 
-export type Side = 'left' | 'right';
+export type Side = 'left' | 'right' | 'up';
 
 /** The points the side view of the card shows (the close-ups always show the selected frames if any). */
 export type SidePoints = 'aggregate' | 'selected_frames';
@@ -52,21 +64,33 @@ export const BUILTIN_SCOPES: readonly Scope[] = [
     filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled', 'edited'] },
   },
   {
+    // the prelabel in use or the selected-frames one; axles edited by hand are left out by default
+    id: 'sf-ok-notok', left: act('not_ok'), up: act('ok'), right: { ...act('ok'), selectedPrelabel: true }, builtin: true,
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled'] },
+  },
+  {
     id: 'bad-gt', left: act('bad_data'), right: act('bad_data', 'Incorrect GT'), builtin: true,
     filter: { ...EMPTY_FILTER, review: ['bad_data'] },
   },
   { id: 'ok-bad', left: act('bad_data'), right: act('ok'), builtin: true, filter: { ...EMPTY_FILTER, review: ['unreviewed'] } },
 ];
 
-/** `OK`, `Bad data: Incorrect GT`. */
+/** `OK`, `Bad data: Incorrect GT`, `SF prelabel + OK`. */
 export function actionText(a: ReviewAction): string {
   const c = a.comment.trim();
-  return REVIEW_STATUS_TEXT[a.status] + (c ? `: ${c}` : '');
+  const text = REVIEW_STATUS_TEXT[a.status] + (c ? `: ${c}` : '');
+  return a.selectedPrelabel ? `SF prelabel + ${text}` : text;
 }
 
-/** `← Not OK · OK →` */
+/** `← Not OK · OK →`, `← Not OK · ↑ OK · SF prelabel + OK →` */
 export function scopeText(s: Scope): string {
-  return `← ${actionText(s.left)} · ${actionText(s.right)} →`;
+  const up = s.up ? ` · ↑ ${actionText(s.up)}` : '';
+  return `← ${actionText(s.left)}${up} · ${actionText(s.right)} →`;
+}
+
+/** A verdict of the scope imports the selected-frames prelabel (the card shows it). */
+export function usesSelectedPrelabel(s: Scope): boolean {
+  return [s.left, s.right, s.up].some((a) => a?.selectedPrelabel);
 }
 
 /**
@@ -193,18 +217,22 @@ export function saveReviewPrefs(p: ReviewPrefs): void {
 
 /** Identifies a review session: the scope and the filter its queue was taken with. */
 export function sessionSignature(scope: Scope, filter: VehicleFilter): string {
-  return JSON.stringify([scope.id, scope.left, scope.right, filterToParams(filter)]);
+  return JSON.stringify([scope.id, scope.left, scope.right, scope.up ?? null, filterToParams(filter)]);
 }
 
 // --- the session ---------------------------------------------------------------------------------
 
-/** A loaded vehicle: its label file as last read or written, and the ETag to write it with. */
+/**
+ * A loaded vehicle: its label file as last read or written, the ETag to write it with, and the
+ * prelabel of its selected_frames.pcd (null: none).
+ */
 export interface Ready {
   kind: 'ready';
   doc: AxelLabels;
   etag: string;
   stale: boolean;
   summary: VehicleSummary | null;
+  selected: AxelPrelabel | null;
 }
 
 /** The points of a loaded vehicle: the aggregate's and those of its `selected_frames.pcd`. */
@@ -250,6 +278,11 @@ interface UndoEntry {
   text: string;
   before: ReviewEdit;
   after: ReviewEdit;
+  /**
+   * The verdict imports the selected-frames prelabel: the axles and the source of the prelabel
+   * before it, which its undo puts back. Null: a review-only verdict.
+   */
+  swap: { axles: LabelAxle[]; source: PrelabelSource | null } | null;
   /** Its save failed: there is nothing to undo. */
   failed: boolean;
 }
@@ -267,6 +300,10 @@ function reviewOf(doc: AxelLabels): ReviewEdit {
  * Verdicts are shown at once and written in the background, one after another, so swiping never
  * waits for the share. A write always sends the axles as they were loaded (so the server keeps the
  * review) with the item's latest ETag. A failed write puts the old review back.
+ *
+ * A verdict with the selected-frames prelabel imports it first (with the ETag, so nothing changed
+ * elsewhere is overwritten), then writes the review with its axles. Its undo imports the prelabel
+ * there was before and writes the axles and the review from before the verdict.
  */
 @Injectable({ providedIn: 'root' })
 export class ReviewSession {
@@ -371,16 +408,23 @@ export class ReviewSession {
     this.drop(k);
   }
 
-  /** The open verdict of the scope on the open item; it moves on to the next. */
+  /** The verdict on this side can be given on the open item (an SF verdict needs the SF prelabel). */
+  canVerdict(side: Side): boolean {
+    const action = this.scope()?.[side];
+    const cur = this.current();
+    return !!action && cur !== null && (!action.selectedPrelabel || cur.selected !== null);
+  }
+
+  /** The verdict on this side of the scope on the open item; it moves on to the next. */
   verdict(side: Side): void {
     const key = this.key();
     const cur = this.current();
-    const scope = this.scope();
-    if (key === null || !cur || !scope) return;
-    const action = scope[side];
+    const action = this.scope()?.[side];
+    if (key === null || !cur || !action || !this.canVerdict(side)) return;
     const before = reviewOf(cur.doc);
     const after = applyAction(before, action);
-    const entry: UndoEntry = { key, text: actionText(action), before, after, failed: false };
+    const swap = action.selectedPrelabel ? { axles: cur.doc.axles, source: prelabelSourceOf(cur.doc) } : null;
+    const entry: UndoEntry = { key, text: actionText(action), before, after, swap, failed: false };
     this.show(key, after);
     this.undos.update((u) => [...u, entry]);
     this.last.set({ key, text: entry.text, undo: false, state: 'saving' });
@@ -458,7 +502,10 @@ export class ReviewSession {
   }
 
   private take(key: string, v: WithEtag<VehicleResponse>): Ready {
-    const r: Ready = { kind: 'ready', doc: v.body.doc, etag: v.etag, stale: v.body.stale, summary: v.body.summary };
+    const r: Ready = {
+      kind: 'ready', doc: v.body.doc, etag: v.etag, stale: v.body.stale, summary: v.body.summary,
+      selected: v.body.selected_prelabel ?? null,
+    };
     this.setItem(key, r);
     this.vehicles.publish(v.body);
     return r;
@@ -508,12 +555,24 @@ export class ReviewSession {
       }
       try {
         const cur = await this.loaded(key);
-        const r = await this.api.save(key, null, { axles: cur.doc.axles, review }, cur.etag);
+        let axles = cur.doc.axles;
+        let etag = cur.etag;
+        const swap = entry.swap;
+        // the verdict imports the selected-frames prelabel; its undo the prelabel there was before
+        // (none before: the SF prelabel stays recorded, the axles and the review come back)
+        if (swap && (!undo || swap.source !== null)) {
+          const sf = !undo || swap.source === 'selected_frames';
+          const re = await this.api.reimport(key, null, false, sf, etag);
+          axles = re.body.doc.axles;
+          etag = re.etag;
+        }
+        if (swap && undo) axles = swap.axles;
+        const r = await this.api.save(key, null, { axles, review }, etag);
         // a later write of this key is queued: keep showing its review
         const shown = this.items().get(key);
         const later = (this.queued.get(key) ?? 0) > 1 && shown?.kind === 'ready';
         const doc = later ? { ...r.body.doc, review: shown.doc.review } : r.body.doc;
-        this.setItem(key, { kind: 'ready', doc, etag: r.etag, stale: cur.stale, summary: r.body.summary });
+        this.setItem(key, { kind: 'ready', doc, etag: r.etag, stale: cur.stale, summary: r.body.summary, selected: cur.selected });
         this.vehicles.publish(r.body);
         this.wrote.add(key);
         if (gen === this.generation) this.settle(key, undo, 'saved');

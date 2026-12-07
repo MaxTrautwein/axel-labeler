@@ -1085,9 +1085,11 @@ class Store:
         keep_axles: bool,
         frame: int | None = None,
         selected_frames: bool = False,
+        if_match: str | None = None,
     ) -> OpenResult:
         """Import the item's prelabel file again; `selected_frames` (aggregate only): import the
-        prelabel of `selected_frames.pcd` instead, with the depths fitted on its points."""
+        prelabel of `selected_frames.pcd` instead, with the depths fitted on its points.
+        `if_match` (optional): the label file's ETag as the caller read it."""
         self.check_key(vid, frame)
         key = (vid, frame)
         if selected_frames and frame is not None:
@@ -1096,6 +1098,8 @@ class Store:
             doc = self.read_doc(vid, frame)
             if doc is None:
                 raise NotFoundError(f"no label file for {_describe(key)}")
+            if if_match is not None and _normalize_etag(if_match) != etag(doc):
+                raise ConflictError("the label file was changed elsewhere; reload it first")
             points = None
             if selected_frames:
                 pre = self._load_selected_prelabel(vid)

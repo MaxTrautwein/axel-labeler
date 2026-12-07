@@ -103,6 +103,14 @@
 .v-ok:active { --bs-btn-active-bg: var(--good-soft); }
 .v-not_ok:active { --bs-btn-active-bg: var(--bad-soft); }
 .v-bad_data:active { --bs-btn-active-bg: var(--warn-soft); }
+/* three verdicts (up instead of Skip) on a portrait screen: laid out like the arrow keys, ← and →
+   at the sides of Back (↓), ↑ in a row of its own above Back, all three verdicts the same size */
+@media (orientation: portrait) {
+  .actions.three { grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr); }
+  .three .side-l, .three .side-r { display: contents; }
+  /* as wide as a side verdict: half of what Back (56) and the two gaps (2 × 8) leave */
+  .three .up { grid-row: 1; grid-column: 1 / -1; justify-self: center; width: calc(50% - 36px); }
+}
 
 @media (orientation: landscape) {
   :host {
@@ -118,6 +126,9 @@
   .verdict { flex-direction: column; gap: 4px; padding: 8px; }
   .side-r { flex-direction: column-reverse; }
   .nav { width: auto; }
+  /* three verdicts: ↑ above → at the right; Back as tall as the verdicts, so the three are the same size */
+  .three .side-r { flex-direction: column; }
+  .three .nav { flex: 1; }
   .nt { display: inline; }
   .pad { height: 64px; }
 }

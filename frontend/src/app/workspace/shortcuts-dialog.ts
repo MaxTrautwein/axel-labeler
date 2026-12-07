@@ -81,7 +81,7 @@ const GROUPS: { name: string; rows: Row[] }[] = [
     name: 'Review view (Review in the top bar)',
     rows: [
       { what: 'Left / right verdict of the scope', keys: '← / →' },
-      { what: 'Skip / back', keys: '↑ / ↓' },
+      { what: 'Skip (or the ↑ verdict of the scope) / back', keys: '↑ / ↓' },
       { what: 'Undo the last verdict', keys: 'Ctrl Z / Backspace' },
       { what: 'Side view: aggregate / selected frames', keys: 'S' },
       { what: 'Fit the views', keys: 'F' },
