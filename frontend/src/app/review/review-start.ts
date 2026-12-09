@@ -14,9 +14,10 @@ import {
   findScope,
   loadReviewPrefs,
   saveReviewPrefs,
+  scopeFilter,
   scopeText,
 } from '../core/review';
-import { VehicleFilter, VehicleStore, facetCounts, filterToParams, matches } from '../core/vehicles';
+import { VehicleFilter, VehicleStore, facetCounts, filterToParams, matches, sameFilter } from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
 
 const MODES: { mode: GestureMode; text: string; hint: string }[] = [
@@ -92,9 +93,16 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
 
       <section aria-labelledby="rs-vehicles">
         <h2 id="rs-vehicles">Vehicles</h2>
-        <app-filter-chips [filter]="filter()" [counts]="counts()" [options]="vehicles.options()" (filterChange)="filter.set($event)" />
-        <p class="muted small">The queue is taken when you start, in the order of the list. Opening a vehicle, and loading the
-          next one ahead, creates its label file and imports its prelabel, as in the labeling view.</p>
+        <app-filter-chips [filter]="filter()" [counts]="counts()" [options]="vehicles.options()" (filterChange)="setFilter($event)" />
+        @if (isTuned()) {
+          <div class="row-btns">
+            <button type="button" class="btn btn-outline-secondary" title="Choose the vehicles this scope reviews by default"
+              (click)="resetFilter()"><app-icon name="rotate-ccw" />Reset to the scope's default</button>
+          </div>
+        }
+        <p class="muted small">Each scope keeps the vehicles you last chose for it. The queue is taken when you start, in the
+          order of the list. Opening a vehicle, and loading the next one ahead, creates its label file and imports its
+          prelabel, as in the labeling view.</p>
       </section>
 
       <section aria-labelledby="rs-gestures">
@@ -139,7 +147,8 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
       border-radius: 8px; background: var(--bg-raised);
     }
     .opt.on { border-color: var(--accent); background: var(--bg-sel); }
-    .opt label, label.opt { flex: 1; display: flex; align-items: flex-start; gap: 12px; min-height: 48px; padding: 12px; margin: 0; cursor: pointer; }
+    .opt label { flex: 1; }
+    .opt label, label.opt { display: flex; align-items: flex-start; gap: 12px; min-height: 48px; padding: 12px; margin: 0; cursor: pointer; }
     .opt input { margin-top: 4px; }
     .new { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
     fieldset { display: flex; flex-direction: column; gap: 8px; }
@@ -164,11 +173,15 @@ export class ReviewStart {
   private readonly prefs = loadReviewPrefs();
   readonly custom = signal<Scope[]>(this.prefs.custom);
   readonly scopeId = signal(this.prefs.scope);
-  readonly filter = signal<VehicleFilter>(this.prefs.filter);
+  /** Per scope id: the vehicles chosen for it, where they differ from its default. */
+  private readonly tuned = signal<Record<string, VehicleFilter>>(this.prefs.filters);
   readonly mode = signal<GestureMode>(this.prefs.mode);
   readonly vibrate = signal(this.prefs.vibrate);
 
   readonly scopes = computed(() => [...BUILTIN_SCOPES, ...this.custom()]);
+  readonly scope = computed(() => findScope(this.scopeId(), this.custom()) ?? BUILTIN_SCOPES[0]);
+  readonly filter = computed(() => scopeFilter(this.scope(), this.tuned()));
+  readonly isTuned = computed(() => this.scope().id in this.tuned());
   readonly counts = computed(() => facetCounts(this.vehicles.all(), this.filter(), this.vehicles.options()));
   readonly count = computed(() => this.vehicles.all().filter((v) => matches(v, this.filter())).length);
 
@@ -188,17 +201,31 @@ export class ReviewStart {
     void this.vehicles.refresh();
     effect(() => {
       saveReviewPrefs({
-        scope: this.scopeId(), filter: this.filter(), mode: this.mode(), vibrate: this.vibrate(), custom: this.custom(),
+        scope: this.scopeId(), filters: this.tuned(), mode: this.mode(), vibrate: this.vibrate(), custom: this.custom(),
         // set on the card
         sidePoints: this.prefs.sidePoints,
       });
     });
   }
 
-  /** A scope brings its vehicles. */
+  /** A scope brings its vehicles: those last chosen for it, or its default. */
   pick(s: Scope): void {
     this.scopeId.set(s.id);
-    this.filter.set(s.filter);
+  }
+
+  /** The vehicles of the chosen scope; back at its default, nothing is kept. */
+  setFilter(f: VehicleFilter): void {
+    const s = this.scope();
+    if (sameFilter(f, s.filter)) this.forget(s.id);
+    else this.tuned.update((t) => ({ ...t, [s.id]: f }));
+  }
+
+  resetFilter(): void {
+    this.forget(this.scope().id);
+  }
+
+  private forget(id: string): void {
+    this.tuned.update((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== id)));
   }
 
   setDraft(side: 'left' | 'right', p: Partial<ReviewAction>): void {
@@ -215,11 +242,12 @@ export class ReviewStart {
 
   remove(s: Scope): void {
     this.custom.update((c) => c.filter((x) => x.id !== s.id));
+    this.forget(s.id);
     if (this.scopeId() === s.id) this.pick(BUILTIN_SCOPES[0]);
   }
 
   start(): void {
-    const scope = findScope(this.scopeId(), this.custom()) ?? BUILTIN_SCOPES[0];
+    const scope = this.scope();
     const queryParams: Record<string, string> = { scope: scope.id, mode: this.mode() };
     for (const [k, v] of Object.entries(filterToParams(this.filter()))) if (v) queryParams[k] = v;
     this.session.clear();

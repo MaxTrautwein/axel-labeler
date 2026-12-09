@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { VehicleSummary } from './models';
 import {
   EMPTY_FILTER, FILTER_OPTIONS, VehicleFilter, VehicleStore, classOf, facetCounts, filterFromParams, filterToParams, groupFrames,
-  matches, stepOrder,
+  matches, sameFilter, stepOrder,
 } from './vehicles';
 
 function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
@@ -83,6 +83,15 @@ describe('vehicle filter', () => {
     expect([a, b].filter((v) => matches(v, f({ days: ['2000-01-02'] }))).map((v) => v.id)).toEqual(['2000-01-02/b']);
     expect(filterToParams(f({ days: ['2000-01-01', '2000-01-02'] }))['days']).toBe('2000-01-01,2000-01-02');
     expect(filterFromParams((k) => (k === 'days' ? '2000-01-02,yesterday,2000-1-1' : null)).days).toEqual(['2000-01-02']);
+  });
+
+  it('compares filters by their values, in any order', () => {
+    const a = f({ review: ['unreviewed', 'ok'], label: ['prelabeled'] });
+    expect(sameFilter(a, f({ label: ['prelabeled'], review: ['ok', 'unreviewed'] }))).toBe(true);
+    expect(sameFilter(a, f({ review: ['unreviewed', 'ok'] }))).toBe(false);
+    expect(sameFilter(a, f({ review: ['unreviewed', 'not_ok'], label: ['prelabeled'] }))).toBe(false);
+    expect(sameFilter(a, { ...a, search: 'x' })).toBe(false);
+    expect(sameFilter(EMPTY_FILTER, f({}))).toBe(true);
   });
 });
 

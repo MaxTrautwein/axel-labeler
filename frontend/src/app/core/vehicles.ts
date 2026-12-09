@@ -158,6 +158,12 @@ export function filterToParams(f: VehicleFilter): Record<string, string | null> 
   return params;
 }
 
+/** The same vehicles chosen: the same search and the same values per category, in any order. */
+export function sameFilter(a: VehicleFilter, b: VehicleFilter): boolean {
+  const same = (x: readonly string[], y: readonly string[]) => x.length === y.length && x.every((v) => y.includes(v));
+  return a.search === b.search && FILTER_CATEGORIES.every((c) => same(a[c], b[c]));
+}
+
 @Injectable({ providedIn: 'root' })
 export class VehicleStore {
   private readonly api = inject(Api);

@@ -187,8 +187,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
 5. **Scoped review (phone).** **Review** in the top bar opens a view made for a phone that works on a
    PC as well. It shows one vehicle at a time and offers two verdicts, one per side (or three).
    - **Start.** Pick the scope, the vehicles and the gesture style.
-     - The built-in scopes are *Not OK | OK*, *Not OK | ↑ OK | SF prelabel + OK*,
-       *Bad data | Bad data: Incorrect GT* and *Bad data | OK*.
+     - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK* and
+       *Bad data | Bad data: Incorrect GT*.
      - *Not OK | ↑ OK | SF prelabel + OK* chooses between the prelabel in use and the
        selected-frames prelabel. It has a third verdict on swipe up (`↑`) and therefore no skip.
        *SF prelabel + OK* (right) first replaces the axles by the selected-frames prelabel (as
@@ -196,8 +196,9 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
        It is open only on vehicles with a `selected_frames.prelabel.json`. By default the scope
        takes the unreviewed vehicles whose axles were not edited by hand.
      - **New scope…** adds your own: a status and an optional comment per side.
-     - A scope brings its vehicles (for example *Unreviewed*, or *Bad data*). You can change them
-       with the same filter chips as the list.
+     - A scope brings its vehicles (by default *Unreviewed*). You can change them with the same
+       filter chips as the list. Each scope keeps the vehicles you last chose for it;
+       **Reset to the scope's default** brings its default back.
      - Your own scopes and the last choices are stored per browser.
    - **The card** shows the side view with the axles and the GT guide. Below it is one close-up per
      axle, front at the right, drawn from `<uuid>/selected_frames.pcd` as in the labeling view.

@@ -60,19 +60,14 @@ const act = (status: ReviewStatus, comment = ''): ReviewAction => ({ status, com
 
 export const BUILTIN_SCOPES: readonly Scope[] = [
   {
-    id: 'ok-notok', left: act('not_ok'), right: act('ok'), builtin: true,
-    filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled', 'edited'] },
-  },
-  {
     // the prelabel in use or the selected-frames one; axles edited by hand are left out by default
     id: 'sf-ok-notok', left: act('not_ok'), up: act('ok'), right: { ...act('ok'), selectedPrelabel: true }, builtin: true,
     filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled'] },
   },
   {
     id: 'bad-gt', left: act('bad_data'), right: act('bad_data', 'Incorrect GT'), builtin: true,
-    filter: { ...EMPTY_FILTER, review: ['bad_data'] },
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'] },
   },
-  { id: 'ok-bad', left: act('bad_data'), right: act('ok'), builtin: true, filter: { ...EMPTY_FILTER, review: ['unreviewed'] } },
 ];
 
 /** `OK`, `Bad data: Incorrect GT`, `SF prelabel + OK`. */
@@ -82,7 +77,7 @@ export function actionText(a: ReviewAction): string {
   return a.selectedPrelabel ? `SF prelabel + ${text}` : text;
 }
 
-/** `← Not OK · OK →`, `← Not OK · ↑ OK · SF prelabel + OK →` */
+/** `← Bad data · Bad data: Incorrect GT →`, `← Not OK · ↑ OK · SF prelabel + OK →` */
 export function scopeText(s: Scope): string {
   const up = s.up ? ` · ↑ ${actionText(s.up)}` : '';
   return `← ${actionText(s.left)}${up} · ${actionText(s.right)} →`;
@@ -130,13 +125,18 @@ export function findScope(id: string | null, custom: readonly Scope[]): Scope | 
   return [...BUILTIN_SCOPES, ...custom].find((s) => s.id === id) ?? null;
 }
 
+/** The vehicles a scope reviews: those last chosen for it, or else its default. */
+export function scopeFilter(scope: Scope, tuned: Readonly<Record<string, VehicleFilter>>): VehicleFilter {
+  return tuned[scope.id] ?? scope.filter;
+}
+
 // --- choices of the start screen, stored per browser -------------------------------------------
 
 export interface ReviewPrefs {
   /** The scope chosen last. */
   scope: string;
-  /** The vehicles chosen last. */
-  filter: VehicleFilter;
+  /** Per scope id: the vehicles last chosen for it, if they differ from its default. */
+  filters: Record<string, VehicleFilter>;
   mode: GestureMode;
   vibrate: boolean;
   sidePoints: SidePoints;
@@ -146,7 +146,7 @@ export interface ReviewPrefs {
 export const REVIEW_PREFS_KEY = 'axel-labler.review.v1';
 
 export const DEFAULT_REVIEW_PREFS: ReviewPrefs = {
-  scope: BUILTIN_SCOPES[0].id, filter: BUILTIN_SCOPES[0].filter, mode: 'swipe', vibrate: true, sidePoints: 'aggregate',
+  scope: BUILTIN_SCOPES[0].id, filters: {}, mode: 'swipe', vibrate: true, sidePoints: 'aggregate',
   custom: [],
 };
 
@@ -167,7 +167,10 @@ function parseFilter(raw: unknown): VehicleFilter {
   return filterFromParams((k) => (typeof r[k] === 'string' ? (r[k] as string) : null));
 }
 
-/** Stored JSON over the defaults; invalid parts fall back, invalid custom scopes are dropped. */
+/**
+ * Stored JSON over the defaults; invalid parts fall back, invalid custom scopes and the filters of
+ * scopes that are gone are dropped. An older single `filter` counts as the one of its scope.
+ */
 export function parseReviewPrefs(raw: unknown): ReviewPrefs {
   const r = obj(raw);
   const d = DEFAULT_REVIEW_PREFS;
@@ -180,10 +183,13 @@ export function parseReviewPrefs(raw: unknown): ReviewPrefs {
     if (typeof id !== 'string' || !id.startsWith('c-') || !left || !right || custom.some((x) => x.id === id)) continue;
     custom.push({ id, left, right, filter: parseFilter(o['filter']), builtin: false });
   }
-  const scope = typeof r['scope'] === 'string' && findScope(r['scope'], custom) ? (r['scope'] as string) : d.scope;
+  const stored = typeof r['scope'] === 'string' && findScope(r['scope'], custom) ? (r['scope'] as string) : null;
+  const filters: Record<string, VehicleFilter> = {};
+  const rawFilters = r['filters'] ? obj(r['filters']) : stored && r['filter'] ? { [stored]: r['filter'] } : {};
+  for (const [id, f] of Object.entries(rawFilters)) if (findScope(id, custom)) filters[id] = parseFilter(f);
   return {
-    scope,
-    filter: r['filter'] ? parseFilter(r['filter']) : findScope(scope, custom)!.filter,
+    scope: stored ?? d.scope,
+    filters,
     mode: GESTURE_MODES.includes(r['mode'] as GestureMode) ? (r['mode'] as GestureMode) : d.mode,
     vibrate: typeof r['vibrate'] === 'boolean' ? r['vibrate'] : d.vibrate,
     sidePoints: SIDE_POINTS.includes(r['sidePoints'] as SidePoints) ? (r['sidePoints'] as SidePoints) : d.sidePoints,
@@ -193,7 +199,9 @@ export function parseReviewPrefs(raw: unknown): ReviewPrefs {
 
 export function serializeReviewPrefs(p: ReviewPrefs): unknown {
   return {
-    scope: p.scope, filter: filterToParams(p.filter), mode: p.mode, vibrate: p.vibrate, sidePoints: p.sidePoints,
+    scope: p.scope,
+    filters: Object.fromEntries(Object.entries(p.filters).map(([id, f]) => [id, filterToParams(f)])),
+    mode: p.mode, vibrate: p.vibrate, sidePoints: p.sidePoints,
     custom: p.custom.map((c) => ({ id: c.id, left: c.left, right: c.right, filter: filterToParams(c.filter) })),
   };
 }

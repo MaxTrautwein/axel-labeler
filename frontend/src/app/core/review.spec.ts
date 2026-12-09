@@ -11,8 +11,10 @@ import {
   applyAction,
   cardPoints,
   closeUpColumns,
+  customScope,
   findScope,
   parseReviewPrefs,
+  scopeFilter,
   scopeText,
   serializeReviewPrefs,
 } from './review';
@@ -33,11 +35,11 @@ describe('review actions', () => {
 
   it('names the scopes by their verdicts', () => {
     expect(BUILTIN_SCOPES.map(scopeText)).toEqual([
-      '← Not OK · OK →',
       '← Not OK · ↑ OK · SF prelabel + OK →',
       '← Bad data · Bad data: Incorrect GT →',
-      '← Bad data · OK →',
     ]);
+    // both review the unreviewed vehicles by default
+    expect(BUILTIN_SCOPES.map((s) => s.filter.review)).toEqual([['unreviewed'], ['unreviewed']]);
   });
 
   it('tells where the imported prelabel comes from', () => {
@@ -75,8 +77,9 @@ describe('review actions', () => {
 describe('review prefs', () => {
   it('falls back to the defaults', () => {
     const p = parseReviewPrefs(null);
-    expect(p.scope).toBe('ok-notok');
-    expect(p.filter.review).toEqual(['unreviewed']);
+    expect(p.scope).toBe('sf-ok-notok');
+    expect(p.filters).toEqual({});
+    expect(scopeFilter(findScope(p.scope, [])!, p.filters).review).toEqual(['unreviewed']);
     expect(p.mode).toBe('swipe');
     expect(p.sidePoints).toBe('aggregate');
     expect(p.custom).toEqual([]);
@@ -99,12 +102,35 @@ describe('review prefs', () => {
     expect(p.custom[0].right).toEqual({ status: 'ok', comment: '' });
     expect(p.custom[0].filter).toEqual({ ...EMPTY_FILTER, review: ['unreviewed'], days: [DAY] });
     expect(p.scope).toBe('c-1');
-    expect(p.filter).toEqual(p.custom[0].filter);
+    expect(scopeFilter(p.custom[0], p.filters)).toEqual(p.custom[0].filter);
     expect(p.mode).toBe('pad');
     expect(p.sidePoints).toBe('selected_frames');
     expect(parseReviewPrefs(JSON.parse(JSON.stringify(serializeReviewPrefs(p))))).toEqual(p);
     expect(findScope('c-1', p.custom)).toBe(p.custom[0]);
     expect(findScope('bad-gt', [])?.right.comment).toBe('Incorrect GT');
+  });
+
+  it('keeps the vehicles chosen per scope, only of scopes that are there', () => {
+    const p = parseReviewPrefs({
+      scope: 'bad-gt',
+      custom: [{ id: 'c-1', left: { status: 'not_ok' }, right: { status: 'ok' }, filter: { review: 'not_ok' } }],
+      filters: { 'bad-gt': { review: 'bad_data', days: DAY }, 'c-1': { gt: 'match' }, 'ok-notok': { review: 'ok' }, 'c-9': {} },
+    });
+    expect(Object.keys(p.filters).sort()).toEqual(['bad-gt', 'c-1']);
+    const badGt = findScope('bad-gt', [])!;
+    expect(scopeFilter(badGt, p.filters)).toEqual({ ...EMPTY_FILTER, review: ['bad_data'], days: [DAY] });
+    expect(scopeFilter(p.custom[0], p.filters)).toEqual({ ...EMPTY_FILTER, gt: ['match'] });
+    // a scope without its own choice takes its default
+    expect(scopeFilter(BUILTIN_SCOPES[0], p.filters)).toBe(BUILTIN_SCOPES[0].filter);
+    expect(parseReviewPrefs(JSON.parse(JSON.stringify(serializeReviewPrefs(p))))).toEqual(p);
+  });
+
+  it('takes the single filter of older prefs as the one of their scope', () => {
+    expect(parseReviewPrefs({ scope: 'bad-gt', filter: { review: 'bad_data' } }).filters).toEqual({
+      'bad-gt': { ...EMPTY_FILTER, review: ['bad_data'] },
+    });
+    // its scope is gone: the filter goes too
+    expect(parseReviewPrefs({ scope: 'ok-notok', filter: { review: 'ok' } })).toEqual(parseReviewPrefs(null));
   });
 });
 
@@ -212,7 +238,8 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 describe('ReviewSession', () => {
   let api: FakeApi;
   let session: ReviewSession;
-  const scope = BUILTIN_SCOPES[0];
+  /** Two verdicts, neither with the selected-frames prelabel. */
+  const scope = customScope({ status: 'not_ok', comment: '' }, { status: 'ok', comment: '' }, EMPTY_FILTER);
 
   beforeEach(() => {
     api = new FakeApi();
