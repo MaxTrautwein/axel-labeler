@@ -338,6 +338,11 @@ class VehicleSummary(BaseModel):
     point_count: int | None = None
     # `vehicle_class` of `<id>.transform.json`, verbatim (None if unknown)
     vehicle_class: str | None = None
+    # from `<id>.transform.json` as well, verbatim (None if unknown): the weight (kg) and the
+    # speed (km/h) measured by the weighing station, and the source of the record
+    total_weight: float | None = None
+    speed: float | None = None
+    data_source_identifier: str | None = None
     # the vehicle's GT mark (a frame has its aggregate's), and the reason given with it
     gt_incorrect: GtMarkBy | None = None
     gt_incorrect_reason: str = ""

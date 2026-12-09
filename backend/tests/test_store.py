@@ -186,6 +186,22 @@ def test_index_cache_avoids_rereading(cfg, prelabel, monkeypatch):
     assert second.summary(KEY).label_state == "prelabeled"
 
 
+def test_index_cache_rereads_old_transform_infos(cfg, vehicle, dirs):
+    transform = {"params": {}, "vehicle_class": "Bus", "speed": 61.5}
+    (dirs["pcd"] / f"{vehicle}.transform.json").write_text(json.dumps(transform))
+    first = Store(cfg)
+    first.startup()
+    # as cached before the weight, speed and source were read
+    for entry in first._cache.data.values():
+        if entry["info"].get("v") == store_module.TRANSFORM_INFO_VERSION:
+            entry["info"] = {"vehicle_class": entry["info"]["vehicle_class"]}
+    first._cache.dirty = True
+    first.flush()
+    second = Store(cfg)
+    second.startup()
+    assert second.summary(KEY).speed == 61.5
+
+
 def test_cold_index_matches_warm(cfg, dirs):
     for i in range(40):
         vid = f"veh-{i:04d}"
@@ -515,11 +531,26 @@ def test_accept_pcd_resets_bad_data(store, prelabel, dirs):
 # --- vehicle class --------------------------------------------------------------------------------
 
 
+TRANSFORM_FIELDS = ("vehicle_class", "total_weight", "speed", "data_source_identifier")
+
+
+def transform_fields(s) -> tuple:
+    return tuple(getattr(s, f) for f in TRANSFORM_FIELDS)
+
+
 def test_vehicle_class_from_transform(cfg, dirs, vehicle, frames):
-    transform = {"params": {}, "config": {}, "vehicle_class": "LkwAnh", "speed": 37.4}
+    transform = {
+        "params": {},
+        "config": {},
+        "vehicle_class": "LkwAnh",
+        "speed": 37.4,
+        "total_weight": 18250,
+        "data_source_identifier": "site-a",
+    }
     (dirs["pcd"] / f"{vehicle}.transform.json").write_text(json.dumps(transform))
+    other = {"params": {}, "vehicle_class": None, "speed": "fast", "total_weight": True}
     for vid, content in [
-        ("veh-0002", json.dumps({"params": {}, "vehicle_class": None})),
+        ("veh-0002", json.dumps(other | {"data_source_identifier": 7})),
         ("veh-0003", "not json"),
         ("veh-0004", None),
     ]:
@@ -528,11 +559,13 @@ def test_vehicle_class_from_transform(cfg, dirs, vehicle, frames):
             (dirs["pcd"] / f"{vid}.transform.json").write_text(content)
     store = Store(cfg)
     store.startup()
-    classes = {s.id: s.vehicle_class for s in store.summaries()}
-    assert classes == {KEY: "LkwAnh"} | {f"{DAY}/veh-000{i}": None for i in (2, 3, 4)}
+    fields = {s.id: transform_fields(s) for s in store.summaries()}
+    want = ("LkwAnh", 18250.0, 37.4, "site-a")
+    unknown = (None,) * 4  # missing, unreadable or of another type
+    assert fields == {KEY: want} | {f"{DAY}/veh-000{i}": unknown for i in (2, 3, 4)}
     assert store.summaries()[2].error is None  # an unreadable transform.json is no error
-    assert {f.vehicle_class for f in store.frames(KEY)} == {"LkwAnh"}
-    assert store.summary(KEY, SELECTED).vehicle_class == "LkwAnh"
+    assert {transform_fields(f) for f in store.frames(KEY)} == {want}
+    assert transform_fields(store.summary(KEY, SELECTED)) == want
 
     # read again on rescan once the file changed
     transform["vehicle_class"] = "Sattelkraftfahrzeuge"

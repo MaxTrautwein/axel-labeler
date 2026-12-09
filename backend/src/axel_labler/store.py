@@ -97,6 +97,8 @@ IMPORT_STEP = "importing prelabels"
 BULK_STEP = "editing vehicles"
 # version of the cached label and prelabel infos: a cached info of another version is read again
 INFO_VERSION = 2
+# the same for the cached transform infos
+TRANSFORM_INFO_VERSION = 1
 VEHICLES_STEP = "building the vehicle list"
 
 Key = tuple[str, int | None]
@@ -719,6 +721,7 @@ class Store:
                 self._read_transform_info,
                 seen,
                 "transform files",
+                TRANSFORM_INFO_VERSION,
             )
             log.info("rescan: indexing label files in %s", cfg.labels_dir)
             act.step_to("listing label folders")
@@ -822,10 +825,25 @@ class Store:
         return out
 
     def _read_transform_info(self, path: Path, _key: Key | None = None) -> dict[str, Any]:
-        """`vehicle_class` of `<id>.transform.json` (verbatim; None if missing or unreadable)."""
+        """`vehicle_class`, `total_weight`, `speed` and `data_source_identifier` of
+        `<id>.transform.json` (verbatim; None if missing, unreadable or of another type)."""
         value = _read_json(path) or {}
-        vehicle_class = value.get("vehicle_class")
-        return {"vehicle_class": vehicle_class if isinstance(vehicle_class, str) else None}
+
+        def text(name: str) -> str | None:
+            v = value.get(name)
+            return v if isinstance(v, str) else None
+
+        def number(name: str) -> float | None:
+            v = value.get(name)
+            return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
+
+        return {
+            "v": TRANSFORM_INFO_VERSION,
+            "vehicle_class": text("vehicle_class"),
+            "total_weight": number("total_weight"),
+            "speed": number("speed"),
+            "data_source_identifier": text("data_source_identifier"),
+        }
 
     def _read_label_info(self, path: Path, _key: Key | None = None) -> dict[str, Any]:
         try:
@@ -864,6 +882,7 @@ class Store:
         has_prelabel = bool(pi and pi["valid"])
         if has_pcd is None:
             has_pcd = vid in self._pcd_ids if frame is None else self.pcd_path(vid, frame).exists()
+        ti = self._transforms.get(vid, {})
         s = VehicleSummary(
             id=vid,
             day=split_key(vid)[0],
@@ -872,7 +891,10 @@ class Store:
             has_pcd=has_pcd,
             has_prelabel=has_prelabel,
             stale=self._stale.get(key),
-            vehicle_class=self._transforms.get(vid, {}).get("vehicle_class"),
+            vehicle_class=ti.get("vehicle_class"),
+            total_weight=ti.get("total_weight"),
+            speed=ti.get("speed"),
+            data_source_identifier=ti.get("data_source_identifier"),
         )
         errors = [i["error"] for i in (li, pi) if i and not i["valid"]]
         if errors:

@@ -70,14 +70,16 @@ const act = (status: Verdict, comment = ''): ReviewAction => ({ status, comment 
 
 export const BUILTIN_SCOPES: readonly Scope[] = [
   {
-    // the prelabel in use or the selected-frames one; axles edited by hand are left out by default
+    // the prelabel in use or the selected-frames one; by default the unreviewed vehicles whose
+    // prelabel matches the GT (axles edited by hand are left out)
     id: 'sf-ok-notok', left: act('not_ok'), up: act('ok'), right: { ...act('ok'), selectedPrelabel: true }, builtin: true,
-    filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled'] },
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled'], gt: ['match'] },
   },
   {
-    // the input is bad, or the ground truth is (the vehicles whose GT is off and not marked yet)
+    // the input is bad, or the ground truth is. By default the vehicles whose axles match the GT:
+    // the GT can be wrong there too, as a prelabel that depends on it places the axles by its spacing
     id: 'bad-gt', left: act('bad_data'), right: act('gt_incorrect'), builtin: true,
-    filter: { ...EMPTY_FILTER, review: ['unreviewed'], gt: ['mismatch'] },
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'], gt: ['match'] },
   },
 ];
 

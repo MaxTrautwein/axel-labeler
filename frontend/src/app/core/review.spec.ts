@@ -47,9 +47,9 @@ describe('review actions', () => {
       '← Not OK · ↑ OK · SF prelabel + OK →',
       '← Bad data · GT incorrect →',
     ]);
-    // both review the unreviewed vehicles by default; the GT scope those whose GT is off
+    // both review the unreviewed vehicles whose axles match the GT by default
     expect(BUILTIN_SCOPES.map((s) => s.filter.review)).toEqual([['unreviewed'], ['unreviewed']]);
-    expect(BUILTIN_SCOPES.map((s) => s.filter.gt)).toEqual([[], ['mismatch']]);
+    expect(BUILTIN_SCOPES.map((s) => s.filter.gt)).toEqual([['match'], ['match']]);
   });
 
   it('tells where the imported prelabel comes from', () => {
@@ -151,7 +151,7 @@ function summary(key: string, status: ReviewStatus): VehicleSummary {
     id: key, day: DAY, frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
     lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: status, gt_state: 'missing',
     stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, vehicle_class: null,
-    gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true, gt_axle_space: '0;411', review_comment: '',
+    total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true, gt_axle_space: '0;411', review_comment: '',
     reviewed_at: null,
   };
 }

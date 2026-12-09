@@ -94,14 +94,14 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
       </section>
 
       <section aria-labelledby="rs-vehicles">
-        <h2 id="rs-vehicles">Vehicles</h2>
+        <div class="sec-head">
+          <h2 id="rs-vehicles">Vehicles</h2>
+          @if (isTuned()) {
+            <button type="button" class="btn btn-link px-1" title="Choose the vehicles this scope reviews by default"
+              (click)="resetFilter()"><app-icon name="rotate-ccw" />Reset to default</button>
+          }
+        </div>
         <app-filter-chips [filter]="filter()" [counts]="counts()" [options]="vehicles.options()" (filterChange)="setFilter($event)" />
-        @if (isTuned()) {
-          <div class="row-btns">
-            <button type="button" class="btn btn-outline-secondary" title="Choose the vehicles this scope reviews by default"
-              (click)="resetFilter()"><app-icon name="rotate-ccw" />Reset to the scope's default</button>
-          </div>
-        }
         <p class="muted small">Each scope keeps the vehicles you last chose for it. The queue is taken when you start, in the
           order of the list. Opening a vehicle, and loading the next one ahead, creates its label file and imports its
           prelabel, as in the labeling view.</p>
@@ -140,6 +140,12 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
     .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
     h1 { margin: 0; font-size: 24px; line-height: 32px; }
     h2 { margin: 0 0 8px; font-size: 18px; line-height: 24px; }
+    /* a heading with an action at the right, as the filter head of the Table page */
+    .sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
+    .sec-head h2 { margin: 0; }
+    /* the 40px target reaches into the space around the heading, so the row stays as tall as the
+       other headings and the chips don't move when the button appears */
+    .sec-head .btn { margin-block: calc(-1 * var(--space-2)); }
     section { display: flex; flex-direction: column; gap: 8px; }
     section > p, .new p { margin: 0; }
     .btn { min-height: 40px; --bs-btn-font-size: 16px; }
@@ -183,7 +189,11 @@ export class ReviewStart {
   readonly scopes = computed(() => [...BUILTIN_SCOPES, ...this.custom()]);
   readonly scope = computed(() => findScope(this.scopeId(), this.custom()) ?? BUILTIN_SCOPES[0]);
   readonly filter = computed(() => scopeFilter(this.scope(), this.tuned()));
-  readonly isTuned = computed(() => this.scope().id in this.tuned());
+  /** The vehicles differ from the scope's default (a stored choice may equal a newer default). */
+  readonly isTuned = computed(() => {
+    const t = this.tuned()[this.scope().id];
+    return t !== undefined && !sameFilter(t, this.scope().filter);
+  });
   readonly counts = computed(() => facetCounts(this.vehicles.all(), this.filter(), this.vehicles.options()));
   readonly count = computed(() => this.vehicles.all().filter((v) => matches(v, this.filter())).length);
 

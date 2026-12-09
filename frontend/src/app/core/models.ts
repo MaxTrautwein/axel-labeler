@@ -72,6 +72,11 @@ export interface VehicleSummary {
   point_count?: number | null;
   /** `vehicle_class` of the vehicle's transform.json, verbatim (null if unknown). */
   vehicle_class: string | null;
+  /** From transform.json as well (null if unknown): the weight (kg) and speed (km/h) the weighing
+   * station measured, and the source of the record (`data_source_identifier`). */
+  total_weight: number | null;
+  speed: number | null;
+  data_source_identifier: string | null;
   /** The vehicle's GT mark (a frame has its aggregate's), and the reason given with it. */
   gt_incorrect: GtMarkBy | null;
   gt_incorrect_reason: string;

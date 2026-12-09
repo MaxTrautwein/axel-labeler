@@ -40,8 +40,8 @@ export function tableMatches(v: VehicleSummary, f: TableFilter): boolean {
 // --- sorting and pages ------------------------------------------------------------------------
 
 export type SortKey =
-  | 'id' | 'day' | 'class' | 'label' | 'axles' | 'gt_axle_space' | 'gt_state' | 'gt_incorrect' | 'depends'
-  | 'review' | 'comment' | 'reviewed_at' | 'updated_at';
+  | 'id' | 'day' | 'source' | 'class' | 'weight' | 'speed' | 'label' | 'axles' | 'gt_axle_space' | 'gt_state'
+  | 'gt_incorrect' | 'depends' | 'review' | 'comment' | 'reviewed_at' | 'updated_at';
 
 export interface Sort {
   key: SortKey;
@@ -55,7 +55,10 @@ function sortValue(v: VehicleSummary, key: SortKey): Value {
   switch (key) {
     case 'id': return splitKey(v.id).id;
     case 'day': return v.day;
+    case 'source': return v.data_source_identifier;
     case 'class': return v.vehicle_class;
+    case 'weight': return v.total_weight;
+    case 'speed': return v.speed;
     case 'label': return v.label_state;
     case 'axles': return v.axle_count * 100 + v.lift_axle_count;
     case 'gt_axle_space': return v.gt_axle_space;
@@ -131,6 +134,9 @@ export interface ExportRow {
   day: string;
   vehicle_id: string;
   vehicle_class: string | null;
+  total_weight: number | null;
+  speed: number | null;
+  data_source_identifier: string | null;
   label_state: string;
   axle_count: number;
   lift_axle_count: number;
@@ -155,7 +161,8 @@ export interface ExportRow {
 export function exportRow(v: VehicleSummary): ExportRow {
   const { day, id } = splitKey(v.id);
   return {
-    day, vehicle_id: id, vehicle_class: v.vehicle_class, label_state: v.label_state,
+    day, vehicle_id: id, vehicle_class: v.vehicle_class, total_weight: v.total_weight, speed: v.speed,
+    data_source_identifier: v.data_source_identifier, label_state: v.label_state,
     axle_count: v.axle_count, lift_axle_count: v.lift_axle_count,
     gt_axle_space: v.gt_axle_space, gt_state: v.gt_state, gt_incorrect: v.gt_incorrect,
     gt_incorrect_reason: v.gt_incorrect_reason, prelabel_depends_on_gt: v.prelabel_depends_on_gt,
@@ -194,7 +201,7 @@ const EXAMPLE_SUMMARY: VehicleSummary = {
   id: '/', day: '', frame_index: null, selected: null, has_pcd: false, has_prelabel: false, axle_count: 0,
   lift_axle_count: 0, label_state: 'none', prelabel_updated: false, review_status: 'unreviewed', gt_state: 'missing',
   stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, vehicle_class: null,
-  gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null, review_comment: '',
+  total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null, review_comment: '',
   reviewed_at: null,
 };
 
@@ -355,6 +362,13 @@ export class TableState {
     this.anchor = null;
   }
 
+  /** After a bulk edit: only the vehicles it failed on stay selected. */
+  keepFailed(r: BulkResult): void {
+    this.selected.update((s) => keepOnly(s, r.failed.map((f) => f.id)));
+    if (this.selected().size === 0) this.selectedOnly.set(false);
+    this.anchor = null;
+  }
+
   /** The rows an export takes: the selection if there is one, else the rows listed. */
   readonly exportRows = computed(() => (this.selected().size ? this.selectedRows() : this.shown()));
 
@@ -364,11 +378,15 @@ export class TableState {
     else download(toJson(rows), exportFileName('json'), 'application/json');
   }
 
-  /** Apply a bulk edit to the selection; null if it failed as a whole. */
+  /**
+   * Apply a bulk edit to the selection; null if it failed as a whole. The vehicles it went through
+   * on leave the selection.
+   */
   async bulkEdit(edit: BulkEdit): Promise<BulkResult | null> {
     try {
       const r = await this.app.track('bulk_edit', () => this.api.bulkEdit(edit));
       for (const s of r.summaries) this.vehicles.upsert(s);
+      this.keepFailed(r);
       // the labeling view holds an older copy of a vehicle that changed: read it again
       const open = this.ed.id();
       if (open && this.ed.frame() === null && !this.ed.dirty() && r.summaries.some((s) => s.id === open)) {

@@ -60,7 +60,7 @@ ignored. The app shows all days at once. The labels go to the day folder of thei
 
 | Variable | Meaning |
 |---|---|
-| `PCD_DIR` | Transformed PCDs: per day the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. |
+| `PCD_DIR` | Transformed PCDs: per day the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter, and `total_weight`, `speed` and `data_source_identifier` are shown in the Table) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. |
 | `PRELABEL_DIR` | Prelabel files from the prelabeler, in the same day folders. Mounted read-only; it may stay empty. |
 | `LABELS_DIR` | Where the label files are written (`<day>/<uuid>.axles.json`). |
 | `EXPORT_DIR` | Where exports are written. |
@@ -210,15 +210,17 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
        *SF prelabel + OK* (right) first replaces the axles by the selected-frames prelabel (as
        **Use as the prelabel** does, depths fitted on `selected_frames.pcd`), then marks it OK.
        It is open only on vehicles with a `selected_frames.prelabel.json`. By default the scope
-       takes the unreviewed vehicles whose axles were not edited by hand.
-     - *Bad data | GT incorrect* sorts out why the ground truth is off: the point cloud is bad
-       (left), or the weighing-station spacing is wrong (right, marks it as **Mark GT incorrect**
-       does, Not OK included). By default it takes the unreviewed vehicles with **GT off**.
+       takes the unreviewed vehicles whose axles were not edited by hand and match the GT
+       (**GT match**).
+     - *Bad data | GT incorrect* sorts out bad input: the point cloud is bad (left), or the
+       weighing-station spacing is wrong (right, marks it as **Mark GT incorrect** does, Not OK
+       included). By default it takes the unreviewed vehicles with **GT match**: a prelabel that
+       depends on the GT places its axles by the GT spacing, so they match even where it is wrong.
      - **New scope…** adds your own: a verdict (a review status, or *GT incorrect*) and an optional
        comment per side.
      - A scope brings its vehicles (by default *Unreviewed*). You can change them with the same
        filter chips as the list. Each scope keeps the vehicles you last chose for it;
-       **Reset to the scope's default** brings its default back.
+       **Reset to default** (next to the *Vehicles* heading) brings its default back.
      - Your own scopes and the last choices are stored per browser.
    - **The card** shows the side view with the axles and the GT guide. Below it is one close-up per
      axle, front at the right, drawn from `<uuid>/selected_frames.pcd` as in the labeling view.
@@ -256,20 +258,23 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      points and its selected frames).
 
    To use a phone, see [Exposing it on the network](#exposing-it-on-the-network).
-6. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, class,
-   labels, axles, the GT value and state, the GT mark, whether the prelabel uses the GT, review,
-   comment, times and flags. Click a column to sort; the id opens the vehicle.
+6. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, source,
+   class, weight, speed, labels, axles, the GT value and state, the GT mark, whether the prelabel
+   uses the GT, review, comment, times and flags. Source, weight (kg) and speed (km/h) are
+   `data_source_identifier`, `total_weight` and `speed` of `<uuid>.transform.json`. Click a column
+   to sort; the id opens the vehicle.
    - **Find in steps.** Filter with the chips of the list, the vehicle id, *Comment contains* and *GT
      axle space contains*. **Add all shown** puts the rows into the selection, which stays when the
      filter changes: filter again and add more, **Remove shown**, or **Keep only shown** (the
      selection that also matches the filter). **Selected only** lists the selection itself.
      Shift+click selects a range of rows.
    - **Edit N selected…** changes all selected vehicles at once, in this order: the comment (remove a
-     text, or replace it), the review status, the GT mark (mark or remove). Marking makes labels Not
+     phrase, or replace it), the review status, the GT mark (mark or remove). Marking makes labels Not
      OK as **Mark GT incorrect** does; the dialog says how many. A vehicle without a label file gets
      one, as on opening it. For example, older reviews that said "Incorrect GT" in the comment: chip
      *Bad data*, comment contains "Incorrect GT", **Add all shown**, then **Edit selected…** with
-     status *Unreviewed*, GT *Mark incorrect* and comment *Remove text* "Incorrect GT".
+     status *Unreviewed*, GT *Mark incorrect* and comment *Remove a phrase* "Incorrect GT".
+     Afterwards only the vehicles the edit failed on stay selected.
    - **CSV** / **JSON** (export) downloads the selected rows (or, without a selection, the rows shown)
      with all columns, for other tools.
 7. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:

@@ -131,7 +131,10 @@
                 </span>
               </th>
               <td class="tnum">{{ v.day }}</td>
+              <td>{{ v.data_source_identifier ?? '–' }}</td>
               <td [attr.title]="v.vehicle_class">{{ r.cls }}</td>
+              <td class="num">{{ r.weight }}</td>
+              <td class="num">{{ r.speed }}</td>
               <td><span class="c-badge c-badge--{{ label.tone }}">{{ label.text }}</span></td>
               <td class="num" [title]="r.axlesTitle">{{ r.axles }}</td>
               <td class="mono">{{ v.gt_axle_space ?? '–' }}</td>
@@ -182,9 +185,10 @@
 </div>
 
 @if (editOpen()) {
+  @let n = editCount();
   <app-dialog labelledBy="be-title" (close)="closeEdit()">
     <div class="modal-header">
-      <h2 id="be-title" class="dlg-title">Edit {{ fmt(size()) }} {{ size() === 1 ? 'vehicle' : 'vehicles' }}</h2>
+      <h2 id="be-title" class="dlg-title">Edit {{ fmt(n) }} {{ n === 1 ? 'vehicle' : 'vehicles' }}</h2>
       <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeEdit()"><app-icon name="x" /></button>
     </div>
     @if (result(); as r) {
@@ -193,7 +197,7 @@
           <app-icon name="check" [size]="20" [stroke]="2.5" />
           <div class="c-alert__body">
             <span class="c-alert__title">{{ fmt(r.changed) }} changed, {{ fmt(r.unchanged) }} unchanged</span>
-            Unchanged vehicles had these values already. All of them stay selected.
+            Unchanged vehicles had these values already. They are no longer selected.
           </div>
         </div>
         @if (r.failed.length) {
@@ -201,7 +205,7 @@
             <app-icon name="alert-circle" [size]="20" />
             <div class="c-alert__body">
               <span class="c-alert__title">{{ fmt(r.failed.length) }} failed</span>
-              They stay as they were.
+              They stay as they were, and they stay selected.
               <ul class="failed">
                 @for (f of failedShown(); track f.id) {
                   <li><code>{{ shortId(f.id) }}</code>: {{ f.error }}</li>
@@ -251,12 +255,12 @@
           </div>
           @if (p.comment !== 'keep') {
             <div class="field">
-              <label for="be-text">{{ p.comment === 'remove' ? 'Text to remove' : 'New comment' }}</label>
+              <label for="be-text">{{ p.comment === 'remove' ? 'Phrase to remove' : 'New comment' }}</label>
               <input id="be-text" type="text" class="form-control form-control-sm" autocomplete="off" aria-describedby="be-text-hint"
                 [value]="p.commentText" (input)="setPlan({ commentText: $any($event.target).value })" />
               <span id="be-text-hint" class="small muted">
                 @if (p.comment === 'remove') {
-                  Taken out wherever it appears (any case), with the “; ” next to it; the rest of the comment stays.
+                  Removes every occurrence, ignoring case, with its “; ” separator. The rest of the comment stays.
                 } @else {
                   Replaces the whole comment. Leave it empty to clear the comment.
                 }
@@ -269,14 +273,14 @@
           <app-icon name="info" [size]="20" />
           <div class="c-alert__body">
             @if (edit()) {
-              <span class="c-alert__title">Applies to {{ fmt(size()) }} {{ size() === 1 ? 'vehicle' : 'vehicles' }}</span>
+              <span class="c-alert__title">Applies to {{ fmt(n) }} {{ n === 1 ? 'vehicle' : 'vehicles' }}</span>
               @if (state.hiddenSelected() > 0) { {{ fmt(state.hiddenSelected()) }} of them are hidden by the filter. }
               @if (pv.notOk > 0) {
                 {{ fmt(pv.notOk) }} of them become Not OK: their prelabel placed the axles using the GT spacing.
               }
             } @else {
               <span class="c-alert__title">Nothing to change yet</span>
-              Choose a change above{{ p.comment === 'remove' ? ', or type the text to remove' : '' }}.
+              Choose a change above{{ p.comment === 'remove' ? ', or type the phrase to remove' : '' }}.
             }
           </div>
         </div>

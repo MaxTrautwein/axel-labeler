@@ -12,7 +12,8 @@ function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
     id, day: '2000-01-01', frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
     lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: 'unreviewed',
     gt_state: 'missing', stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0,
-    vehicle_class: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null,
+    vehicle_class: null, total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null,
+    gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null,
     review_comment: '', reviewed_at: null, ...p,
   };
 }

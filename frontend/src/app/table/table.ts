@@ -41,6 +41,8 @@ interface Row {
   short: string;
   link: (string | number)[];
   cls: string;
+  weight: string;
+  speed: string;
   axles: string;
   axlesTitle: string;
   mark: string;
@@ -73,6 +75,8 @@ function rowOf(v: VehicleSummary): Row {
     short: shortId(v.id),
     link: itemCommands(v.id, null),
     cls: c === 'none' ? (v.vehicle_class ?? '–') : CLASS_SHORT[c],
+    weight: v.total_weight === null ? '–' : fmt(Math.round(v.total_weight)),
+    speed: v.speed === null ? '–' : v.speed.toFixed(1),
     axles: v.label_state === 'none' ? '–' : lift > 0 ? `${v.axle_count} + ${lift}` : String(v.axle_count),
     axlesTitle: v.label_state === 'none' ? 'No labels' : `${v.axle_count} axles, ${lift} lift ${lift === 1 ? 'axle' : 'axles'}`,
     mark: who ?? '–',
@@ -95,7 +99,10 @@ interface Col {
 /** The sortable columns after the vehicle column, in display order. */
 const COLS: Col[] = [
   { key: 'day', text: 'Day', title: 'Day folder' },
+  { key: 'source', text: 'Source', title: 'data_source_identifier of transform.json' },
   { key: 'class', text: 'Class', title: 'Vehicle class' },
+  { key: 'weight', text: 'Weight', title: 'total_weight of transform.json (kg)', num: true },
+  { key: 'speed', text: 'Speed', title: 'speed of transform.json (km/h)', num: true },
   { key: 'label', text: 'Labels', title: 'State of the labels' },
   { key: 'axles', text: 'Axles', title: 'Regular axles + lift axles', num: true },
   { key: 'gt_axle_space', text: 'GT axle space', title: 'axle_space of the ground truth, verbatim (cm)' },
@@ -161,6 +168,8 @@ export class Table {
 
   // --- bulk edit dialog ---
   readonly editOpen = signal(false);
+  /** The vehicles the dialog edits (the selection shrinks once the edit is applied). */
+  readonly editCount = signal(0);
   readonly plan = signal<BulkPlan>(EMPTY_PLAN);
   readonly result = signal<BulkResult | null>(null);
   readonly edit = computed(() => bulkEditOf(this.plan(), [...this.state.selected()]));
@@ -177,8 +186,8 @@ export class Table {
   ];
   readonly commentOpts: { value: BulkPlan['comment']; text: string }[] = [
     { value: 'keep', text: 'Keep' },
-    { value: 'remove', text: 'Remove text' },
-    { value: 'set', text: 'Replace with' },
+    { value: 'remove', text: 'Remove a phrase' },
+    { value: 'set', text: 'Replace' },
   ];
 
   constructor() {
@@ -210,6 +219,7 @@ export class Table {
   }
 
   openEdit(): void {
+    this.editCount.set(this.size());
     this.plan.set(EMPTY_PLAN);
     this.result.set(null);
     this.editOpen.set(true);
@@ -222,7 +232,7 @@ export class Table {
 
   setPlan(p: Partial<BulkPlan>): void {
     const cur = this.plan();
-    // the text to remove is most likely the one the list is filtered by
+    // the phrase to remove is most likely the one the list is filtered by
     if (p.comment === 'remove' && !cur.commentText.trim()) p = { ...p, commentText: this.state.filter().comment.trim() };
     this.plan.set({ ...cur, ...p });
   }

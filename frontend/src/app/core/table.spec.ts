@@ -33,7 +33,8 @@ function vehicle(n: number, p: Partial<VehicleSummary> = {}): VehicleSummary {
     id: `${DAY}/veh-${String(n).padStart(4, '0')}`, day: DAY, frame_index: null, selected: null, has_pcd: true,
     has_prelabel: true, axle_count: 3, lift_axle_count: 0, label_state: 'prelabeled', prelabel_updated: false,
     review_status: 'unreviewed', gt_state: 'match', stale: null, updated_at: null, error: null, frames_labeled: 0,
-    frames_reviewed: 0, vehicle_class: 'Lkw', gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true,
+    frames_reviewed: 0, vehicle_class: 'Lkw', total_weight: 18250, speed: 80.5, data_source_identifier: 'site-a',
+    gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true,
     gt_axle_space: '0;411;133', review_comment: '', reviewed_at: null, ...p,
   };
 }
@@ -66,6 +67,9 @@ describe('table order and pages', () => {
     expect(ids(sortRows(rows, { key: 'comment', dir: -1 }))).toEqual(['1', '4', '3', '2']);
     const axles = [vehicle(1, { axle_count: 10 }), vehicle(2, { axle_count: 9 })];
     expect(ids(sortRows(axles, { key: 'axles', dir: 1 }))).toEqual(['2', '1']); // numbers, not text
+    const weights = [vehicle(1, { total_weight: 9500 }), vehicle(2, { total_weight: null }), vehicle(3, { total_weight: 12000 })];
+    expect(ids(sortRows(weights, { key: 'weight', dir: 1 }))).toEqual(['1', '3', '2']);
+    expect(ids(sortRows(weights, { key: 'weight', dir: -1 }))).toEqual(['3', '1', '2']);
     expect(nextSort({ key: 'id', dir: 1 }, 'id')).toEqual({ key: 'id', dir: -1 });
     expect(nextSort({ key: 'id', dir: -1 }, 'day')).toEqual({ key: 'day', dir: 1 });
   });
@@ -100,10 +104,10 @@ describe('table export', () => {
     const v = vehicle(1, { review_comment: 'Rain, "heavy"\nlate', gt_incorrect: 'prelabeler', reviewed_at: null });
     const csv = toCsv([exportRow(v)]);
     const [header, row, end] = csv.split('\r\n');
-    expect(header.split(',').slice(0, 3)).toEqual(['day', 'vehicle_id', 'vehicle_class']);
+    expect(header.split(',').slice(0, 6)).toEqual(['day', 'vehicle_id', 'vehicle_class', 'total_weight', 'speed', 'data_source_identifier']);
     expect(header).toContain('gt_incorrect,gt_incorrect_reason,prelabel_depends_on_gt');
     expect(end).toBe('');
-    expect(row.startsWith(`${DAY},veh-0001,Lkw,prelabeled,3,0,0;411;133,match,prelabeler,,true,unreviewed,"Rain, ""heavy""`)).toBe(true);
+    expect(row.startsWith(`${DAY},veh-0001,Lkw,18250,80.5,site-a,prelabeled,3,0,0;411;133,match,prelabeler,,true,unreviewed,"Rain, ""heavy""`)).toBe(true);
     expect(csv).toContain('late",,'); // the quoted comment, then an empty reviewed_at
     expect(header.split(',').length).toBe(Object.keys(exportRow(v)).length);
   });
@@ -188,6 +192,18 @@ describe('TableState', () => {
     expect(state.selected().size).toBe(4);
     state.togglePage();
     expect(state.selected().size).toBe(0);
+  });
+
+  it('keeps only the failed vehicles selected after a bulk edit', () => {
+    const [a, , c] = vehicles.all().map((v) => v.id);
+    state.addShown();
+    state.setSelectedOnly(true);
+    state.keepFailed({ changed: 2, unchanged: 1, failed: [{ id: c, error: 'no GT' }], summaries: [] });
+    expect([...state.selected()]).toEqual([c]);
+    expect(state.selectedOnly()).toBe(true);
+    state.keepFailed({ changed: 1, unchanged: 0, failed: [{ id: a, error: 'not selected' }], summaries: [] });
+    expect(state.selected().size).toBe(0);
+    expect(state.selectedOnly()).toBe(false);
   });
 
   it('counts the chips with the text filters applied', () => {
