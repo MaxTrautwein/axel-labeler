@@ -19,6 +19,30 @@ import { Icon } from '../core/icon';
           {{ gt.source ?? 'Unknown source' }}{{ gt.weighing_data_id != null ? ' · record ' + gt.weighing_data_id : '' }} ·
           <span class="mono" title="Verbatim database value">axle_space {{ gt.axle_space ?? 'null' }}</span>
         </span>
+        @if (ed.gtMarkShown(); as m) {
+          <div class="c-alert c-alert--warning" role="status">
+            <app-icon name="alert-triangle" [size]="20" />
+            <div class="c-alert__body">
+              <span class="c-alert__title">Marked incorrect{{ m.by === 'prelabeler' ? ' by the prelabeler' : '' }}{{ m.pending ? ' (saved with the labels)' : '' }}</span>
+              @if (m.reason) { “{{ m.reason }}” }
+              The axle spacing does not fit this vehicle: the gaps and the guide are for reference only.
+              @if (ed.frame() !== null) { It is set on the vehicle (the aggregate). }
+            </div>
+          </div>
+        }
+        @if (ed.frame() === null && gt.axle_space != null) {
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            @if (ed.gtMarkShown()) {
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.markGt(false)"
+                title="The axle spacing is right after all">Remove mark</button>
+            } @else {
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="ed.markGt(true)"
+                title="The weighing-station axle spacing does not describe this vehicle. Labels that follow a prelabel made with it become Not OK.">
+                <app-icon name="alert-triangle" />Mark GT incorrect
+              </button>
+            }
+          </div>
+        }
         @if (ed.gt().values; as values) {
           <span>Regular axles: <b>{{ regularCount() }}</b> labeled, <b>{{ values.length }}</b> in the GT</span>
           @if (ed.gt().rows.length) {
@@ -78,6 +102,7 @@ export class GtPanel {
   /** "Match · 4 of 4 gaps", "Gap off", ... */
   readonly badge = computed(() => {
     const g = this.ed.gt();
+    if (this.ed.gtMarkShown()) return GT_WORD.incorrect;
     const w = GT_WORD[g.state];
     const ok = g.rows.filter((r) => r.ok === true).length;
     return g.state === 'match' && g.rows.length ? { ...w, text: `${w.text} · ${ok} of ${g.rows.length} gaps` } : w;

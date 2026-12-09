@@ -4,8 +4,10 @@
   <span class="muted small">{{ app.config().version ? 'v' + app.config().version : '' }}</span>
   <nav class="nav-main" aria-label="Main">
     <a [routerLink]="labelingLink().commands" [queryParams]="labelingLink().queryParams"
-      [attr.aria-current]="onSettings() ? null : 'page'">Labeling</a>
+      [attr.aria-current]="onSettings() || onTable() ? null : 'page'">Labeling</a>
     <a routerLink="/review" title="Review vehicles with two verdicts at a time, made for a phone">Review</a>
+    <a routerLink="/table" [attr.aria-current]="onTable() ? 'page' : null"
+      title="All vehicles as a table: find them in steps, select, edit together, export as CSV or JSON">Table</a>
     <a routerLink="/settings" [attr.aria-current]="onSettings() ? 'page' : null">Settings</a>
   </nav>
   @for (p of problems(); track p) {

@@ -16,6 +16,11 @@
     "source": "DB.Table",
     "weighing_data_id": 4711
   },
+  "ground_truth_incorrect": null,
+  "depends_on_ground_truth": {
+    "axle": true,
+    "lift_axle": false
+  },
   "axles": [
     {
       "type": "axle",

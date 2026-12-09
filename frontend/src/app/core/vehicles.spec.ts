@@ -12,7 +12,8 @@ function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
     id, day: '2000-01-01', frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
     lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: 'unreviewed',
     gt_state: 'missing', stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0,
-    vehicle_class: null, ...p,
+    vehicle_class: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null,
+    review_comment: '', reviewed_at: null, ...p,
   };
 }
 
@@ -27,6 +28,10 @@ describe('vehicle filter', () => {
     expect([ok, bad, open].filter((v) => matches(v, either)).map((v) => v.id)).toEqual(['a', 'b']);
     const mismatch = f({ gt: ['mismatch'] });
     expect([ok, bad, open].filter((v) => matches(v, mismatch)).map((v) => v.id)).toEqual(['b', 'c']);
+    // a GT marked incorrect is not "off": it has a chip of its own
+    const marked = vehicle('d', { gt_state: 'incorrect', gt_incorrect: 'user' });
+    expect([ok, bad, open, marked].filter((v) => matches(v, mismatch)).map((v) => v.id)).toEqual(['b', 'c']);
+    expect([ok, bad, open, marked].filter((v) => matches(v, f({ gt: ['incorrect'] }))).map((v) => v.id)).toEqual(['d']);
     const both = f({ review: ['ok', 'not_ok'], gt: ['mismatch'] });
     expect([ok, bad, open].filter((v) => matches(v, both)).map((v) => v.id)).toEqual(['b']);
     expect(matches(ok, EMPTY_FILTER)).toBe(true);

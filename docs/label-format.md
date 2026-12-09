@@ -68,6 +68,7 @@ position along y. Their `frame.transform` is a verbatim copy of
   "pcd": {"file": "2000-01-01/UUID.pcd", "sha256": "5526f6…", "point_count": 8101},
   "frame": {"name": "side_view", "transform": {"params": {…}, "config": {…}}},
   "ground_truth": {"axle_space": "0;411;133", "source": "DB.Table", "weighing_data_id": 4711},
+  "ground_truth_incorrect": null,
   "prelabel": {"imported_at": "…", "file_sha256": "…", "document": {…verbatim prelabel file…}},
   "axles": [
     {"type": "axle", "y": 9.12, "z": 0.505, "radius": 0.505, "x_min": 1.6201, "x_max": 2.0098, "prelabel_index": 1},
@@ -91,6 +92,7 @@ position along y. Their `frame.transform` is a verbatim copy of
 | `frame.name` | `"side_view"` | See section 1. |
 | `frame.transform` | object \| null | Verbatim copy of `<vehicle_id>.transform.json`, or null. |
 | `ground_truth` | object \| null | Weighing-station axle spacing (section 4); null if unknown. |
+| `ground_truth_incorrect` | object \| null | Set if the ground truth is marked incorrect (section 4.1); always null for a single frame. |
 | `prelabel` | object \| null | Unchanged reference copy of the imported prelabel (section 5); null if labeled fully manually. |
 | `axles` | array | The labels (section 3), ordered **front to back** (descending y). |
 | `review` | object | Review result (section 6). |
@@ -128,6 +130,8 @@ was saved for it (axles or a review); merely viewing a frame leaves no file.
 | `single_frame.metadata` | object \| null | Verbatim copy of `<vehicle_id>/frame_<n>.json`, or null. |
 
 Without a prelabel of its own, a frame's `ground_truth` is the aggregate's (it is the same vehicle).
+A frame's `ground_truth_incorrect` is always null: the mark of the aggregate's label file applies
+to the whole vehicle (section 4.1).
 Axles copied from the aggregate have `prelabel_index: null`.
 
 ## 3. Axles: "circle with depth"
@@ -166,6 +170,32 @@ Interpretation used by the labeler (informative, not part of the stored data):
 
 The labeler compares these gaps with the labeled regular axles (default tolerance 0.10 m).
 
+### 4.1 Marked incorrect
+
+```json
+"ground_truth_incorrect": {"by": "user", "reason": "", "at": "2000-01-01T12:00:00Z"}
+```
+
+`ground_truth_incorrect` says that `ground_truth.axle_space` does not describe the vehicle in the
+PCD (the stored value itself stays unmodified). It is set in the aggregate's label file only and
+applies to the vehicle's single frames too; null if nobody said so.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `by` | `"prelabeler"` \| `"user"` | `prelabeler`: taken over from the imported prelabel's `ground_truth_incorrect` ([prelabel-format.md §2.1](prelabel-format.md#21-wrong-ground-truth)). `user`: a person marked it in the labeler. |
+| `reason` | string | The prelabeler's reason; empty if none. |
+| `at` | timestamp | When it was set; for the prelabeler the prelabel's `created_at`. |
+
+- Importing a prelabel into the aggregate (again) takes its statement over (or null without one),
+  except that a person's mark stays as long as `ground_truth.axle_space` is unchanged.
+- When a person marks it, and the imported prelabel placed its axles using the ground truth
+  (`prelabel.document.depends_on_ground_truth`, missing = dependent), unreviewed or OK labels
+  become `not_ok` (section 6). A person confirming a prelabeler's mark keeps `by: "prelabeler"`.
+- Edits of the axles and accepting a regenerated PCD keep the mark.
+
+Consumers that compare labels with the ground truth should skip vehicles with a mark. The labels
+themselves can still be correct (`review.status` tells).
+
 ## 5. Prelabel reference
 
 `prelabel.document` is the complete, unmodified content of the prelabel file that was imported
@@ -196,7 +226,9 @@ frames.
 | `reviewed_at` | timestamp \| null | When the status was last set (null while unreviewed). |
 
 Any change of the axles after a review resets `ok` and `not_ok` to `unreviewed`, so `ok` always
-refers to the axles as they are in the file. `bad_data` refers to the input and stays; accepting a
+refers to the axles as they are in the file. Marking the ground truth incorrect (section 4.1) sets
+`unreviewed` and `ok` to `not_ok` when the axles come from a prelabel that depends on the ground
+truth. `bad_data` refers to the input and stays; accepting a
 regenerated PCD resets every status. The aggregate and each single frame are reviewed independently:
 a single frame can be `ok` while its aggregate is `bad_data`, and vice versa.
 **Consumers should only use label files with `status: "ok"`**, which is exactly what the default
@@ -267,7 +299,8 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
 
 An export folder can be imported again into another labels folder (for example after the PCDs were
 regenerated): label files whose PCD is unchanged come over whole, of the others only `bad_data`
-reviews, matched by `day` and vehicle id. See the README, "Switching to fresh folders".
+reviews and a person's ground-truth marks (if the ground truth is the same), matched by `day` and
+vehicle id. See the README, "Switching to fresh folders".
 
 ## 8. Versioning
 
@@ -275,8 +308,8 @@ Any incompatible change increments `format_version` (and the schema file name). 
 check `format` and `format_version` and reject unknown versions.
 
 Version 1 was extended compatibly with single frames (`single_frame`, the export's `frame_index` /
-`selected`) and the review status `bad_data`. Files written before stay valid; a consumer that
-only uses `status: "ok"` is not affected.
+`selected`), the review status `bad_data` and `ground_truth_incorrect`. Files written before stay
+valid; a consumer that only uses `status: "ok"` is not affected.
 
 The export manifest is at version 2 (label files stay at version 1): an export can take several
 review statuses and spans several days. Version 1 manifests have a single string

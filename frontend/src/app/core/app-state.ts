@@ -12,6 +12,7 @@ const TASK_TEXT: Record<TaskName, string> = {
   import_prelabels: 'Importing prelabels',
   import: 'Importing',
   export: 'Exporting',
+  bulk_edit: 'Editing vehicles',
 };
 
 /** `12 s`, `1 min 40 s`, `2 h 5 min`. */

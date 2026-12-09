@@ -48,7 +48,9 @@ docker compose down         # stop everything
 ```
 
 `docker compose logs -f api` shows each startup step. The first start on a large share (empty
-cache) can take a while before the UI responds.
+cache) can take a while before the UI responds. So does the first start after an update that
+indexes more of the label and prelabel files (e.g. the review comment and the GT mark): each of
+them is read once again.
 
 `.env` settings:
 
@@ -178,9 +180,18 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    last two. A later edit of the axles resets OK / Not OK to *unreviewed*; Bad data stays. Each frame
    is reviewed independently of its aggregate, so a good frame of a bad aggregate can still be OK.
 
+   **GT incorrect.** If the weighing-station axle spacing does not fit the vehicle, **Mark GT
+   incorrect** (GT panel, aggregate only) marks it; the mark is saved with the labels and holds for
+   the vehicle's frames too. If the labels follow a prelabel that placed its axles using the GT
+   spacing (`depends_on_ground_truth` of the prelabel; unknown counts as yes), unreviewed or OK
+   labels become **Not OK** at the same time; otherwise the review stays. The prelabeler can mark it
+   as well ([prelabel-format.md §2.1](docs/prelabel-format.md#21-wrong-ground-truth)); the panel then
+   says "by the prelabeler" and shows its reason. **Remove mark** takes either back. Edits of the
+   axles keep the mark.
+
    **Filters** in the vehicle list unfolds chips for the day (when there is more than one day
    folder; the rows then show their day too), the review status, label state, ground-truth
-   match, vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = none or unknown)
+   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = none or unknown)
    and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
    them). Each chip shows how many vehicles it would match. Chips in one group combine with *or*,
    groups with *and*, and the filter is kept in the URL. Folded, the chosen chips stay visible and
@@ -193,15 +204,18 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
 5. **Scoped review (phone).** **Review** in the top bar opens a view made for a phone that works on a
    PC as well. It shows one vehicle at a time and offers two verdicts, one per side (or three).
    - **Start.** Pick the scope, the vehicles and the gesture style.
-     - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK* and
-       *Bad data | Bad data: Incorrect GT*.
+     - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK* and *Bad data | GT incorrect*.
      - *Not OK | ↑ OK | SF prelabel + OK* chooses between the prelabel in use and the
        selected-frames prelabel. It has a third verdict on swipe up (`↑`) and therefore no skip.
        *SF prelabel + OK* (right) first replaces the axles by the selected-frames prelabel (as
        **Use as the prelabel** does, depths fitted on `selected_frames.pcd`), then marks it OK.
        It is open only on vehicles with a `selected_frames.prelabel.json`. By default the scope
        takes the unreviewed vehicles whose axles were not edited by hand.
-     - **New scope…** adds your own: a status and an optional comment per side.
+     - *Bad data | GT incorrect* sorts out why the ground truth is off: the point cloud is bad
+       (left), or the weighing-station spacing is wrong (right, marks it as **Mark GT incorrect**
+       does, Not OK included). By default it takes the unreviewed vehicles with **GT off**.
+     - **New scope…** adds your own: a verdict (a review status, or *GT incorrect*) and an optional
+       comment per side.
      - A scope brings its vehicles (by default *Unreviewed*). You can change them with the same
        filter chips as the list. Each scope keeps the vehicles you last chose for it;
        **Reset to the scope's default** brings its default back.
@@ -222,11 +236,12 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      - *Buttons only*: no swipes.
      - On a PC: `←` `→` `↑` `↓` (see [Keyboard](#keyboard)). The mouse drags like a finger, and the
        wheel zooms.
-   - **A verdict** sets the review status and leaves the axles as they are. A verdict with a comment
-     (such as "Incorrect GT") adds it to the comment already there, after `; `, unless the comment
-     holds it already.
+   - **A verdict** sets the review status (or marks the GT) and leaves the axles as they are. A
+     verdict with a comment (such as "smeared") adds it to the comment already there, after `; `,
+     unless the comment holds it already.
    - **Undo** (the button under the card, or `Ctrl+Z`) takes the verdicts back one after another and
-     returns to each vehicle. The status and comment come back exactly. The review time becomes the
+     returns to each vehicle. The status and comment come back exactly, and a GT mark the verdict
+     added is removed again. The review time becomes the
      time of the undo, or none for *Unreviewed*. Undoing *SF prelabel + OK* imports the prelabel
      there was before again and puts back the axles exactly as they were.
    - **Saving.** Verdicts are saved in the background, and the bar under the card shows how it went.
@@ -241,14 +256,30 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      points and its selected frames).
 
    To use a phone, see [Exposing it on the network](#exposing-it-on-the-network).
-6. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
+6. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, class,
+   labels, axles, the GT value and state, the GT mark, whether the prelabel uses the GT, review,
+   comment, times and flags. Click a column to sort; the id opens the vehicle.
+   - **Find in steps.** Filter with the chips of the list, the vehicle id, *Comment contains* and *GT
+     axle space contains*. **Add all shown** puts the rows into the selection, which stays when the
+     filter changes: filter again and add more, **Remove shown**, or **Keep only shown** (the
+     selection that also matches the filter). **Selected only** lists the selection itself.
+     Shift+click selects a range of rows.
+   - **Edit N selected…** changes all selected vehicles at once, in this order: the comment (remove a
+     text, or replace it), the review status, the GT mark (mark or remove). Marking makes labels Not
+     OK as **Mark GT incorrect** does; the dialog says how many. A vehicle without a label file gets
+     one, as on opening it. For example, older reviews that said "Incorrect GT" in the comment: chip
+     *Bad data*, comment contains "Incorrect GT", **Add all shown**, then **Edit selected…** with
+     status *Unreviewed*, GT *Mark incorrect* and comment *Remove text* "Incorrect GT".
+   - **CSV** / **JSON** (export) downloads the selected rows (or, without a selection, the rows shown)
+     with all columns, for other tools.
+7. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
    - `labels/<day>/` with copies of the label files of all days (frames under `labels/<day>/<uuid>/`)
 
    Only label files with one of the chosen review statuses (default OK) are exported; the
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
    the manifest lists them.
-7. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
+8. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
    new PCD, prelabel and label folders, and carry the old results over with an export:
    1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
    2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
@@ -263,8 +294,9 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      reference), whatever its status. Its `frame` / `single_frame` copies are refreshed from the
      current PCD folder. If the new prelabel differs, the prelabel panel offers it as usual.
    - **Changed PCD:** only **Bad data** comes over, as the review (status, comment, time) of the
-     current labels; the label file is created as on opening the item, with the new prelabel.
-     Everything else is skipped (*PCD changed*).
+     current labels, and a GT mark set by a person (if the GT is the same); the label file is
+     created as on opening the item, with the new prelabel. Everything else is skipped (*PCD
+     changed*).
    - Nothing already reviewed or edited in the new folder is overwritten, so running the import
      twice changes nothing. The result lists the skipped items with the reason.
 

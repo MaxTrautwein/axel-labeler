@@ -26,6 +26,7 @@
     "source": "DB.Table",
     "weighing_data_id": 4711
   },
+  "ground_truth_incorrect": null,
   "prelabel": {
     "imported_at": "2000-01-01T12:00:00.675894Z",
     "file_sha256": "71be02aaeeb110d9c7cdbf08ed5aedefb354c0e559f94e16512f3f0992c3d96c",
@@ -46,6 +47,11 @@
         "axle_space": "0;411;133",
         "source": "DB.Table",
         "weighing_data_id": 4711
+      },
+      "ground_truth_incorrect": null,
+      "depends_on_ground_truth": {
+        "axle": true,
+        "lift_axle": false
       },
       "axles": [
         {

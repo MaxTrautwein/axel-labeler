@@ -1,4 +1,7 @@
-import { compareGt, gtGuideFront, gtPositions, parseAxleSpace } from './gt';
+import { AxelLabels } from './models';
+import {
+  compareGt, dependsOnGt, gtGuideFront, gtPositions, parseAxleSpace, prelabelDependsOnGt, statusAfterGtMark,
+} from './gt';
 
 describe('ground truth', () => {
   it('parses verbatim axle_space strings', () => {
@@ -47,5 +50,23 @@ describe('ground truth', () => {
     expect(g.positions[1]).toBeCloseTo(6);
     expect(gtGuideFront(axles, null)).toBeNull();
     expect(gtGuideFront([{ type: 'lift_axle', y: 1, z: 1, radius: 1 }], [0, 400])).toBeNull();
+  });
+
+  it('tells whether a prelabel depends on the GT, like the backend', () => {
+    expect(dependsOnGt(undefined)).toBe(true); // unknown counts as dependent
+    expect(dependsOnGt(null)).toBe(true);
+    expect(dependsOnGt({ axle: false, lift_axle: true })).toBe(true);
+    expect(dependsOnGt({ axle: false, lift_axle: false })).toBe(false);
+    const doc = (document: object | null) => ({ prelabel: document === null ? null : { document } }) as unknown as AxelLabels;
+    expect(prelabelDependsOnGt(doc(null))).toBe(false); // labeled by hand
+    expect(prelabelDependsOnGt(doc({ axles: [] }))).toBe(true);
+    expect(prelabelDependsOnGt(doc({ depends_on_ground_truth: { axle: false, lift_axle: false } }))).toBe(false);
+  });
+
+  it('makes labels Not OK when the GT they follow is marked incorrect', () => {
+    expect(statusAfterGtMark('unreviewed', true)).toBe('not_ok');
+    expect(statusAfterGtMark('ok', true)).toBe('not_ok');
+    expect(statusAfterGtMark('bad_data', true)).toBe('bad_data');
+    expect(statusAfterGtMark('ok', false)).toBe('ok');
   });
 });

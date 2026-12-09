@@ -1,0 +1,306 @@
+@let sel = state.selected();
+@let selectedOnly = state.selectedOnly();
+@let sort = state.sort();
+
+<header class="head">
+  <h1>Vehicles</h1>
+  <p class="muted">Find vehicles in steps: filter, add them to the selection, change the filter, add more or keep only those.
+    Then edit the selection together or export it.</p>
+  <p class="counts muted">
+    <b>{{ fmt(state.vehicles.all().length) }}</b> vehicles · <b>{{ fmt(state.matching().length) }}</b> match the filter
+    @if (state.vehicles.loading()) { · Loading… }
+  </p>
+</header>
+
+<div class="body">
+  @if (filterOpen()) {
+    <aside id="tb-filter" class="filter" aria-labelledby="tb-filter-h">
+      <div class="filter-head">
+        <h2 id="tb-filter-h">Filter</h2>
+        @if (selectedOnly) { <span class="muted small">Not applied</span> }
+        <button type="button" class="btn btn-link btn-sm px-1" [disabled]="activeFilters() === 0" (click)="clearFilter()">Clear filter</button>
+      </div>
+      <div class="field">
+        <label for="tb-search">Vehicle ID contains</label>
+        <input id="tb-search" type="search" class="form-control form-control-sm mono" autocomplete="off"
+          [value]="state.filter().search" (input)="patch({ search: $any($event.target).value })" />
+      </div>
+      <div class="field">
+        <label for="tb-comment">Comment contains</label>
+        <input id="tb-comment" type="search" class="form-control form-control-sm" autocomplete="off" placeholder="e.g. Incorrect GT"
+          [value]="state.filter().comment" (input)="patch({ comment: $any($event.target).value })" />
+      </div>
+      <div class="field">
+        <label for="tb-gt">GT axle space contains</label>
+        <input id="tb-gt" type="search" class="form-control form-control-sm mono" autocomplete="off" placeholder="e.g. 360;130"
+          [value]="state.filter().gtText" (input)="patch({ gtText: $any($event.target).value })" />
+      </div>
+      <app-filter-chips [filter]="state.filter()" [counts]="state.counts()" [options]="state.vehicles.options()"
+        (filterChange)="state.setChips($event)" />
+    </aside>
+  }
+
+  <div class="main">
+    <div class="bar">
+      <button type="button" class="btn btn-sm btn-outline-secondary" [attr.aria-expanded]="filterOpen()"
+        [attr.aria-controls]="filterOpen() ? 'tb-filter' : null" [title]="filterOpen() ? 'Hide the filter' : 'Show the filter'"
+        (click)="filterOpen.set(!filterOpen())">
+        <app-icon [name]="filterOpen() ? 'panel-left-close' : 'panel-left-open'" />Filter{{ activeFilters() ? ' · ' + activeFilters() : '' }}
+      </button>
+      <span class="sel-count" role="status">
+        <b>{{ fmt(size()) }}</b> selected
+        @if (state.hiddenSelected() > 0 && !selectedOnly) {
+          <span class="muted">({{ fmt(state.hiddenSelected()) }} hidden by the filter)</span>
+        }
+      </span>
+      <div class="grp" role="group" aria-label="Change the selection">
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="selectedOnly || state.shown().length === 0"
+          title="Add every row the filter shows (all pages) to the selection" (click)="state.addShown()">
+          <app-icon name="plus" />Add all {{ fmt(state.shown().length) }} shown
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="selectedOnly || size() === 0"
+          title="Take every row the filter shows (all pages) out of the selection" (click)="state.removeShown()">Remove shown</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="selectedOnly || size() === 0"
+          title="Keep only the selected vehicles the filter shows; drop those it hides" (click)="state.keepShown()">Keep only shown</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="size() === 0" (click)="state.clearSelection()">Clear selection</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="selectedOnly" [attr.aria-pressed]="selectedOnly"
+        title="List the selection itself, without the filter" (click)="state.setSelectedOnly(!selectedOnly)">
+        @if (selectedOnly) { <app-icon name="check" /> }Selected only
+      </button>
+      <div class="end">
+        <div class="export" role="group" aria-labelledby="tb-export">
+          <span id="tb-export" class="muted">Export the {{ exportWhat() }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="state.exportRows().length === 0"
+            [title]="'Download the ' + exportWhat() + ' as a CSV file'" (click)="state.download('csv')"><app-icon name="download" />CSV</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="state.exportRows().length === 0"
+            [title]="'Download the ' + exportWhat() + ' as a JSON file'" (click)="state.download('json')"><app-icon name="download" />JSON</button>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" [disabled]="size() === 0 || app.running()"
+          [title]="size() === 0 ? 'Select vehicles first' : app.running() ? 'Wait until the running task is done' : 'Change the review, the comment or the GT mark of the selected vehicles'"
+          (click)="openEdit()">Edit {{ fmt(size()) }} selected…</button>
+      </div>
+    </div>
+    @if (selectedOnly) {
+      <p class="note">
+        <app-icon name="info" />The table lists the selection; the filter is not applied.
+        <button type="button" class="btn btn-link btn-sm p-0" (click)="state.setSelectedOnly(false)">Show the filter's rows</button>
+      </p>
+    }
+
+    <div #box class="box">
+      <table class="table table-hover" aria-label="Vehicles">
+        <thead>
+          <tr>
+            <th scope="col" class="lead" [attr.aria-sort]="ariaSort('id')">
+              <span class="lead-in">
+                <label class="pick" title="Select all rows on this page (or none)">
+                  <input type="checkbox" aria-label="Select all rows on this page" [checked]="pageAll()" [indeterminate]="pageSome()"
+                    [disabled]="rows().length === 0" (change)="state.togglePage()" />
+                </label>
+                <button type="button" class="sort" title="Sort by vehicle ID" (click)="state.setSort('id')">
+                  Vehicle<span class="sort-ic">@if (sort.key === 'id') { <app-icon [name]="sort.dir === 1 ? 'chevron-up' : 'chevron-down'" [size]="14" /> }</span>
+                </button>
+              </span>
+            </th>
+            @for (c of cols; track c.key) {
+              <th scope="col" [class.num]="c.num" [attr.aria-sort]="ariaSort(c.key)">
+                <button type="button" class="sort" [title]="c.title" (click)="state.setSort(c.key)">
+                  {{ c.text }}<span class="sort-ic">@if (sort.key === c.key) { <app-icon [name]="sort.dir === 1 ? 'chevron-up' : 'chevron-down'" [size]="14" /> }</span>
+                </button>
+              </th>
+            }
+            <th scope="col">Flags</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rows(); track r.v.id) {
+            @let v = r.v;
+            @let on = sel.has(v.id);
+            @let label = labelBadge[v.label_state];
+            @let gt = gtBadge[v.gt_state];
+            <tr [class.sel]="on">
+              <th scope="row" class="lead">
+                <span class="lead-in">
+                  <!-- Shift+click must not also extend the text selection over the rows -->
+                  <label class="pick" title="Select; Shift+click selects the range from the last row clicked"
+                    (mousedown)="$event.shiftKey && $event.preventDefault()">
+                    <input type="checkbox" [attr.aria-label]="'Select ' + r.short" [checked]="on" (click)="state.toggle(v.id, $event.shiftKey)" />
+                  </label>
+                  <a class="mono" [routerLink]="r.link" [title]="v.id">{{ r.short }}</a>
+                </span>
+              </th>
+              <td class="tnum">{{ v.day }}</td>
+              <td [attr.title]="v.vehicle_class">{{ r.cls }}</td>
+              <td><span class="c-badge c-badge--{{ label.tone }}">{{ label.text }}</span></td>
+              <td class="num" [title]="r.axlesTitle">{{ r.axles }}</td>
+              <td class="mono">{{ v.gt_axle_space ?? '–' }}</td>
+              <td><span class="c-badge c-badge--{{ gt.tone }}">{{ gt.text }}</span></td>
+              <td [attr.title]="r.markTitle">{{ r.mark }}</td>
+              <td>{{ r.uses }}</td>
+              <td><span class="rv"><app-icon class="r-{{ v.review_status }}" [name]="reviewIcon[v.review_status]" />{{ statusText[v.review_status] }}</span></td>
+              <td [attr.title]="v.review_comment || null"><span class="clip">{{ v.review_comment || '–' }}</span></td>
+              <td class="tnum" [attr.title]="v.reviewed_at">{{ r.reviewed }}</td>
+              <td class="tnum" [attr.title]="v.updated_at">{{ r.updated }}</td>
+              <td>
+                <span class="flags">
+                  @for (f of r.flags; track f.text) {
+                    <span class="c-badge c-badge--{{ f.tone }}" [title]="f.title">{{ f.text }}</span>
+                  }
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (rows().length === 0) {
+        <div class="empty">
+          @if (state.vehicles.all().length === 0) {
+            <p>{{ state.vehicles.loading() ? 'Loading the vehicles…' : 'There are no vehicles. Check the PCD folder, then rescan.' }}</p>
+          } @else if (selectedOnly) {
+            <p>Nothing selected. Select rows with their checkboxes, or switch “Selected only” off.</p>
+          } @else {
+            <p>No vehicles match the filter.
+              <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="clearFilter()">Clear the filter</button></p>
+          }
+        </div>
+      }
+    </div>
+
+    <nav class="pager" aria-label="Pages">
+      <span class="range muted">Rows <b>{{ fmt(range().from) }}–{{ fmt(range().to) }}</b> of {{ fmt(range().total) }}</span>
+      @if (state.pages() > 1) {
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="curPage() === 0" (click)="state.setPage(curPage() - 1)">
+          <app-icon name="chevron-left" />Previous
+        </button>
+        <span class="tnum">Page {{ curPage() + 1 }} of {{ state.pages() }}</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="curPage() >= state.pages() - 1"
+          (click)="state.setPage(curPage() + 1)">Next<app-icon name="chevron-right" /></button>
+      }
+    </nav>
+  </div>
+</div>
+
+@if (editOpen()) {
+  <app-dialog labelledBy="be-title" (close)="closeEdit()">
+    <div class="modal-header">
+      <h2 id="be-title" class="dlg-title">Edit {{ fmt(size()) }} {{ size() === 1 ? 'vehicle' : 'vehicles' }}</h2>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeEdit()"><app-icon name="x" /></button>
+    </div>
+    @if (result(); as r) {
+      <div class="modal-body">
+        <div class="c-alert c-alert--success" role="status">
+          <app-icon name="check" [size]="20" [stroke]="2.5" />
+          <div class="c-alert__body">
+            <span class="c-alert__title">{{ fmt(r.changed) }} changed, {{ fmt(r.unchanged) }} unchanged</span>
+            Unchanged vehicles had these values already. All of them stay selected.
+          </div>
+        </div>
+        @if (r.failed.length) {
+          <div class="c-alert c-alert--danger" role="alert">
+            <app-icon name="alert-circle" [size]="20" />
+            <div class="c-alert__body">
+              <span class="c-alert__title">{{ fmt(r.failed.length) }} failed</span>
+              They stay as they were.
+              <ul class="failed">
+                @for (f of failedShown(); track f.id) {
+                  <li><code>{{ shortId(f.id) }}</code>: {{ f.error }}</li>
+                }
+                @if (r.failed.length > failedShown().length) {
+                  <li>and {{ fmt(r.failed.length - failedShown().length) }} more</li>
+                }
+              </ul>
+            </div>
+          </div>
+        }
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="be-done" class="btn btn-sm btn-primary" data-autofocus (click)="closeEdit()">Done</button>
+      </div>
+    } @else {
+      @let p = plan();
+      @let pv = preview();
+      <div class="modal-body">
+        <p>The changes are made in this order: the comment, then the review status, then the GT mark. So Unreviewed with
+          Mark incorrect gives Not OK only where the prelabel placed the axles using the GT spacing.</p>
+        <fieldset class="fs">
+          <legend>Ground truth</legend>
+          <div class="opts">
+            @for (o of markOpts; track o.value) {
+              <label class="check"><input type="radio" name="be-mark" [attr.data-autofocus]="$first ? '' : null"
+                [checked]="p.mark === o.value" (change)="setPlan({ mark: o.value })" />{{ o.text }}</label>
+            }
+          </div>
+        </fieldset>
+        <fieldset class="fs">
+          <legend>Review status</legend>
+          <div class="opts">
+            @for (o of statusOpts; track o.value) {
+              <label class="check"><input type="radio" name="be-status" [checked]="p.status === o.value"
+                (change)="setPlan({ status: o.value })" />{{ o.text }}</label>
+            }
+          </div>
+        </fieldset>
+        <fieldset class="fs">
+          <legend>Comment</legend>
+          <div class="opts">
+            @for (o of commentOpts; track o.value) {
+              <label class="check"><input type="radio" name="be-comment" [checked]="p.comment === o.value"
+                (change)="setPlan({ comment: o.value })" />{{ o.text }}</label>
+            }
+          </div>
+          @if (p.comment !== 'keep') {
+            <div class="field">
+              <label for="be-text">{{ p.comment === 'remove' ? 'Text to remove' : 'New comment' }}</label>
+              <input id="be-text" type="text" class="form-control form-control-sm" autocomplete="off" aria-describedby="be-text-hint"
+                [value]="p.commentText" (input)="setPlan({ commentText: $any($event.target).value })" />
+              <span id="be-text-hint" class="small muted">
+                @if (p.comment === 'remove') {
+                  Taken out wherever it appears (any case), with the “; ” next to it; the rest of the comment stays.
+                } @else {
+                  Replaces the whole comment. Leave it empty to clear the comment.
+                }
+              </span>
+            </div>
+          }
+        </fieldset>
+
+        <div class="c-alert c-alert--info" role="status">
+          <app-icon name="info" [size]="20" />
+          <div class="c-alert__body">
+            @if (edit()) {
+              <span class="c-alert__title">Applies to {{ fmt(size()) }} {{ size() === 1 ? 'vehicle' : 'vehicles' }}</span>
+              @if (state.hiddenSelected() > 0) { {{ fmt(state.hiddenSelected()) }} of them are hidden by the filter. }
+              @if (pv.notOk > 0) {
+                {{ fmt(pv.notOk) }} of them become Not OK: their prelabel placed the axles using the GT spacing.
+              }
+            } @else {
+              <span class="c-alert__title">Nothing to change yet</span>
+              Choose a change above{{ p.comment === 'remove' ? ', or type the text to remove' : '' }}.
+            }
+          </div>
+        </div>
+        @if (pv.noGt > 0) {
+          <div class="c-alert c-alert--warning">
+            <app-icon name="alert-triangle" [size]="20" />
+            <div class="c-alert__body">
+              <span class="c-alert__title">{{ fmt(pv.noGt) }} {{ pv.noGt === 1 ? 'has' : 'have' }} no ground truth</span>
+              They can't be marked incorrect: their edit fails and they stay as they are.
+            </div>
+          </div>
+        }
+        <p class="small muted">Vehicles without a label file get one, as when you open them.</p>
+      </div>
+      <div class="modal-footer">
+        @if (app.status(); as st) {
+          <span class="task-status" [title]="st.steps"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
+            <span class="task-progress">{{ st.progress }}</span></span>
+        }
+        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeEdit()">Cancel</button>
+        <button type="button" class="btn btn-sm btn-primary" [disabled]="!edit() || app.running()" (click)="apply()">
+          {{ app.busy() === 'bulk_edit' ? 'Applying…' : 'Apply changes' }}
+        </button>
+      </div>
+    }
+  </app-dialog>
+}

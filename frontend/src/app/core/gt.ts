@@ -1,7 +1,7 @@
 // Ground-truth interpretation; mirrors backend/src/axel_labler/gt.py.
 // axle_space: ';'-separated cm, one value per axle on the ground. values[1:] are the gaps between
 // consecutive regular axles (front to back); values[0] is not used.
-import { GtState } from './models';
+import { AxelLabels, GtState, ReviewStatus } from './models';
 
 export interface GapRow {
   index: number;
@@ -18,7 +18,32 @@ export const GT_WORD: Record<GtState, { text: string; tone: 'success' | 'danger'
   count_mismatch: { text: 'Count off', tone: 'danger' },
   missing: { text: 'No GT', tone: 'neutral' },
   invalid: { text: 'Unreadable', tone: 'warning' },
+  incorrect: { text: 'Incorrect', tone: 'warning' },
 };
+
+/**
+ * `depends_on_ground_truth` of a prelabel: true if the axles of any type were placed using the GT
+ * spacing; unknown (null or missing) counts as dependent.
+ */
+export function dependsOnGt(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return true;
+  const v = value as { axle?: unknown; lift_axle?: unknown };
+  return v.axle === true || v.lift_axle === true;
+}
+
+/** The imported prelabel of the doc depends on the GT (false without one). */
+export function prelabelDependsOnGt(doc: Pick<AxelLabels, 'prelabel'>): boolean {
+  const d = doc.prelabel?.document as { depends_on_ground_truth?: unknown } | undefined;
+  return d !== undefined && dependsOnGt(d.depends_on_ground_truth);
+}
+
+/**
+ * The review status after a person marks the GT incorrect: unreviewed or OK labels of a prelabel
+ * that depends on the GT become Not OK (they follow the wrong spacing); otherwise it stays.
+ */
+export function statusAfterGtMark(status: ReviewStatus, dependsOnGt: boolean): ReviewStatus {
+  return dependsOnGt && (status === 'unreviewed' || status === 'ok') ? 'not_ok' : status;
+}
 
 export interface GtComparison {
   state: GtState;

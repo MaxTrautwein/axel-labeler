@@ -33,13 +33,23 @@ describe('review actions', () => {
     expect(applyAction({ status: 'bad_data', comment: 'Rain' }, { status: 'ok', comment: '' })).toEqual({ status: 'ok', comment: 'Rain' });
   });
 
+  it('marks the GT incorrect: Not OK only for labels that follow a GT-dependent prelabel', () => {
+    const gt = { status: 'gt_incorrect' as const, comment: '' };
+    expect(applyAction({ status: 'unreviewed', comment: 'x' }, gt, true)).toEqual({ status: 'not_ok', comment: 'x' });
+    expect(applyAction({ status: 'ok', comment: '' }, gt, true).status).toBe('not_ok');
+    expect(applyAction({ status: 'bad_data', comment: '' }, gt, true).status).toBe('bad_data');
+    expect(applyAction({ status: 'unreviewed', comment: '' }, gt, false).status).toBe('unreviewed');
+    expect(applyAction({ status: 'ok', comment: '' }, gt).status).toBe('ok');
+  });
+
   it('names the scopes by their verdicts', () => {
     expect(BUILTIN_SCOPES.map(scopeText)).toEqual([
       '← Not OK · ↑ OK · SF prelabel + OK →',
-      '← Bad data · Bad data: Incorrect GT →',
+      '← Bad data · GT incorrect →',
     ]);
-    // both review the unreviewed vehicles by default
+    // both review the unreviewed vehicles by default; the GT scope those whose GT is off
     expect(BUILTIN_SCOPES.map((s) => s.filter.review)).toEqual([['unreviewed'], ['unreviewed']]);
+    expect(BUILTIN_SCOPES.map((s) => s.filter.gt)).toEqual([[], ['mismatch']]);
   });
 
   it('tells where the imported prelabel comes from', () => {
@@ -95,10 +105,12 @@ describe('review prefs', () => {
         { id: 'c-1', left: { status: 'not_ok', comment: '' }, right: { status: 'ok' }, filter: { review: 'unreviewed,nope', days: DAY } },
         { id: 'c-1', left: { status: 'ok' }, right: { status: 'ok' } },
         { id: 'c-2', left: { status: 'great' }, right: { status: 'ok' } },
+        { id: 'c-3', left: { status: 'bad_data' }, right: { status: 'gt_incorrect', comment: 'checked' } },
         { id: 'ok-notok', left: { status: 'ok' }, right: { status: 'ok' } },
       ],
     });
-    expect(p.custom.map((c) => c.id)).toEqual(['c-1']);
+    expect(p.custom.map((c) => c.id)).toEqual(['c-1', 'c-3']);
+    expect(scopeText(p.custom[1])).toBe('← Bad data · GT incorrect: checked →');
     expect(p.custom[0].right).toEqual({ status: 'ok', comment: '' });
     expect(p.custom[0].filter).toEqual({ ...EMPTY_FILTER, review: ['unreviewed'], days: [DAY] });
     expect(p.scope).toBe('c-1');
@@ -107,7 +119,7 @@ describe('review prefs', () => {
     expect(p.sidePoints).toBe('selected_frames');
     expect(parseReviewPrefs(JSON.parse(JSON.stringify(serializeReviewPrefs(p))))).toEqual(p);
     expect(findScope('c-1', p.custom)).toBe(p.custom[0]);
-    expect(findScope('bad-gt', [])?.right.comment).toBe('Incorrect GT');
+    expect(findScope('bad-gt', [])?.right).toEqual({ status: 'gt_incorrect', comment: '' });
   });
 
   it('keeps the vehicles chosen per scope, only of scopes that are there', () => {
@@ -139,6 +151,8 @@ function summary(key: string, status: ReviewStatus): VehicleSummary {
     id: key, day: DAY, frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
     lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: status, gt_state: 'missing',
     stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, vehicle_class: null,
+    gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true, gt_axle_space: '0;411', review_comment: '',
+    reviewed_at: null,
   };
 }
 
@@ -158,7 +172,11 @@ class FakeApi {
   readonly edits: LabelEdit[] = [];
   readonly files = new Map<
     string,
-    { status: ReviewStatus; comment: string; etag: number; axles: LabelAxle[]; source: PrelabelFile }
+    {
+      status: ReviewStatus; comment: string; etag: number; axles: LabelAxle[]; source: PrelabelFile;
+      /** The GT mark (null: none); `depends`: `depends_on_ground_truth` of the prelabel (absent: dependent). */
+      mark: 'prelabeler' | 'user' | null; depends?: object;
+    }
   >();
   /** Keys whose PUT fails with 409. */
   readonly conflicts = new Set<string>();
@@ -169,15 +187,18 @@ class FakeApi {
   readonly withSf = new Set<string>();
 
   file(key: string) {
-    if (!this.files.has(key)) this.files.set(key, { status: 'unreviewed', comment: '', etag: 1, axles: AXLES, source: 'own' });
+    if (!this.files.has(key)) this.files.set(key, { status: 'unreviewed', comment: '', etag: 1, axles: AXLES, source: 'own', mark: null });
     return this.files.get(key)!;
   }
 
   private doc(key: string): AxelLabels {
     const f = this.file(key);
     const file = f.source === 'selected_frames' ? 'selected_frames.pcd' : 'veh.pcd';
+    const document = f.depends ? { pcd: { file }, depends_on_ground_truth: f.depends } : { pcd: { file } };
     return {
-      vehicle_id: key, axles: f.axles, single_frame: null, prelabel: { document: { pcd: { file } } },
+      vehicle_id: key, axles: f.axles, single_frame: null, prelabel: { document },
+      ground_truth: { axle_space: '0;411' },
+      ground_truth_incorrect: f.mark ? { by: f.mark, reason: '', at: '2000-01-01T00:00:00Z' } : null,
       review: { status: f.status, comment: f.comment, reviewed_at: null },
     } as unknown as AxelLabels;
   }
@@ -228,6 +249,8 @@ class FakeApi {
     const f = this.file(key);
     if (this.conflicts.has(key) || etag !== `e${f.etag}`) return Promise.reject(new HttpErrorResponse({ status: 409 }));
     Object.assign(f, edit.review, { axles: edit.axles, etag: f.etag + 1 });
+    if (edit.ground_truth_incorrect === true && !f.mark) f.mark = 'user';
+    if (edit.ground_truth_incorrect === false) f.mark = null;
     const s = summary(key, f.status);
     return Promise.resolve({ body: { doc: this.doc(key), summary: s, vehicle: s }, etag: `e${f.etag}` });
   }
@@ -295,7 +318,7 @@ describe('ReviewSession', () => {
     expect(session.last()).toMatchObject({ key: k(1), text: 'OK', state: 'saving' });
     await settle();
     expect(api.calls).toContain(`PUT ${k(1)} ok e1`);
-    expect(api.edits[0]).toEqual({ axles: AXLES, review: { status: 'ok', comment: '' } });
+    expect(api.edits[0]).toEqual({ axles: AXLES, review: { status: 'ok', comment: '' }, ground_truth_incorrect: null });
     expect(session.last()?.state).toBe('saved');
     expect(session.pending()).toBe(0);
     expect(vehicles.all().find((v) => v.id === k(1))?.review_status).toBe('ok');
@@ -317,22 +340,36 @@ describe('ReviewSession', () => {
     expect(session.last()).toMatchObject({ undo: true, state: 'saved' });
   });
 
-  it('chains the writes of one item in order', async () => {
+  it('chains the writes of one item in order; the GT verdict marks, its undo unmarks', async () => {
     session.begin('s', findScope('bad-gt', [])!, [k(1), k(2)], null);
     await settle();
-    session.verdict('right'); // bad data: Incorrect GT
+    session.verdict('right'); // GT incorrect: the prelabel depends on the GT, so Not OK
+    expect(session.items().get(k(1))).toMatchObject({ doc: { review: { status: 'not_ok' }, ground_truth_incorrect: { by: 'user' } } });
     session.back();
-    session.verdict('left'); // bad data, the comment stays
+    session.verdict('left'); // bad data
     session.undo();
     session.undo();
     expect(session.index()).toBe(0);
     expect(session.current()?.doc.review).toMatchObject({ status: 'unreviewed', comment: '' });
+    expect(session.current()?.doc.ground_truth_incorrect).toBeNull();
     await settle();
     expect(api.calls.filter((c) => c.startsWith('PUT'))).toEqual([
-      `PUT ${k(1)} bad_data e1`, `PUT ${k(1)} bad_data e2`, `PUT ${k(1)} bad_data e3`, `PUT ${k(1)} unreviewed e4`,
+      `PUT ${k(1)} not_ok e1`, `PUT ${k(1)} bad_data e2`, `PUT ${k(1)} not_ok e3`, `PUT ${k(1)} unreviewed e4`,
     ]);
-    expect(api.edits.map((e) => e.review.comment)).toEqual(['Incorrect GT', 'Incorrect GT', 'Incorrect GT', '']);
-    expect(api.files.get(k(1))).toMatchObject({ status: 'unreviewed', comment: '' });
+    expect(api.edits.map((e) => e.ground_truth_incorrect)).toEqual([true, null, null, false]);
+    expect(api.files.get(k(1))).toMatchObject({ status: 'unreviewed', comment: '', mark: null });
+  });
+
+  it("keeps the status of a GT-independent prelabel, and a prelabeler's mark on undo", async () => {
+    Object.assign(api.file(k(1)), { mark: 'prelabeler', depends: { axle: false, lift_axle: false } });
+    session.begin('s', findScope('bad-gt', [])!, [k(1), k(2)], null);
+    await settle();
+    session.verdict('right');
+    session.undo();
+    await settle();
+    expect(api.calls.filter((c) => c.startsWith('PUT'))).toEqual([`PUT ${k(1)} unreviewed e1`, `PUT ${k(1)} unreviewed e2`]);
+    expect(api.edits.map((e) => e.ground_truth_incorrect)).toEqual([true, null]);
+    expect(api.file(k(1)).mark).toBe('prelabeler');
   });
 
   it('puts the old review back when a write fails', async () => {

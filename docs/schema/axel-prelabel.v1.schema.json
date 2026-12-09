@@ -53,6 +53,45 @@
       "title": "GroundTruth",
       "type": "object"
     },
+    "GtDependence": {
+      "additionalProperties": false,
+      "description": "Whether the proposed axles of each type were placed using `ground_truth.axle_space`.",
+      "properties": {
+        "axle": {
+          "description": "The regular axles were placed using the GT spacing.",
+          "title": "Axle",
+          "type": "boolean"
+        },
+        "lift_axle": {
+          "description": "The lift axles were placed using the GT spacing.",
+          "title": "Lift Axle",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "axle",
+        "lift_axle"
+      ],
+      "title": "GtDependence",
+      "type": "object"
+    },
+    "GtIncorrectClaim": {
+      "additionalProperties": false,
+      "description": "The prelabeler's statement that the ground truth is wrong.",
+      "properties": {
+        "reason": {
+          "default": "",
+          "description": "Short free text, shown in the labeler.",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "GtIncorrectClaim",
+      "type": "object"
+    },
     "PrelabelAxle": {
       "additionalProperties": false,
       "properties": {
@@ -247,6 +286,30 @@
       ],
       "description": "null if no weighing record was found for this vehicle."
     },
+    "ground_truth_incorrect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GtIncorrectClaim"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set if the prelabeler is sure that `ground_truth.axle_space` does not describe the vehicle in the PCD (`ground_truth` itself stays verbatim); only with a `ground_truth`."
+    },
+    "depends_on_ground_truth": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GtDependence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Whether the proposed axles were placed using the GT spacing, per axle type; null if unknown (counts as dependent)."
+    },
     "axles": {
       "description": "Proposed axles, any order.",
       "items": {
@@ -271,6 +334,8 @@
     "tool",
     "created_at",
     "ground_truth",
+    "ground_truth_incorrect",
+    "depends_on_ground_truth",
     "axles",
     "tool_meta"
   ],

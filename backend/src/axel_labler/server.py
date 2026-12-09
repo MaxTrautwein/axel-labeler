@@ -13,6 +13,8 @@ from axel_labler import __version__
 from axel_labler.config import Config, setup_logging
 from axel_labler.export import export_folder, list_exports, run_export, run_import
 from axel_labler.model import (
+    BulkEdit,
+    BulkResult,
     ExportInfo,
     ExportManifest,
     ImportReport,
@@ -135,6 +137,11 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         if rescan:
             store.rescan()
         return store.summaries()
+
+    @app.post("/api/vehicles/bulk-edit")
+    def bulk_edit(edit: BulkEdit) -> BulkResult:
+        """Change the comment, review status and GT mark of several vehicles (aggregates)."""
+        return store.bulk_edit(edit)
 
     # A vehicle is `{day}/{vid}` (its day folder and id); `frame` (query parameter) selects a single
     # frame of it, omitted = the aggregate.

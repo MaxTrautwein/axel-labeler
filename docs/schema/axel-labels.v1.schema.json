@@ -85,6 +85,40 @@
       "title": "GroundTruth",
       "type": "object"
     },
+    "GtIncorrect": {
+      "additionalProperties": false,
+      "description": "The mark: the ground-truth axle spacing does not describe the vehicle.",
+      "properties": {
+        "by": {
+          "description": "'prelabeler': taken over from the imported prelabel; 'user': set in the labeler.",
+          "enum": [
+            "prelabeler",
+            "user"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "description": "The prelabeler's reason, if any.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "at": {
+          "description": "When it was set (for the prelabeler: the prelabel's `created_at`).",
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "reason",
+        "at"
+      ],
+      "title": "GtIncorrect",
+      "type": "object"
+    },
     "LabelAxle": {
       "additionalProperties": false,
       "description": "One axle = the visible sensor-side wheel set, a cylinder with its axis parallel to x.",
@@ -337,6 +371,18 @@
       "default": null,
       "description": "Copied verbatim from the imported prelabel; null if unknown."
     },
+    "ground_truth_incorrect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GtIncorrect"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set if the ground truth is marked incorrect; aggregates only (it applies to the vehicle's single frames too), always null for a single frame."
+    },
     "prelabel": {
       "anyOf": [
         {
@@ -383,6 +429,7 @@
     "pcd",
     "frame",
     "ground_truth",
+    "ground_truth_incorrect",
     "prelabel",
     "axles",
     "review",

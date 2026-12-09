@@ -5,13 +5,14 @@ import { AppState } from './app-state';
 import { colorize } from './colors';
 import { ConfirmService } from './dialog';
 import { FramePointsStore } from './frame-points';
-import { compareGt, gtPositions } from './gt';
+import { compareGt, gtPositions, prelabelDependsOnGt, statusAfterGtMark } from './gt';
 import { History } from './history';
 import {
   AxelLabels,
   AxelPrelabel,
   AxleType,
   EditAxle,
+  GtMarkBy,
   LabelAxle,
   Points,
   PrelabelAxle,
@@ -142,9 +143,36 @@ export class EditorStore {
   private nextKey = 1;
   private loadToken = 0;
 
+  /**
+   * A change of the vehicle's GT mark not saved yet (aggregate only): true marks the GT incorrect,
+   * false removes the mark; null: none.
+   */
+  readonly gtMark = signal<boolean | null>(null);
+  /** The review status before a pending mark changed it (put back if the mark is taken back). */
+  private statusBeforeMark: ReviewStatus | null = null;
+
   readonly dirty = computed(
-    () => this.doc() !== null && snapshotOf(this.axles(), this.review()) !== this.savedSnapshot(),
+    () =>
+      this.doc() !== null &&
+      (this.gtMark() !== null || snapshotOf(this.axles(), this.review()) !== this.savedSnapshot()),
   );
+  /**
+   * The vehicle's GT mark as shown, with a pending change (`pending`); a single frame shows its
+   * vehicle's (from its summary). Null: not marked.
+   */
+  readonly gtMarkShown = computed((): { by: GtMarkBy; reason: string; pending: boolean } | null => {
+    const doc = this.doc();
+    if (!doc) return null;
+    if (this.frame() !== null) {
+      const s = this.summary();
+      return s?.gt_incorrect ? { by: s.gt_incorrect, reason: s.gt_incorrect_reason, pending: false } : null;
+    }
+    const pending = this.gtMark();
+    const cur = doc.ground_truth_incorrect;
+    if (pending === false) return null;
+    if (pending === true && !cur) return { by: 'user', reason: '', pending: true };
+    return cur ? { by: cur.by, reason: cur.reason ?? '', pending: false } : null;
+  });
   /** The aggregate is shown with the points of its selected_frames.pcd (asked for, and loaded). */
   readonly showsSelectedFrames = computed(
     () =>
@@ -270,6 +298,7 @@ export class EditorStore {
     this.axles.set(doc.axles.map((a) => ({ ...a, key: this.nextKey++ })));
     this.review.set({ status: doc.review.status, comment: doc.review.comment });
     this.savedSnapshot.set(snapshotOf(doc.axles, doc.review));
+    this.gtMark.set(null);
     this.stale.set(v.body.stale);
     this.prelabelUpdated.set(v.body.prelabel_updated);
     this.warnings.set(v.body.warnings);
@@ -287,13 +316,16 @@ export class EditorStore {
     if (id === null || this.doc() === null || !this.dirty()) return true;
     this.saving.set(true);
     try {
-      const edit = { axles: this.axles().map(stripKey), review: this.review() };
+      const mark = this.gtMark();
+      const edit = { axles: this.axles().map(stripKey), review: this.review(), ground_truth_incorrect: mark };
       const r = await this.api.save(id, this.frame(), edit, this.etag());
       const doc = r.body.doc;
       this.doc.set(doc);
       this.etag.set(r.etag);
       this.review.set({ status: doc.review.status, comment: doc.review.comment });
       this.savedSnapshot.set(snapshotOf(doc.axles, doc.review));
+      // a change of the mark made while saving stays pending
+      if (this.gtMark() === mark) this.gtMark.set(null);
       this.summary.set(r.body.summary);
       this.vehicles.publish(r.body);
       return true;
@@ -601,5 +633,26 @@ export class EditorStore {
 
   setComment(comment: string): void {
     this.review.update((r) => ({ ...r, comment }));
+  }
+
+  /**
+   * Mark the vehicle's GT incorrect (or remove the mark); aggregates only, saved with the labels.
+   * Marking makes unreviewed or OK labels of a prelabel that depends on the GT Not OK (as the
+   * server does); taking a pending mark back puts the status back.
+   */
+  markGt(mark: boolean): void {
+    const doc = this.doc();
+    if (!doc || this.frame() !== null) return;
+    const saved = !!doc.ground_truth_incorrect;
+    const pending = this.gtMark();
+    this.gtMark.set(mark === saved ? null : mark);
+    if (mark && !saved && pending !== true) {
+      const status = this.review().status;
+      this.statusBeforeMark = status;
+      this.setReviewStatus(statusAfterGtMark(status, prelabelDependsOnGt(doc)));
+    } else if (!mark && pending === true && this.statusBeforeMark !== null) {
+      this.setReviewStatus(this.statusBeforeMark);
+      this.statusBeforeMark = null;
+    }
   }
 }

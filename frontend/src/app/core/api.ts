@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 
 import {
   AppConfig,
+  BulkEdit,
+  BulkResult,
   Bounds,
   DepthFit,
   ExportInfo,
@@ -186,6 +188,11 @@ export class Api {
       ),
     );
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
+  }
+
+  /** Change the comment, review status and GT mark of several vehicles (aggregates). */
+  bulkEdit(edit: BulkEdit): Promise<BulkResult> {
+    return firstValueFrom(this.http.post<BulkResult>('/api/vehicles/bulk-edit', edit));
   }
 
   importPrelabels(): Promise<ImportResult> {

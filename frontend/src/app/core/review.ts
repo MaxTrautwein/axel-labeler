@@ -2,6 +2,8 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { Api, WithEtag, errorMessage, isConflict, isNotFound } from './api';
+import { prelabelDependsOnGt, statusAfterGtMark } from './gt';
+import { IconName } from './icon';
 import { shortId } from './keys';
 import {
   AxelLabels,
@@ -11,7 +13,6 @@ import {
   LabelEdit,
   Points,
   PrelabelSource,
-  REVIEW_STATUSES,
   REVIEW_STATUS_TEXT,
   ReviewStatus,
   VehicleResponse,
@@ -19,16 +20,25 @@ import {
   prelabelSourceOf,
 } from './models';
 import { Notify } from './notify';
-import { EMPTY_FILTER, VehicleFilter, VehicleStore, filterFromParams, filterToParams } from './vehicles';
+import { EMPTY_FILTER, REVIEW_ICON, VehicleFilter, VehicleStore, filterFromParams, filterToParams } from './vehicles';
 
 export type ReviewEdit = LabelEdit['review'];
 
 /**
- * What a verdict does: set the review status, and add a preset comment (empty: none).
+ * A verdict sets a review status, or (`gt_incorrect`) marks the vehicle's ground truth incorrect:
+ * labels of a prelabel that depends on the GT become Not OK then, other statuses stay.
+ */
+export type Verdict = ReviewStatus | 'gt_incorrect';
+export const VERDICT_TEXT: Record<Verdict, string> = { ...REVIEW_STATUS_TEXT, gt_incorrect: 'GT incorrect' };
+export const VERDICTS = Object.keys(VERDICT_TEXT) as Verdict[];
+export const VERDICT_ICON: Record<Verdict, IconName> = { ...REVIEW_ICON, gt_incorrect: 'alert-circle' };
+
+/**
+ * What a verdict does: its `status` (see Verdict), and add a preset comment (empty: none).
  * `selectedPrelabel`: first import the selected-frames prelabel (it replaces the axles).
  */
 export interface ReviewAction {
-  status: ReviewStatus;
+  status: Verdict;
   comment: string;
   selectedPrelabel?: boolean;
 }
@@ -56,7 +66,7 @@ export const SIDE_POINTS: readonly SidePoints[] = ['aggregate', 'selected_frames
 export type GestureMode = 'swipe' | 'pad' | 'buttons';
 export const GESTURE_MODES: readonly GestureMode[] = ['swipe', 'pad', 'buttons'];
 
-const act = (status: ReviewStatus, comment = ''): ReviewAction => ({ status, comment });
+const act = (status: Verdict, comment = ''): ReviewAction => ({ status, comment });
 
 export const BUILTIN_SCOPES: readonly Scope[] = [
   {
@@ -65,19 +75,20 @@ export const BUILTIN_SCOPES: readonly Scope[] = [
     filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled'] },
   },
   {
-    id: 'bad-gt', left: act('bad_data'), right: act('bad_data', 'Incorrect GT'), builtin: true,
-    filter: { ...EMPTY_FILTER, review: ['unreviewed'] },
+    // the input is bad, or the ground truth is (the vehicles whose GT is off and not marked yet)
+    id: 'bad-gt', left: act('bad_data'), right: act('gt_incorrect'), builtin: true,
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'], gt: ['mismatch'] },
   },
 ];
 
-/** `OK`, `Bad data: Incorrect GT`, `SF prelabel + OK`. */
+/** `OK`, `Bad data: smeared`, `GT incorrect`, `SF prelabel + OK`. */
 export function actionText(a: ReviewAction): string {
   const c = a.comment.trim();
-  const text = REVIEW_STATUS_TEXT[a.status] + (c ? `: ${c}` : '');
+  const text = VERDICT_TEXT[a.status] + (c ? `: ${c}` : '');
   return a.selectedPrelabel ? `SF prelabel + ${text}` : text;
 }
 
-/** `← Bad data · Bad data: Incorrect GT →`, `← Not OK · ↑ OK · SF prelabel + OK →` */
+/** `← Bad data · GT incorrect →`, `← Not OK · ↑ OK · SF prelabel + OK →` */
 export function scopeText(s: Scope): string {
   const up = s.up ? ` · ↑ ${actionText(s.up)}` : '';
   return `← ${actionText(s.left)}${up} · ${actionText(s.right)} →`;
@@ -89,14 +100,17 @@ export function usesSelectedPrelabel(s: Scope): boolean {
 }
 
 /**
- * The review after a verdict: its status; its preset comment is added to the comment (after `; `)
- * unless the comment already holds it. Without a preset comment the comment stays.
+ * The review after a verdict: its status (for `gt_incorrect`: Not OK if the labels follow a prelabel
+ * that depends on the GT, `dependsOnGt`, and are unreviewed or OK; else unchanged); its preset
+ * comment is added to the comment (after `; `) unless the comment already holds it. Without a
+ * preset comment the comment stays.
  */
-export function applyAction(r: ReviewEdit, a: ReviewAction): ReviewEdit {
+export function applyAction(r: ReviewEdit, a: ReviewAction, dependsOnGt = false): ReviewEdit {
   const add = a.comment.trim();
   const cur = r.comment.trim();
   const comment = !add || cur.includes(add) ? r.comment : cur ? `${cur}; ${add}` : add;
-  return { status: a.status, comment };
+  const status = a.status === 'gt_incorrect' ? statusAfterGtMark(r.status, dependsOnGt) : a.status;
+  return { status, comment };
 }
 
 /**
@@ -156,8 +170,8 @@ const obj = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {});
 
 function parseAction(raw: unknown): ReviewAction | null {
   const r = obj(raw);
-  const status = r['status'] as ReviewStatus;
-  if (!REVIEW_STATUSES.includes(status)) return null;
+  const status = r['status'] as Verdict;
+  if (!VERDICTS.includes(status)) return null;
   return { status, comment: typeof r['comment'] === 'string' ? r['comment'].slice(0, 200) : '' };
 }
 
@@ -286,6 +300,9 @@ interface UndoEntry {
   text: string;
   before: ReviewEdit;
   after: ReviewEdit;
+  /** The verdict marks the GT incorrect; `markAdded`: there was no mark before (undo removes it). */
+  gtMark: boolean;
+  markAdded: boolean;
   /**
    * The verdict imports the selected-frames prelabel: the axles and the source of the prelabel
    * before it, which its undo puts back. Null: a review-only verdict.
@@ -430,10 +447,12 @@ export class ReviewSession {
     const action = this.scope()?.[side];
     if (key === null || !cur || !action || !this.canVerdict(side)) return;
     const before = reviewOf(cur.doc);
-    const after = applyAction(before, action);
+    const after = applyAction(before, action, prelabelDependsOnGt(cur.doc));
     const swap = action.selectedPrelabel ? { axles: cur.doc.axles, source: prelabelSourceOf(cur.doc) } : null;
-    const entry: UndoEntry = { key, text: actionText(action), before, after, swap, failed: false };
-    this.show(key, after);
+    const gtMark = action.status === 'gt_incorrect';
+    const markAdded = gtMark && !cur.doc.ground_truth_incorrect;
+    const entry: UndoEntry = { key, text: actionText(action), before, after, gtMark, markAdded, swap, failed: false };
+    this.show(key, after, markAdded ? 'add' : null);
     this.undos.update((u) => [...u, entry]);
     this.last.set({ key, text: entry.text, undo: false, state: 'saving' });
     this.go(this.index() + 1);
@@ -445,7 +464,7 @@ export class ReviewSession {
     const entry = this.undos().at(-1);
     if (!entry) return;
     this.undos.update((u) => u.slice(0, -1));
-    this.show(entry.key, entry.before);
+    this.show(entry.key, entry.before, entry.markAdded ? 'remove' : null);
     this.last.set({ key: entry.key, text: entry.text, undo: true, state: 'saving' });
     const i = this.queue().indexOf(entry.key);
     if (i >= 0) this.go(i);
@@ -543,10 +562,14 @@ export class ReviewSession {
     if (this.isNear(key)) void this.ensure(key);
   }
 
-  /** Show a review on the item before it is written. */
-  private show(key: string, review: ReviewEdit): void {
+  /** Show a review (and a GT mark added or removed) on the item before it is written. */
+  private show(key: string, review: ReviewEdit, mark: 'add' | 'remove' | null = null): void {
     const st = this.items().get(key);
-    if (st?.kind === 'ready') this.setItem(key, { ...st, doc: { ...st.doc, review: { ...st.doc.review, ...review } } });
+    if (st?.kind !== 'ready') return;
+    const doc = { ...st.doc, review: { ...st.doc.review, ...review } };
+    if (mark === 'add') doc.ground_truth_incorrect = { by: 'user', reason: '', at: new Date().toISOString() };
+    if (mark === 'remove') doc.ground_truth_incorrect = null;
+    this.setItem(key, { ...st, doc });
   }
 
   // --- writing ---------------------------------------------------------------------------------
@@ -575,7 +598,9 @@ export class ReviewSession {
           etag = re.etag;
         }
         if (swap && undo) axles = swap.axles;
-        const r = await this.api.save(key, null, { axles, review }, etag);
+        // the verdict marks the GT; its undo removes the mark if the verdict added it
+        const mark = entry.gtMark ? (undo ? (entry.markAdded ? false : null) : true) : null;
+        const r = await this.api.save(key, null, { axles, review, ground_truth_incorrect: mark }, etag);
         // a later write of this key is queued: keep showing its review
         const shown = this.items().get(key);
         const later = (this.queued.get(key) ?? 0) > 1 && shown?.kind === 'ready';

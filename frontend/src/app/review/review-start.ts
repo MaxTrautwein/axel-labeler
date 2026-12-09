@@ -3,7 +3,6 @@ import { Router, RouterLink } from '@angular/router';
 
 import { AppState } from '../core/app-state';
 import { Icon } from '../core/icon';
-import { REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from '../core/models';
 import {
   BUILTIN_SCOPES,
   GestureMode,
@@ -16,6 +15,9 @@ import {
   saveReviewPrefs,
   scopeFilter,
   scopeText,
+  VERDICTS,
+  VERDICT_TEXT,
+  Verdict,
 } from '../core/review';
 import { VehicleFilter, VehicleStore, facetCounts, filterToParams, matches, sameFilter } from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
@@ -69,7 +71,7 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
             @for (side of sides; track side.key) {
               <fieldset>
                 <legend>{{ side.text }}</legend>
-                <select class="form-select" [attr.aria-label]="side.text + ': status'"
+                <select class="form-select" [attr.aria-label]="side.text + ': verdict'"
                   (change)="setDraft(side.key, { status: $any($event.target).value })">
                   @for (st of statuses; track st) {
                     <option [value]="st" [selected]="st === draft()[side.key].status">{{ statusText[st] }}</option>
@@ -190,8 +192,8 @@ export class ReviewStart {
     left: { status: 'not_ok', comment: '' }, right: { status: 'ok', comment: '' },
   });
   readonly sides = [{ key: 'left', text: 'Left (swipe left)' }, { key: 'right', text: 'Right (swipe right)' }] as const;
-  readonly statuses = REVIEW_STATUSES;
-  readonly statusText = REVIEW_STATUS_TEXT;
+  readonly statuses = VERDICTS;
+  readonly statusText = VERDICT_TEXT;
   readonly modes = MODES;
   readonly text = scopeText;
   readonly fmt = (n: number) => n.toLocaleString('en-US');
@@ -229,7 +231,7 @@ export class ReviewStart {
   }
 
   setDraft(side: 'left' | 'right', p: Partial<ReviewAction>): void {
-    this.draft.update((d) => ({ ...d, [side]: { ...d[side], ...p, status: (p.status ?? d[side].status) as ReviewStatus } }));
+    this.draft.update((d) => ({ ...d, [side]: { ...d[side], ...p, status: (p.status ?? d[side].status) as Verdict } }));
   }
 
   add(): void {

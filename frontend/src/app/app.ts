@@ -58,6 +58,7 @@ export class App {
     { initialValue: this.router.url },
   );
   readonly onSettings = computed(() => this.url().startsWith('/settings'));
+  readonly onTable = computed(() => this.url().startsWith('/table'));
   /** The review screens (phone view): they have their own header instead of the top bar. */
   readonly onReview = computed(() => this.url().startsWith('/review'));
   /** Back to the open vehicle with the current list filter (the workspace reads the filter from the URL). */

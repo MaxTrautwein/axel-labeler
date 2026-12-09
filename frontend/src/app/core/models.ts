@@ -35,7 +35,10 @@ export function prelabelSourceOf(doc: AxelLabels): PrelabelSource | null {
   const own = doc.single_frame != null || doc.prelabel.document.pcd.file !== 'selected_frames.pcd';
   return own ? 'own' : 'selected_frames';
 }
-export type GtState = 'missing' | 'invalid' | 'count_mismatch' | 'gap_mismatch' | 'match';
+/** `incorrect`: the ground truth is marked incorrect (by the prelabeler or a person). */
+export type GtState = 'missing' | 'invalid' | 'count_mismatch' | 'gap_mismatch' | 'match' | 'incorrect';
+/** Who marked the ground truth incorrect. */
+export type GtMarkBy = 'prelabeler' | 'user';
 
 /** A label axle being edited; `key` is a client-side identity, never sent to the server. */
 export interface EditAxle extends LabelAxle {
@@ -69,6 +72,15 @@ export interface VehicleSummary {
   point_count?: number | null;
   /** `vehicle_class` of the vehicle's transform.json, verbatim (null if unknown). */
   vehicle_class: string | null;
+  /** The vehicle's GT mark (a frame has its aggregate's), and the reason given with it. */
+  gt_incorrect: GtMarkBy | null;
+  gt_incorrect_reason: string;
+  /** The prelabel in use (imported, else the one to import) placed its axles using the GT spacing. */
+  prelabel_depends_on_gt: boolean;
+  /** `ground_truth.axle_space`, verbatim. */
+  gt_axle_space: string | null;
+  review_comment: string;
+  reviewed_at: string | null;
 }
 
 export interface VehicleResponse {
@@ -93,6 +105,25 @@ export interface SaveResponse {
 export interface LabelEdit {
   axles: LabelAxle[];
   review: { status: ReviewStatus; comment: string };
+  /** Aggregates only. true: mark the GT incorrect; false: remove the mark; absent/null: keep it. */
+  ground_truth_incorrect?: boolean | null;
+}
+
+/** Changes for several vehicles: comment, then review status, then GT mark (null/absent: keep). */
+export interface BulkEdit {
+  ids: string[];
+  comment_remove?: string | null;
+  comment_set?: string | null;
+  review_status?: ReviewStatus | null;
+  ground_truth_incorrect?: boolean | null;
+}
+
+export interface BulkResult {
+  changed: number;
+  unchanged: number;
+  failed: { id: string; error: string }[];
+  /** The vehicles that changed. */
+  summaries: VehicleSummary[];
 }
 
 export interface AppConfig {
@@ -119,7 +150,7 @@ export interface Health {
   last_rescan_s: number | null;
 }
 
-export type TaskName = 'startup' | 'rescan' | 'import_prelabels' | 'import' | 'export';
+export type TaskName = 'startup' | 'rescan' | 'import_prelabels' | 'import' | 'export' | 'bulk_edit';
 
 /** Progress of a long task: `step` with `done` of `total` (total 0: no count). */
 export interface Activity {

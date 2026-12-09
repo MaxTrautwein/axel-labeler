@@ -17,7 +17,9 @@ EXPORT_FORMAT_VERSION = 2
 AxleType = Literal["axle", "lift_axle"]
 ReviewStatus = Literal["unreviewed", "ok", "not_ok", "bad_data"]
 LabelState = Literal["none", "prelabel_available", "prelabeled", "edited"]
-GtState = Literal["missing", "invalid", "count_mismatch", "gap_mismatch", "match"]
+# "incorrect": the ground truth is marked incorrect (by the prelabeler or a person)
+GtState = Literal["missing", "invalid", "count_mismatch", "gap_mismatch", "match", "incorrect"]
+GtMarkBy = Literal["prelabeler", "user"]
 
 
 def _round4(value: float) -> float:
@@ -61,6 +63,32 @@ class GroundTruth(Strict):
     )
     weighing_data_id: int | None = Field(
         default=None, description="Id of the database row, for traceability."
+    )
+
+
+class GtIncorrectClaim(Strict):
+    """The prelabeler's statement that the ground truth is wrong."""
+
+    reason: str = Field(default="", description="Short free text, shown in the labeler.")
+
+
+class GtDependence(Strict):
+    """Whether the proposed axles of each type were placed using `ground_truth.axle_space`."""
+
+    axle: bool = Field(description="The regular axles were placed using the GT spacing.")
+    lift_axle: bool = Field(description="The lift axles were placed using the GT spacing.")
+
+
+class GtIncorrect(Strict):
+    """The mark: the ground-truth axle spacing does not describe the vehicle."""
+
+    by: GtMarkBy = Field(
+        description="'prelabeler': taken over from the imported prelabel; 'user': set in the "
+        "labeler."
+    )
+    reason: str = Field(default="", description="The prelabeler's reason, if any.")
+    at: datetime = Field(
+        description="When it was set (for the prelabeler: the prelabel's `created_at`)."
     )
 
 
@@ -119,10 +147,27 @@ class PrelabelDoc(Strict):
     ground_truth: GroundTruth | None = Field(
         description="null if no weighing record was found for this vehicle."
     )
+    ground_truth_incorrect: GtIncorrectClaim | None = Field(
+        default=None,
+        description="Set if the prelabeler is sure that `ground_truth.axle_space` does not "
+        "describe the vehicle in the PCD (`ground_truth` itself stays verbatim); only with a "
+        "`ground_truth`.",
+    )
+    depends_on_ground_truth: GtDependence | None = Field(
+        default=None,
+        description="Whether the proposed axles were placed using the GT spacing, per axle "
+        "type; null if unknown (counts as dependent).",
+    )
     axles: list[PrelabelAxle] = Field(description="Proposed axles, any order.")
     tool_meta: dict[str, Any] = Field(
         default_factory=dict, description="Free-form tool data (fit parameters, debug values)."
     )
+
+    @model_validator(mode="after")
+    def _claim_needs_gt(self) -> "PrelabelDoc":
+        if self.ground_truth_incorrect is not None and self.ground_truth is None:
+            raise ValueError("ground_truth_incorrect needs a ground_truth")
+        return self
 
 
 # --- label file (owned by the labeler) ---------------------------------------------------------
@@ -227,6 +272,11 @@ class LabelDoc(Strict):
     ground_truth: GroundTruth | None = Field(
         default=None, description="Copied verbatim from the imported prelabel; null if unknown."
     )
+    ground_truth_incorrect: GtIncorrect | None = Field(
+        default=None,
+        description="Set if the ground truth is marked incorrect; aggregates only (it applies "
+        "to the vehicle's single frames too), always null for a single frame.",
+    )
     prelabel: PrelabelRef | None = Field(
         default=None, description="Unchanged reference copy of the imported prelabel."
     )
@@ -241,6 +291,8 @@ class LabelDoc(Strict):
     @model_validator(mode="after")
     def _order(self) -> "LabelDoc":
         self.axles = sort_axles(self.axles)
+        if self.single_frame is not None and self.ground_truth_incorrect is not None:
+            raise ValueError("ground_truth_incorrect is set on the aggregate, not a single frame")
         return self
 
 
@@ -255,6 +307,11 @@ class ReviewEdit(Strict):
 class LabelEdit(Strict):
     axles: list[LabelAxle]
     review: ReviewEdit
+    ground_truth_incorrect: bool | None = Field(
+        default=None,
+        description="Aggregates only. true: mark the ground truth incorrect; false: remove the "
+        "mark; null: keep it.",
+    )
 
 
 class VehicleSummary(BaseModel):
@@ -281,6 +338,55 @@ class VehicleSummary(BaseModel):
     point_count: int | None = None
     # `vehicle_class` of `<id>.transform.json`, verbatim (None if unknown)
     vehicle_class: str | None = None
+    # the vehicle's GT mark (a frame has its aggregate's), and the reason given with it
+    gt_incorrect: GtMarkBy | None = None
+    gt_incorrect_reason: str = ""
+    # the prelabel in use (imported, else the one to import) placed axles using the GT spacing
+    prelabel_depends_on_gt: bool = False
+    # `ground_truth.axle_space`, verbatim
+    gt_axle_space: str | None = None
+    review_comment: str = ""
+    reviewed_at: datetime | None = None
+
+
+class BulkEdit(Strict):
+    """Changes for several vehicles (aggregates), applied in this order: comment, review status,
+    GT mark (so the mark's Not-OK rule sees the new status)."""
+
+    ids: list[str] = Field(min_length=1, description="Vehicle keys `<day>/<vehicle_id>`.")
+    comment_remove: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Remove this text from the comment (any case), with the `; ` next to it.",
+    )
+    comment_set: str | None = Field(default=None, description="Replace the comment.")
+    review_status: ReviewStatus | None = None
+    ground_truth_incorrect: bool | None = Field(
+        default=None, description="true: mark the ground truth incorrect; false: remove the mark."
+    )
+
+    @model_validator(mode="after")
+    def _ops(self) -> "BulkEdit":
+        if self.comment_remove is not None and self.comment_set is not None:
+            raise ValueError("comment_remove and comment_set exclude each other")
+        ops = (self.comment_remove, self.comment_set, self.review_status)
+        if all(o is None for o in ops) and self.ground_truth_incorrect is None:
+            raise ValueError("nothing to change")
+        return self
+
+
+class BulkFailure(BaseModel):
+    id: str
+    error: str
+
+
+class BulkResult(BaseModel):
+    changed: int = 0
+    unchanged: int = 0
+    failed: list[BulkFailure] = Field(default_factory=list)
+    summaries: list[VehicleSummary] = Field(
+        default_factory=list, description="The vehicles that changed."
+    )
 
 
 # --- export manifest ----------------------------------------------------------------------------
@@ -368,7 +474,10 @@ class ImportSkipped(BaseModel):
 
 class ImportReport(BaseModel):
     labels: int = Field(default=0, description="Label files taken over (identical PCD).")
-    reviews: int = Field(default=0, description="Bad-data reviews taken over (PCD changed).")
+    reviews: int = Field(
+        default=0,
+        description="Bad-data reviews and ground-truth marks taken over (PCD changed).",
+    )
     skipped: list[ImportSkipped] = Field(default_factory=list)
 
 

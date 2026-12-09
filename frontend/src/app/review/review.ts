@@ -19,6 +19,8 @@ import {
   Scope,
   Side,
   SidePoints,
+  VERDICT_ICON,
+  Verdict,
   actionText,
   cardPoints,
   closeUpColumns,
@@ -35,9 +37,12 @@ import { ReviewView } from './review-view';
 
 type Tone = 'success' | 'danger' | 'warning' | 'neutral';
 
-const STATUS_TONE: Record<ReviewStatus, Tone> = { ok: 'success', not_ok: 'danger', bad_data: 'warning', unreviewed: 'neutral' };
+const STATUS_TONE: Record<Verdict, Tone> = {
+  ok: 'success', not_ok: 'danger', bad_data: 'warning', unreviewed: 'neutral', gt_incorrect: 'warning',
+};
 const GT_ICON: Record<GtState, IconName> = {
   match: 'check', gap_mismatch: 'x', count_mismatch: 'x', missing: 'circle-dashed', invalid: 'alert-triangle',
+  incorrect: 'alert-triangle',
 };
 const MOTION = 'transform 150ms ease-out';
 const MOTION_MS = 150;
@@ -111,7 +116,9 @@ export class Review {
       this.app.config().gt_tolerance_m,
     ),
   );
-  readonly guide = computed(() => gtGuideFront(this.axles(), this.gt().values));
+  /** The vehicle's GT is marked incorrect: the card says so and draws no GT guide. */
+  readonly gtMarked = computed(() => !!this.doc()?.ground_truth_incorrect);
+  readonly guide = computed(() => (this.gtMarked() ? null : gtGuideFront(this.axles(), this.gt().values)));
   /** The scope offers the selected-frames prelabel: the card shows it (null: the item has none). */
   readonly sfShown = computed(() => {
     const s = this.scope();
@@ -164,7 +171,7 @@ export class Review {
     const s = this.summary();
     const regular = this.axles().filter((a) => a.type === 'axle').length;
     const lift = this.axles().length - regular;
-    const gtState = this.gt().state;
+    const gtState: GtState = this.gtMarked() ? 'incorrect' : this.gt().state;
     const status = doc?.review.status ?? s?.review_status ?? 'unreviewed';
     const cls = s ? classOf(s) : 'none';
     return {
@@ -223,7 +230,7 @@ export class Review {
     typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   readonly actionText = actionText;
-  readonly reviewIcon = REVIEW_ICON;
+  readonly reviewIcon = VERDICT_ICON;
 
   constructor() {
     const q = this.route.snapshot.queryParamMap;
@@ -293,7 +300,7 @@ export class Review {
     if (this.skips(dir)) return { text: 'Skip', icon: 'chevron-up', tone: 'neutral' };
     if (dir === 'down') return { text: 'Back', icon: 'chevron-down', tone: 'neutral' };
     const a = this.side(dir)!;
-    return { text: actionText(a), icon: REVIEW_ICON[a.status], tone: STATUS_TONE[a.status] };
+    return { text: actionText(a), icon: VERDICT_ICON[a.status], tone: STATUS_TONE[a.status] };
   }
 
   lastText(l: LastAction): string {

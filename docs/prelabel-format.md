@@ -46,6 +46,8 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
     "source": "DB.Table",
     "weighing_data_id": 4711
   },
+  "ground_truth_incorrect": null,
+  "depends_on_ground_truth": {"axle": true, "lift_axle": false},
   "axles": [
     {"type": "axle", "y": 9.12, "z": 0.49, "radius": 0.49, "score": 15.25},
     {"type": "axle", "y": 5.03, "z": 0.49, "radius": 0.49, "x_min": 1.6, "x_max": 2.0, "score": 12.5}
@@ -68,6 +70,11 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
 | `ground_truth.axle_space` | yes | string \| null | **The weighing-station database value, unmodified** (do not parse, round or reformat it). null if the field is empty. |
 | `ground_truth.source` | no | string \| null | Where the value comes from, e.g. `"DB.Table"`. |
 | `ground_truth.weighing_data_id` | no | int \| null | Id of the database row, for traceability. |
+| `ground_truth_incorrect` | no | object \| null | Set if the prelabeler is **sure the ground truth is wrong**: `axle_space` does not describe the vehicle in the PCD (section 2.1). Only with a `ground_truth`. null or missing: no such statement. |
+| `ground_truth_incorrect.reason` | no | string | Short free text for the person reviewing it (e.g. `"5 axles found with a clear fit, the GT has 3"`). Default `""`. |
+| `depends_on_ground_truth` | no | object \| null | Whether the proposed axles were **placed using `ground_truth.axle_space`** (section 2.1). null or missing: unknown, counts as dependent. |
+| `depends_on_ground_truth.axle` | yes | bool | The regular axles (`type: "axle"`) were placed using the GT spacing. |
+| `depends_on_ground_truth.lift_axle` | yes | bool | The lift axles were placed using the GT spacing. |
 | `axles` | yes | array | Proposed axles, any order (may be empty). |
 | `axles[].type` | yes | `"axle"` \| `"lift_axle"` | `lift_axle` only for a raised lift axle. |
 | `axles[].y`, `axles[].z` | yes | number | Wheel centre, metres, in the label frame (see [label-format.md §1](label-format.md#1-coordinate-frame-side_view)): `y` = PCD x (along the vehicle), `z` = PCD z; `z > 0`. |
@@ -78,6 +85,25 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
 
 Numbers must be finite (no NaN/Infinity). Unknown keys outside `tool_meta` make the file invalid.
 
+### 2.1 Wrong ground truth
+
+The weighing-station value is sometimes wrong for the vehicle that was scanned. Two fields let the
+prelabeler say what it knows about that; both are optional, but writing them (null if unused) is
+recommended:
+
+- `ground_truth_incorrect`: the prelabeler states that `ground_truth.axle_space` is wrong, e.g.
+  because it found the axles with a clear fit and their number or gaps contradict the ground truth.
+  `ground_truth` itself still holds the database value **unmodified**. Leave it null when merely
+  no match was found: the labeler shows such vehicles as "GT off" anyway, and a person decides.
+- `depends_on_ground_truth`: whether the proposed axles follow the ground truth, separately for
+  regular and lift axles. A prelabeler that fits the axles to the GT gaps sets `"axle": true`; one
+  that finds them from the points alone sets false. If either value is true, the prelabel as a whole
+  counts as dependent. A file without the field counts as dependent.
+
+Both describe the vehicle, so they are read from the aggregate's prelabel only
+(`<vehicle_id>.prelabel.json`, or `selected_frames.prelabel.json` once it is imported in its
+place); in a single frame's prelabel file they are allowed and ignored.
+
 ## 3. What the labeler does with it
 
 - On first opening a vehicle (or single frame) that has no labels yet (or via "Import prelabels" /
@@ -87,13 +113,26 @@ Numbers must be finite (no NaN/Infinity). Unknown keys outside `tool_meta` make 
 - The original proposal stays in the label file as a reference, so the difference between the
   prelabel and the final labels can be evaluated later.
 - Invalid files are reported in the UI and ignored; manual labeling keeps working.
+- A `ground_truth_incorrect` of an aggregate's prelabel is copied into its label file as
+  `ground_truth_incorrect` with `"by": "prelabeler"` (see
+  [label-format.md §4.1](label-format.md#41-marked-incorrect)); the vehicle is listed as
+  "GT incorrect" instead of "GT off". The review status is not changed by it.
+- When a person marks the ground truth incorrect and the imported prelabel depends on it
+  (`depends_on_ground_truth`, missing = dependent), its unreviewed or OK labels become **Not OK**:
+  they follow the wrong spacing. With an independent prelabel the review status stays.
 - A `selected_frames.prelabel.json` is read each time its aggregate is opened and shown next to it
   (overlay and comparison with the labels). If its `pcd.sha256` differs from the current
   `selected_frames.pcd`, a warning is shown. It is stored only when the user imports it as the
   aggregate's prelabel ("Use as prelabel"); it then takes the place of `<vehicle_id>.prelabel.json`
   as described above, and a later change of the file is offered for re-import.
 
-## 4. Implementation notes (informative)
+## 4. Changes
+
+Format version 1 was extended compatibly with `ground_truth_incorrect` and
+`depends_on_ground_truth`. Files without them stay valid. axel-labler versions from before the
+extension reject files that contain them (unknown keys), so update axel-labler first.
+
+## 5. Implementation notes (informative)
 
 Convert numpy scalars with `float()` before serialising. A minimal atomic writer:
 

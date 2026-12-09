@@ -2,11 +2,36 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { Api, errorMessage } from './api';
 import { IconName } from './icon';
-import { LabelState, ReviewStatus, VehicleSummary } from './models';
+import { GtState, LabelState, ReviewStatus, VehicleSummary } from './models';
 import { Notify } from './notify';
 import { SettingsStore } from './settings';
 
-export type GtFilter = 'match' | 'mismatch' | 'missing' | 'invalid';
+/** `mismatch` ("GT off"): count or gaps differ; `incorrect`: the GT is marked incorrect. */
+export type GtFilter = 'match' | 'mismatch' | 'incorrect' | 'missing' | 'invalid';
+
+export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+/** A word badge (Clear badge); the tone only repeats what the text says. */
+export interface Badge {
+  text: string;
+  tone: Tone;
+}
+
+export const LABEL_BADGE: Record<LabelState, Badge> = {
+  prelabel_available: { text: 'Prelabel ready', tone: 'info' },
+  prelabeled: { text: 'Prelabeled', tone: 'neutral' },
+  edited: { text: 'Edited', tone: 'info' },
+  none: { text: 'No labels', tone: 'neutral' },
+};
+
+export const GT_BADGE: Record<GtState, Badge> = {
+  match: { text: 'GT match', tone: 'success' },
+  count_mismatch: { text: 'GT off', tone: 'danger' },
+  gap_mismatch: { text: 'GT off', tone: 'danger' },
+  incorrect: { text: 'GT incorrect', tone: 'warning' },
+  missing: { text: 'No GT', tone: 'neutral' },
+  invalid: { text: 'GT unreadable', tone: 'warning' },
+};
 
 export const REVIEW_ICON: Record<ReviewStatus, IconName> = {
   ok: 'check', not_ok: 'x', bad_data: 'alert-triangle', unreviewed: 'circle-dashed',
@@ -58,7 +83,7 @@ export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][n
   class: [...VEHICLE_CLASSES, 'none'],
   review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
-  gt: ['match', 'mismatch', 'missing', 'invalid'],
+  gt: ['match', 'mismatch', 'incorrect', 'missing', 'invalid'],
   flag: ['lift', 'frames', 'stale', 'prelabel_updated', 'error', 'no_pcd'],
 };
 

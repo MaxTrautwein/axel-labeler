@@ -103,6 +103,8 @@
 .v-ok:active { --bs-btn-active-bg: var(--good-soft); }
 .v-not_ok:active { --bs-btn-active-bg: var(--bad-soft); }
 .v-bad_data:active { --bs-btn-active-bg: var(--warn-soft); }
+.v-gt_incorrect { --bs-btn-color: var(--warn); --bs-btn-hover-color: var(--warn); --bs-btn-border-color: var(--warn); --bs-btn-disabled-color: var(--warn); }
+.v-gt_incorrect:active { --bs-btn-active-bg: var(--warn-soft); }
 /* three verdicts (up instead of Skip) on a portrait screen: laid out like the arrow keys, ← and →
    at the sides of Back (↓), ↑ in a row of its own above Back, all three verdicts the same size */
 @media (orientation: portrait) {

@@ -3,42 +3,22 @@ import { Component, ElementRef, computed, effect, inject, input, output, untrack
 
 import { Icon } from '../core/icon';
 import { CATEGORIES, CATEGORY_LABEL, CHIPS, FilterChips, chipOf, toggled } from '../filter-chips/filter-chips';
-import { GtState, LabelState, VehicleSummary } from '../core/models';
+import { VehicleSummary } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { shortId } from '../core/keys';
 import {
+  Badge,
   CLASS_SHORT,
   EMPTY_FILTER,
   FilterCategory,
+  GT_BADGE,
+  LABEL_BADGE,
   REVIEW_ICON,
   REVIEW_TEXT,
   VehicleFilter,
   VehicleStore,
   classOf,
 } from '../core/vehicles';
-
-type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
-
-/** A word badge (Clear badge); the tone only repeats what the text says. */
-interface Badge {
-  text: string;
-  tone: Tone;
-}
-
-const LABEL_BADGE: Record<LabelState, Badge> = {
-  prelabel_available: { text: 'Prelabel ready', tone: 'info' },
-  prelabeled: { text: 'Prelabeled', tone: 'neutral' },
-  edited: { text: 'Edited', tone: 'info' },
-  none: { text: 'No labels', tone: 'neutral' },
-};
-
-const GT_BADGE: Record<GtState, Badge> = {
-  match: { text: 'GT match', tone: 'success' },
-  count_mismatch: { text: 'GT off', tone: 'danger' },
-  gap_mismatch: { text: 'GT off', tone: 'danger' },
-  missing: { text: 'No GT', tone: 'neutral' },
-  invalid: { text: 'GT unreadable', tone: 'warning' },
-};
 
 const num = (n: number) => n.toLocaleString('en-US');
 
@@ -312,6 +292,10 @@ export class VehicleList {
       `Labels: ${v.label_state} (${v.axle_count} axles, ${v.lift_axle_count} lift)`,
       `Ground truth: ${v.gt_state}`,
     ];
+    if (v.gt_incorrect) {
+      const reason = v.gt_incorrect_reason ? `: ${v.gt_incorrect_reason}` : '';
+      lines.push(`GT marked incorrect by the ${v.gt_incorrect === 'user' ? 'reviewer' : 'prelabeler'}${reason}`);
+    }
     if (v.frames_labeled > 0) lines.push(`Frames: ${v.frames_labeled} labeled, ${v.frames_reviewed} reviewed`);
     if (!v.has_pcd) lines.push('PCD missing: the PCD file is gone, only the label file is left');
     if (v.error) lines.push(`Error: ${v.error}`);

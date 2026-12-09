@@ -43,10 +43,14 @@ from axel_labler.fsio import (
     sha256_bytes,
     sha256_file,
 )
-from axel_labler.gt import compare
+from axel_labler.gt import apply_gt_mark, compare, depends_on_gt, prelabel_depends_on_gt
 from axel_labler.model import (
+    BulkEdit,
+    BulkFailure,
+    BulkResult,
     Frame,
     GroundTruth,
+    GtIncorrect,
     ImportSkipReason,
     LabelAxle,
     LabelDoc,
@@ -90,6 +94,9 @@ CACHE_SAVE_S = 30
 IMPORT_CHUNK = 4 * READ_THREADS
 ETA_MIN_S = 3  # a step's time left is told once it has run this long
 IMPORT_STEP = "importing prelabels"
+BULK_STEP = "editing vehicles"
+# version of the cached label and prelabel infos: a cached info of another version is read again
+INFO_VERSION = 2
 VEHICLES_STEP = "building the vehicle list"
 
 Key = tuple[str, int | None]
@@ -270,11 +277,31 @@ def awaits_prelabel(doc: LabelDoc) -> bool:
 
 
 def untouched(doc: LabelDoc) -> bool:
-    """Nothing was done by hand: unreviewed, no comment, no axles or the prelabel's unchanged."""
+    """Nothing was done by hand: unreviewed, no comment, no GT mark of a person, no axles or the
+    prelabel's unchanged."""
     review = doc.review
-    if review.status != "unreviewed" or review.comment:
+    if review.status != "unreviewed" or review.comment or user_marked(doc):
         return False
     return not doc.axles or unchanged_from_prelabel(doc)
+
+
+def user_marked(doc: LabelDoc) -> bool:
+    """A person marked the ground truth incorrect."""
+    mark = doc.ground_truth_incorrect
+    return mark is not None and mark.by == "user"
+
+
+def axle_space(gt: GroundTruth | None) -> str | None:
+    return gt.axle_space if gt else None
+
+
+def remove_text(comment: str, text: str) -> str:
+    """`comment` without `text` (any case) and the `; ` next to it; unchanged if it is not in it."""
+    pattern = re.compile(re.escape(text), re.IGNORECASE)
+    if not text or not pattern.search(comment):
+        return comment
+    parts = (p.strip() for p in pattern.sub("", comment).split(";"))
+    return "; ".join(p for p in parts if p)
 
 
 class _FileCache:
@@ -439,14 +466,21 @@ def from_selected_frames(doc: LabelDoc) -> bool:
 
 
 def _label_info(doc: LabelDoc) -> dict[str, Any]:
+    mark = doc.ground_truth_incorrect
+    review = doc.review
     return {
+        "v": INFO_VERSION,
         "valid": True,
         "axles": [[a.type, a.y] for a in doc.axles],
         "gt": doc.ground_truth.axle_space if doc.ground_truth else None,
+        "gt_incorrect": [mark.by, mark.reason] if mark else None,
+        "depends": prelabel_depends_on_gt(doc.prelabel.document if doc.prelabel else None),
         "unchanged": unchanged_from_prelabel(doc),
         "prelabel_sha": doc.prelabel.file_sha256 if doc.prelabel else None,
         "prelabel_selected": from_selected_frames(doc),
-        "review": doc.review.status,
+        "review": review.status,
+        "comment": review.comment,
+        "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
         "updated_at": doc.updated_at.isoformat(),
     }
 
@@ -690,7 +724,13 @@ class Store:
             act.step_to("listing label folders")
             label_files = _scan_days(cfg.labels_dir, LABEL_SUFFIX, act)
             labels = self._index(
-                label_files, "L", LABEL_SUFFIX, self._read_label_info, seen, "label files"
+                label_files,
+                "L",
+                LABEL_SUFFIX,
+                self._read_label_info,
+                seen,
+                "label files",
+                INFO_VERSION,
             )
             prelabels: dict[Key, dict[str, Any]] = {}
             if cfg.prelabel_dir is not None:
@@ -704,6 +744,7 @@ class Store:
                     self._read_prelabel_info,
                     seen,
                     "prelabel files",
+                    INFO_VERSION,
                 )
             act.step_to(VEHICLES_STEP)
             self._cache.prune(seen)
@@ -736,11 +777,13 @@ class Store:
         reader: Callable[[Path, Key], dict[str, Any]],
         seen: set[str],
         what: str,
+        version: int | None = None,
     ) -> dict[Key, dict[str, Any]]:
         """Info per item file: from the cache, files not in it are read in parallel.
 
         The files are stat-ed in parallel as well: the cache needs size and mtime of each.
-        `what` names the files in the progress of the running task.
+        `what` names the files in the progress of the running task. `version`: a cached info
+        without this `v` is read again.
         """
         out: dict[Key, dict[str, Any]] = {}
         todo: list[tuple[Key, str, os.stat_result, Path]] = []
@@ -758,7 +801,7 @@ class Store:
                 out[key] = {"valid": False, "error": "unreadable"}
                 continue
             info = self._cache.get(cache_key, st)
-            if info is None:
+            if info is None or (version is not None and info.get("v") != version):
                 todo.append((key, cache_key, st, Path(entry.path)))
             else:
                 out[key] = info
@@ -788,23 +831,28 @@ class Store:
         try:
             return _label_info(LabelDoc.model_validate_json(path.read_bytes()))
         except (OSError, ValidationError) as exc:
-            return {"valid": False, "error": f"label file invalid: {_short(exc, 200)}"}
+            error = f"label file invalid: {_short(exc, 200)}"
+            return {"v": INFO_VERSION, "valid": False, "error": error}
 
     def _read_prelabel_info(self, path: Path, key: Key) -> dict[str, Any]:
         try:
             raw = path.read_bytes()
         except OSError as exc:
-            return {"valid": False, "error": f"prelabel unreadable: {exc}"}
+            return {"v": INFO_VERSION, "valid": False, "error": f"prelabel unreadable: {exc}"}
         sha = sha256_bytes(raw)
         try:
             pdoc = _read_prelabel(raw, key)
         except InvalidError as exc:
-            return {"valid": False, "sha": sha, "error": str(exc)}
+            return {"v": INFO_VERSION, "valid": False, "sha": sha, "error": str(exc)}
+        claim = pdoc.ground_truth_incorrect
         return {
+            "v": INFO_VERSION,
             "valid": True,
             "sha": sha,
             "axles": [[a.type, a.y] for a in pdoc.axles],
             "gt": pdoc.ground_truth.axle_space if pdoc.ground_truth else None,
+            "gt_incorrect": claim.reason if claim else None,
+            "depends": depends_on_gt(pdoc.depends_on_ground_truth),
         }
 
     def _summary(
@@ -834,9 +882,13 @@ class Store:
         gt: str | None = None
         if valid_label:
             s.review_status = li["review"]
+            s.review_comment = li["comment"]
+            if li["reviewed_at"]:
+                s.reviewed_at = datetime.fromisoformat(li["reviewed_at"])
             s.updated_at = datetime.fromisoformat(li["updated_at"])
             gt = li["gt"]
             imported = li["prelabel_sha"] is not None
+            s.prelabel_depends_on_gt = li["depends"]
             if li["axles"] or imported:
                 s.label_state = "prelabeled" if imported and li["unchanged"] else "edited"
                 axles = li["axles"]
@@ -846,17 +898,37 @@ class Store:
         if s.label_state == "none" and has_prelabel:
             s.label_state = "prelabel_available"
             axles, gt = pi["axles"], pi["gt"]
+            s.prelabel_depends_on_gt = pi["depends"]
+        s.gt_axle_space = gt
         s.axle_count = sum(1 for t, _ in axles if t == "axle")
         s.lift_axle_count = sum(1 for t, _ in axles if t == "lift_axle")
         ground_truth = GroundTruth(axle_space=gt) if gt is not None else None
         regular = [y for t, y in axles if t == "axle"]
         s.gt_state = compare(ground_truth, regular, self.cfg.gt_tolerance_m)[0]
+        mark = self._gt_mark(vid)
+        if mark is not None:
+            s.gt_incorrect, s.gt_incorrect_reason = mark
+            s.gt_state = "incorrect"
         if frame is None:
             for n in self._frame_labels.get(vid, ()):
                 s.frames_labeled += 1
                 if self._labels[(vid, n)].get("review", "unreviewed") != "unreviewed":
                     s.frames_reviewed += 1
         return s
+
+    def _gt_mark(self, vid: str) -> tuple[Any, str] | None:
+        """The vehicle's GT mark (by, reason), from the index: the aggregate's label file, or the
+        claim of its prelabel file while that is still to be imported."""
+        li = self._labels.get((vid, None))
+        pi = self._prelabels.get((vid, None))
+        if li is not None and li["valid"]:
+            if li["gt_incorrect"] is not None:
+                return li["gt_incorrect"][0], li["gt_incorrect"][1]
+            if li["axles"] or li["prelabel_sha"] is not None:
+                return None
+        if pi is not None and pi["valid"] and pi["gt_incorrect"] is not None:
+            return "prelabeler", pi["gt_incorrect"]
+        return None
 
     def summaries(self) -> list[VehicleSummary]:
         with self.lock:
@@ -1074,7 +1146,18 @@ class Store:
         doc.prelabel = PrelabelRef(
             imported_at=utc_now(), file_sha256=sha256_bytes(raw), document=json.loads(raw)
         )
+        old_gt = doc.ground_truth
         doc.ground_truth = pdoc.ground_truth.model_copy() if pdoc.ground_truth else None
+        if key[1] is None:
+            # a person's mark stays while the spacing it refers to stays
+            same_gt = axle_space(old_gt) == axle_space(doc.ground_truth)
+            if not (user_marked(doc) and same_gt):
+                claim = pdoc.ground_truth_incorrect
+                doc.ground_truth_incorrect = (
+                    GtIncorrect(by="prelabeler", reason=claim.reason, at=pdoc.created_at)
+                    if claim
+                    else None
+                )
         if keep_axles:
             doc.axles = [a.model_copy(update={"prelabel_index": None}) for a in doc.axles]
         else:
@@ -1151,7 +1234,13 @@ class Store:
     def save(
         self, vid: str, edit: LabelEdit, if_match: str | None, frame: int | None = None
     ) -> LabelDoc:
+        """Write the axles and the review (and set or remove the GT mark, aggregates only).
+
+        Marking the GT applies the Not-OK rule of `apply_gt_mark` unless the edit also changes
+        the review status (an explicit status wins)."""
         self.check_key(vid, frame)
+        if edit.ground_truth_incorrect is not None and frame is not None:
+            raise InvalidError("the ground truth is marked on the vehicle, not on a single frame")
         with self.lock:
             doc = self.read_doc(vid, frame)
             new = if_match is not None and _normalize_etag(if_match) == NEW_ETAG
@@ -1170,6 +1259,8 @@ class Store:
                     raise InvalidError(f"prelabel_index {a.prelabel_index} out of range")
             axles = sort_axles(edit.axles)
             axles_changed = _dump_axles(axles) != _dump_axles(doc.axles)
+            now = utc_now()
+            old_review, old_mark = doc.review, doc.ground_truth_incorrect
             status, comment = edit.review.status, edit.review.comment
             # an OK / not OK must always refer to the current axles; bad data is about the input
             if axles_changed and status == doc.review.status and status != "bad_data":
@@ -1177,13 +1268,19 @@ class Store:
             if status == doc.review.status:
                 reviewed_at = doc.review.reviewed_at
             else:
-                reviewed_at = None if status == "unreviewed" else utc_now()
-            review = Review(status=status, comment=comment, reviewed_at=reviewed_at)
-            if not axles_changed and review == doc.review and not new:
+                reviewed_at = None if status == "unreviewed" else now
+            doc.review = Review(status=status, comment=comment, reviewed_at=reviewed_at)
+            if edit.ground_truth_incorrect is not None:
+                rule = edit.review.status == old_review.status
+                try:
+                    apply_gt_mark(doc, edit.ground_truth_incorrect, now, not_ok_rule=rule)
+                except ValueError as exc:
+                    raise InvalidError(str(exc)) from exc
+            unchanged = doc.review == old_review and doc.ground_truth_incorrect == old_mark
+            if not axles_changed and unchanged and not new:
                 return doc
             doc.axles = axles
-            doc.review = review
-            doc.updated_at = utc_now()
+            doc.updated_at = now
             self._write_doc((vid, frame), doc)
             return doc
 
@@ -1249,8 +1346,9 @@ class Store:
         (`export.run_import`, which matched it by day, vehicle id and frame).
 
         The PCD is identical (same SHA-256): the whole label file, if the current one is untouched.
-        The PCD changed: only a bad-data review, if the current label file is unreviewed. Nothing
-        is overwritten. Returns "labels", "review" or the reason the item was skipped.
+        The PCD changed: only a bad-data review, if the current label file is unreviewed, and a
+        person's GT mark, if the current one has none and the ground truth is the same. Nothing is
+        overwritten. Returns "labels", "review" or the reason the item was skipped.
         """
         vid, frame = key
         self.check_key(vid, frame)
@@ -1259,7 +1357,7 @@ class Store:
             if not pcd.is_file():
                 return "missing_pcd"
             same_pcd = sha256_file(pcd) == src.pcd.sha256
-            if not same_pcd and src.review.status != "bad_data":
+            if not same_pcd and src.review.status != "bad_data" and not user_marked(src):
                 return "pcd_changed"
             try:
                 current = self.read_doc(vid, frame)
@@ -1273,11 +1371,22 @@ class Store:
                 doc.single_frame = self._single_frame(key)
                 outcome: Literal["labels", "review"] = "labels"
             else:
-                if current is not None and current.review.status != "unreviewed":
+                take_review = src.review.status == "bad_data" and (
+                    current is None or current.review.status == "unreviewed"
+                )
+                take_mark = user_marked(src) and (current is None or not user_marked(current))
+                if not take_review and not take_mark:
                     return "already_labeled"
                 # a new label file is made as on opening the item (with its prelabel)
                 doc = self.open(vid, frame).doc
-                doc.review = src.review.model_copy()
+                if take_mark and axle_space(doc.ground_truth) != axle_space(src.ground_truth):
+                    take_mark = False  # the mark was for another spacing
+                if not take_review and not take_mark:
+                    return "pcd_changed"
+                if take_review:
+                    doc.review = src.review.model_copy()
+                if take_mark:
+                    doc.ground_truth_incorrect = src.ground_truth_incorrect
                 outcome = "review"
             doc.updated_at = utc_now()
             self._write_doc(key, doc)
@@ -1451,3 +1560,95 @@ class Store:
         except Exception as exc:  # one bad item must not end the import
             item.error = _error_text(exc)
         return item
+
+    # --- bulk edit ------------------------------------------------------------------------------
+
+    def bulk_edit(self, edit: BulkEdit) -> BulkResult:
+        """Apply `edit` to several vehicles (aggregates), as `import_all` does it: a chunk at a
+        time, read and changed without the lock, written under it unless the label file changed
+        meanwhile. A vehicle without a label file gets one, as on opening it."""
+        keys = list(dict.fromkeys(edit.ids))
+        result = BulkResult()
+        with self.task("bulk_edit", [BULK_STEP]) as act:
+            act.step_to(BULK_STEP, len(keys))
+            with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
+                for start in range(0, len(keys), IMPORT_CHUNK):
+                    chunk = keys[start : start + IMPORT_CHUNK]
+                    built = list(pool.map(lambda k: self._build_bulk(k, edit), chunk))
+                    with self.lock:
+                        for item in pool.map(self._write_import, built):
+                            vid = item.key[0]
+                            if item.error is not None:
+                                result.failed.append(BulkFailure(id=vid, error=item.error))
+                            elif item.doc is None:
+                                result.unchanged += 1
+                            elif not item.written:
+                                error = "the label file was changed meanwhile; try again"
+                                result.failed.append(BulkFailure(id=vid, error=error))
+                            else:
+                                result.changed += 1
+                                if item.seen is None:
+                                    self._stale[item.key] = item.stale
+                                self._refresh(item.key, item.doc, item.st)
+                                result.summaries.append(self._summaries[vid])
+                    act.done += len(chunk)
+            log.info(
+                "bulk edit: %d changed, %d unchanged, %d failed",
+                result.changed,
+                result.unchanged,
+                len(result.failed),
+            )
+        return result
+
+    def _build_bulk(self, vid: str, edit: BulkEdit) -> _Import:
+        """Read the vehicle's doc (or make it as `open` does) and apply `edit`; `doc` None if
+        nothing changed. A worker of `bulk_edit`: file I/O and computing only, no index, no lock."""
+        key: Key = (vid, None)
+        item = _Import(key)
+        try:
+            self.check_key(vid)
+            doc = self.read_doc(vid)
+            if doc is not None:
+                item.seen = etag(doc)
+            pre = self._load_prelabel(key) if doc is None or awaits_prelabel(doc) else None
+            changed = doc is None or pre is not None
+            if changed:
+                raw = self._read_pcd(key)
+                pcd_sha = sha256_bytes(raw)
+                points = parse_points(raw)
+                if doc is None:
+                    doc = self._new_doc(key, pcd_sha, points)
+                if pre is not None:
+                    self._apply_prelabel(key, doc, *pre, points=points)
+                item.stale = doc.pcd.sha256 != pcd_sha
+            assert doc is not None
+            if apply_bulk(doc, edit, utc_now()) or changed:
+                doc.updated_at = utc_now()
+                item.doc = doc
+        except Exception as exc:  # one bad item must not end the edit
+            item.error = _error_text(exc)
+        return item
+
+
+def apply_bulk(doc: LabelDoc, edit: BulkEdit, now: datetime) -> bool:
+    """Apply `edit` to the doc (comment, review status, GT mark); True if it changed."""
+    review = doc.review
+    comment = review.comment
+    if edit.comment_remove is not None:
+        comment = remove_text(comment, edit.comment_remove)
+    elif edit.comment_set is not None:
+        comment = edit.comment_set
+    status = edit.review_status if edit.review_status is not None else review.status
+    if status == review.status:
+        reviewed_at = review.reviewed_at
+    else:
+        reviewed_at = None if status == "unreviewed" else now
+    new = Review(status=status, comment=comment, reviewed_at=reviewed_at)
+    changed = new != review
+    doc.review = new
+    if edit.ground_truth_incorrect is not None:
+        try:
+            changed = apply_gt_mark(doc, edit.ground_truth_incorrect, now) or changed
+        except ValueError as exc:
+            raise InvalidError(str(exc)) from exc
+    return changed

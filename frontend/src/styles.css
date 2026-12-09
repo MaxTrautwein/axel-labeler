@@ -90,6 +90,14 @@
   --muted: var(--bs-secondary-color);
   --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
+/* spacing, radii and sizes of the compact scale (the same in both themes) */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius-sm: 4px; --radius-md: 8px; --radius-lg: 12px;
+  --fs-h1: 20px; --lh-h1: 28px; --fs-h2: 16px; --lh-h2: 24px;
+  /* buttons and inputs (sm), table rows; the smallest click target */
+  --control-h: 32px; --target-min: 24px;
+}
 
 /* compact: all Bootstrap sizes are rem-based; 14/20 body, 12/16 captions */
 html { font-size: 14px; }
