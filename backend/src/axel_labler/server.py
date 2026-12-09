@@ -1,6 +1,8 @@
 """FastAPI app (API only; the Angular build is served by nginx)."""
 
+import contextlib
 import logging
+from collections.abc import AsyncIterator
 
 import numpy as np
 from fastapi import Body, FastAPI, Header, Request, Response
@@ -81,7 +83,14 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     store = Store(cfg)
     # the first scan of a share can be slow: the API answers meanwhile, `health` reports it
     store.start_background()
-    app = FastAPI(title="axel-labler", version=__version__)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        # between long tasks the caches are written at most every 30 s: keep what is new
+        store.flush(timeout=5)
+
+    app = FastAPI(title="axel-labler", version=__version__, lifespan=lifespan)
     app.state.store = store
 
     @app.exception_handler(StoreError)

@@ -127,7 +127,14 @@ export interface Activity {
   step: string;
   done: number;
   total: number;
+  /** Since the task started. */
   seconds: number;
+  /** All steps of the task, known when it starts; steps with nothing to do are passed over. */
+  steps: string[];
+  /** Position of `step` in `steps` (null if it is not one of them). */
+  step_index: number | null;
+  /** Seconds left in the step at its speed so far (null until that can be told). */
+  eta_s: number | null;
 }
 
 export interface DepthFit {

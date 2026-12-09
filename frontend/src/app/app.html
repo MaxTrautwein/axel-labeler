@@ -12,7 +12,7 @@
     <span class="c-badge c-badge--warning c-badge--icon problem"><app-icon name="alert-triangle" />{{ p }}</span>
   }
   <!-- also the spacer before the buttons; its text is cut short rather than wrap the bar -->
-  <span class="task-status" role="status">
+  <span class="task-status" role="status" [title]="app.status()?.steps ?? ''">
     @if (app.status(); as st) {
       <span class="spinner" aria-hidden="true"></span>
       <span class="task-text">{{ st.text }}</span>
@@ -98,7 +98,7 @@
       </div>
       <div class="modal-footer">
         @if (app.status(); as st) {
-          <span class="task-status"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
+          <span class="task-status" [title]="st.steps"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
             <span class="task-progress">{{ st.progress }}</span></span>
         }
         <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>

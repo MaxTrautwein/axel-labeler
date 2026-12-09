@@ -38,7 +38,6 @@ from axel_labler.autodepth import DepthFit, fit_depth
 from axel_labler.config import Config
 from axel_labler.fsio import (
     atomic_write_bytes,
-    atomic_write_json,
     cleanup_tmp,
     is_tmp,
     sha256_bytes,
@@ -63,7 +62,7 @@ from axel_labler.model import (
     sort_axles,
     utc_now,
 )
-from axel_labler.pcd import load_frame_points, load_points, read_point_count
+from axel_labler.pcd import load_frame_points, load_points, parse_points, read_point_count
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 DAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -84,7 +83,14 @@ EPS_M = 0.001  # geometry closer than 1 mm counts as unchanged
 FALLBACK_DEPTH_M = 0.3
 # small files on a CIFS share: latency-bound, parallel reads (and stats, listings) are ~15x faster
 READ_THREADS = 16
-PROGRESS_EVERY = 1000  # log progress while reading uncached files
+PROGRESS_EVERY = 1000  # log progress while reading uncached files and importing prelabels
+# the index cache is written at most this often, and at the end of every long task
+CACHE_SAVE_S = 30
+# the prelabel import reads a chunk in parallel, then writes it under the lock
+IMPORT_CHUNK = 4 * READ_THREADS
+ETA_MIN_S = 3  # a step's time left is told once it has run this long
+IMPORT_STEP = "importing prelabels"
+VEHICLES_STEP = "building the vehicle list"
 
 Key = tuple[str, int | None]
 """(vehicle key `<day>/<id>`, frame index); frame None = the aggregate."""
@@ -126,6 +132,23 @@ def make_key(day: str, vid: str) -> str:
 
 
 @dataclass
+class _Import:
+    """One item of `Store.import_all`: the doc to write, or why there is none."""
+
+    key: Key
+    doc: LabelDoc | None = None
+    # ETag of the label file when it was read (None: there was none)
+    seen: str | None = None
+    stale: bool = False
+    error: str | None = None
+    written: bool = False
+    st: os.stat_result | None = None
+
+    def failure(self) -> dict[str, Any]:
+        return {"id": self.key[0], "frame_index": self.key[1], "error": self.error}
+
+
+@dataclass
 class OpenResult:
     doc: LabelDoc
     stale: bool
@@ -140,13 +163,32 @@ class Activity:
     """A long task (rescan, import, export) in progress, reported by `Store.health`."""
 
     task: str
+    # all steps of the task, known when it starts; steps with nothing to do are passed over
+    steps: list[str] = field(default_factory=list)
     step: str = ""
     done: int = 0
     total: int = 0
     started: float = field(default_factory=time.monotonic)
+    step_started: float = field(default_factory=time.monotonic)
 
     def step_to(self, step: str, total: int = 0) -> None:
         self.step, self.done, self.total = step, 0, total
+        self.step_started = time.monotonic()
+
+    def eta_s(self) -> float | None:
+        """Seconds left in the step at its average speed so far; None while the step has no count
+        or has run less than `ETA_MIN_S`."""
+        elapsed = time.monotonic() - self.step_started
+        if self.total <= 0 or self.done <= 0 or elapsed < ETA_MIN_S:
+            return None
+        return round(elapsed * max(self.total - self.done, 0) / self.done, 1)
+
+    def left(self) -> str:
+        """`, ~40 s left`, `, ~12 min left` for the logs (empty while unknown)."""
+        eta = self.eta_s()
+        if eta is None:
+            return ""
+        return f", ~{eta:.0f} s left" if eta < 60 else f", ~{eta / 60:.0f} min left"
 
     def as_dict(self) -> dict[str, Any]:
         seconds = round(time.monotonic() - self.started, 1)
@@ -156,6 +198,9 @@ class Activity:
             "done": self.done,
             "total": self.total,
             "seconds": seconds,
+            "steps": self.steps,
+            "step_index": self.steps.index(self.step) if self.step in self.steps else None,
+            "eta_s": self.eta_s(),
         }
 
 
@@ -219,6 +264,11 @@ def unchanged_from_prelabel(doc: LabelDoc) -> bool:
     return True
 
 
+def awaits_prelabel(doc: LabelDoc) -> bool:
+    """Nothing in the doc yet: opening it imports its prelabel."""
+    return doc.prelabel is None and not doc.axles and doc.review.status == "unreviewed"
+
+
 def untouched(doc: LabelDoc) -> bool:
     """Nothing was done by hand: unreviewed, no comment, no axles or the prelabel's unchanged."""
     review = doc.review
@@ -230,13 +280,15 @@ def untouched(doc: LabelDoc) -> bool:
 class _FileCache:
     """Derived per-file info keyed by (size, mtime_ns), persisted on local disk.
 
-    Avoids re-reading every file over SMB after a restart.
+    Avoids re-reading every file over SMB after a restart. Entries that were never written (a
+    crash) only cost reading those files again.
     """
 
     def __init__(self, path: Path | None):
         self.path = path
         self.data: dict[str, dict[str, Any]] = {}
         self.dirty = False
+        self.saved_at = float("-inf")
         if path and path.exists():
             try:
                 self.data = json.loads(path.read_text())
@@ -258,11 +310,20 @@ class _FileCache:
             del self.data[key]
             self.dirty = True
 
-    def save(self) -> None:
-        if self.path and self.dirty:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_json(self.path, self.data)
-            self.dirty = False
+    def save(self, force: bool = False) -> None:
+        """Write the cache if it changed; at most every `CACHE_SAVE_S` unless `force`.
+
+        Compact JSON: the C encoder is several times faster than an indented dump, and a large
+        share makes a cache of many MB.
+        """
+        if not self.path or not self.dirty:
+            return
+        if not force and time.monotonic() - self.saved_at < CACHE_SAVE_S:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(self.path, json.dumps(self.data, separators=(",", ":")).encode())
+        self.dirty = False
+        self.saved_at = time.monotonic()
 
 
 def _entries(directory: Path | None) -> list[os.DirEntry]:
@@ -407,6 +468,11 @@ def _read_prelabel(raw: bytes, key: Key) -> PrelabelDoc:
     return pdoc
 
 
+def _error_text(exc: Exception) -> str:
+    """The message of a StoreError; other errors with their type."""
+    return str(exc) if isinstance(exc, StoreError) else f"{type(exc).__name__}: {exc}"
+
+
 def _short(exc: Exception, limit: int = 400) -> str:
     text = str(exc).replace("\n", " ")
     return text if len(text) <= limit else text[:limit] + "…"
@@ -438,18 +504,34 @@ class Store:
     # --- long tasks -------------------------------------------------------------------------
 
     @contextlib.contextmanager
-    def task(self, name: str) -> Iterator[Activity]:
-        """Report a long task in `health()`. Nested (the rescan of an import): the outer one."""
+    def task(self, name: str, steps: Iterable[str] = ()) -> Iterator[Activity]:
+        """Report a long task in `health()`; `steps`: all its steps, in order. Nested (the rescan
+        of an import): the outer one. When it ends, the caches are written."""
         tid = threading.get_ident()
         outer = self._tasks.get(tid)
         if outer is not None:
             yield outer
             return
-        act = self._tasks[tid] = Activity(name)
+        act = self._tasks[tid] = Activity(name, list(steps))
         try:
             yield act
         finally:
             del self._tasks[tid]
+            self.flush()
+
+    def flush(self, timeout: float = -1) -> None:
+        """Write the caches if they changed (between long tasks they are written at most every
+        `CACHE_SAVE_S`). `timeout`: give up if the index is not free by then."""
+        if not self.lock.acquire(timeout=timeout):
+            log.warning("caches not written: the index is busy")
+            return
+        try:
+            self._cache.save(force=True)
+            self._points_cache.save(force=True)
+        except OSError as exc:
+            log.warning("caches not written: %s", exc)
+        finally:
+            self.lock.release()
 
     def _activity(self) -> Activity | None:
         """The task of the calling thread, if it runs one."""
@@ -462,7 +544,8 @@ class Store:
     # --- setup / paths ----------------------------------------------------------------------
 
     def startup(self) -> None:
-        with self.lock, self.task("startup") as act:
+        steps = ["cleaning temp files", *self.rescan_steps()]
+        with self.lock, self.task("startup", steps) as act:
             log.info(
                 "startup: %d cached file infos; cleaning temp files in %s",
                 len(self._cache.data),
@@ -562,9 +645,20 @@ class Store:
 
     # --- index --------------------------------------------------------------------------------
 
+    def rescan_steps(self) -> list[str]:
+        """The steps of `rescan`, in order (also the first ones of the tasks that start with it).
+        The "reading" steps are passed over when every file is cached."""
+        files = ["transform", "label"] + (["prelabel"] if self.cfg.prelabel_dir else [])
+        steps = ["listing PCD folders"]
+        for what in files:
+            if what != "transform":
+                steps.append(f"listing {what} folders")
+            steps += [f"checking {what} files", f"reading {what} files"]
+        return [*steps, VEHICLES_STEP]
+
     def rescan(self) -> None:
         cfg = self.cfg
-        with self.lock, self.task("rescan") as act:
+        with self.lock, self.task("rescan", self.rescan_steps()) as act:
             t0 = time.monotonic()
             log.info("rescan: listing PCDs in the day folders of %s", cfg.pcd_dir)
             days = _day_dirs(cfg.pcd_dir)
@@ -598,21 +692,22 @@ class Store:
             labels = self._index(
                 label_files, "L", LABEL_SUFFIX, self._read_label_info, seen, "label files"
             )
+            prelabels: dict[Key, dict[str, Any]] = {}
             if cfg.prelabel_dir is not None:
                 log.info("rescan: indexing prelabel files in %s", cfg.prelabel_dir)
                 act.step_to("listing prelabel folders")
-            prelabel_files = _scan_days(cfg.prelabel_dir, PRELABEL_SUFFIX, act)
-            prelabels = self._index(
-                prelabel_files,
-                "P",
-                PRELABEL_SUFFIX,
-                self._read_prelabel_info,
-                seen,
-                "prelabel files",
-            )
-            act.step_to("vehicles")
+                prelabel_files = _scan_days(cfg.prelabel_dir, PRELABEL_SUFFIX, act)
+                prelabels = self._index(
+                    prelabel_files,
+                    "P",
+                    PRELABEL_SUFFIX,
+                    self._read_prelabel_info,
+                    seen,
+                    "prelabel files",
+                )
+            act.step_to(VEHICLES_STEP)
             self._cache.prune(seen)
-            self._cache.save()
+            self._cache.save(force=True)
             self._days = [d.name for d in days]
             self._pcd_ids = set(pcds)
             self._transforms = {vid: info for (vid, _), info in transforms.items()}
@@ -679,7 +774,7 @@ class Store:
                 out[key] = info
                 act.done = i
                 if i % PROGRESS_EVERY == 0:
-                    log.info("index: read %d / %d %s files", i, len(todo), suffix)
+                    log.info("index: read %d / %d %s files%s", i, len(todo), suffix, act.left())
         log.info("index: done in %.1f s", time.monotonic() - t0)
         return out
 
@@ -836,20 +931,19 @@ class Store:
             keys = [k for k, i in labels if i.get("review", "unreviewed") in review_statuses]
             return sorted(keys, key=_sort_key)
 
-    def _refresh(self, key: Key, doc: LabelDoc | None = None) -> None:
+    def _refresh(
+        self, key: Key, doc: LabelDoc | None = None, st: os.stat_result | None = None
+    ) -> None:
+        """Index the item again; `doc`: its label file as just written, `st` that file's stat."""
         vid, frame = key
         if doc is not None:
             info = _label_info(doc)
             self._labels[key] = info
             if frame is not None:
                 self._frame_labels.setdefault(vid, set()).add(frame)
-            try:
-                path = self.label_path(vid, frame)
-                self._cache.put(f"L:{_rel(key, LABEL_SUFFIX)}", path.stat(), info)
-                self._cache.save()
-            except OSError:
-                pass
-        if self.pcd_path(vid).exists():
+            if st is not None:
+                self._cache.put(f"L:{_rel(key, LABEL_SUFFIX)}", st, info)
+        if vid not in self._pcd_ids and self.pcd_path(vid).exists():
             self._pcd_ids.add(vid)
         # the aggregate's summary also counts the labeled frames
         self._summaries[vid] = self._summary((vid, None))
@@ -868,19 +962,31 @@ class Store:
             raise InvalidError(f"label file invalid: {_short(exc)}") from exc
 
     def _write_doc(self, key: Key, doc: LabelDoc) -> None:
+        self._refresh(key, doc, self._write_file(key, doc))
+        self._cache.save()
+
+    def _write_file(self, key: Key, doc: LabelDoc) -> os.stat_result | None:
+        """Write the label file; returns its stat (for the cache). File I/O only, no index."""
         path = self.label_path(*key)
         path.parent.mkdir(parents=True, exist_ok=True)
         # the PCD path relative to pcd_dir (files from before the day folders lack the day)
         doc.pcd.file = _rel(key, PCD_SUFFIX)
         data = (doc.model_dump_json(indent=2) + "\n").encode()
         atomic_write_bytes(path, data)
-        self._refresh(key, doc)
+        try:
+            return path.stat()
+        except OSError:
+            return None
 
-    def _pcd_info(self, key: Key) -> PcdInfo:
-        pcd = self.pcd_path(*key)
-        return PcdInfo(
-            file=_rel(key, PCD_SUFFIX), sha256=sha256_file(pcd), point_count=len(load_points(pcd))
-        )
+    def _read_pcd(self, key: Key) -> bytes:
+        """The item's PCD file, read once (hash and points come from these bytes)."""
+        try:
+            return self.pcd_path(*key).read_bytes()
+        except FileNotFoundError as exc:
+            raise NotFoundError(f"no PCD for {_describe(key)}") from exc
+
+    def _pcd_info(self, key: Key, sha: str, points: np.ndarray) -> PcdInfo:
+        return PcdInfo(file=_rel(key, PCD_SUFFIX), sha256=sha, point_count=len(points))
 
     def _single_frame(self, key: Key) -> SingleFrame | None:
         vid, frame = key
@@ -892,12 +998,13 @@ class Store:
             metadata=_read_json(self.frame_meta_path(vid, frame)),
         )
 
-    def _new_doc(self, key: Key) -> LabelDoc:
+    def _new_doc(self, key: Key, pcd_sha: str, points: np.ndarray) -> LabelDoc:
+        """A doc without axles for the item's PCD (its hash and points)."""
         now = utc_now()
         return LabelDoc(
             vehicle_id=split_key(key[0])[1],
             single_frame=self._single_frame(key),
-            pcd=self._pcd_info(key),
+            pcd=self._pcd_info(key, pcd_sha, points),
             frame=Frame(transform=_read_json(self.transform_path(*key))),
             created_at=now,
             updated_at=now,
@@ -994,28 +1101,28 @@ class Store:
         self.check_key(vid, frame)
         key = (vid, frame)
         with self.lock:
-            pcd = self.pcd_path(vid, frame)
-            if not pcd.exists():
-                raise NotFoundError(f"no PCD for {_describe(key)}")
-            pcd_sha = sha256_file(pcd)
+            raw = self._read_pcd(key)
+            pcd_sha = sha256_bytes(raw)
+            points: np.ndarray | None = None  # parsed only when needed
             warnings: list[str] = []
             doc = self.read_doc(vid, frame)
             exists = doc is not None
-            changed = False
+            changed = imported = False
             if doc is None:
-                doc = self._new_doc(key)
+                points = parse_points(raw)
+                doc = self._new_doc(key, pcd_sha, points)
                 # an aggregate's label file is created on open; a frame's only on its first save
                 changed = frame is None
-            untouched = doc.prelabel is None and not doc.axles and doc.review.status == "unreviewed"
-            if untouched:
+            if awaits_prelabel(doc):
                 try:
                     pre = self._load_prelabel(key)
                 except InvalidError as exc:
                     warnings.append(str(exc))
                     pre = None
                 if pre is not None:
-                    self._apply_prelabel(key, doc, *pre)
-                    changed = True
+                    points = parse_points(raw) if points is None else points
+                    self._apply_prelabel(key, doc, *pre, points=points)
+                    changed = imported = True
             if self._follow_aggregate_gt(vid, doc) and exists:
                 changed = True
             if changed:
@@ -1035,7 +1142,9 @@ class Store:
                 warnings.append("the prelabel was computed on a different version of this PCD")
             stale = doc.pcd.sha256 != pcd_sha
             self._stale[key] = stale
-            result = OpenResult(doc, stale, self._prelabel_updated(key, doc), warnings, exists)
+            # a prelabel just imported is the current one
+            updated = not imported and self._prelabel_updated(key, doc)
+            result = OpenResult(doc, stale, updated, warnings, exists)
             self._refresh(key)
             return result
 
@@ -1049,10 +1158,9 @@ class Store:
             if doc is None:
                 if frame is None or not new:
                     raise NotFoundError(f"no label file for {_describe((vid, frame))}")
-                if not self.pcd_path(vid, frame).exists():
-                    raise NotFoundError(f"no PCD for {_describe((vid, frame))}")
                 # a frame's first save: start from the doc that `open` showed
-                doc = self._new_doc((vid, frame))
+                raw = self._read_pcd((vid, frame))
+                doc = self._new_doc((vid, frame), sha256_bytes(raw), parse_points(raw))
                 self._follow_aggregate_gt(vid, doc)
             elif new or if_match is None or _normalize_etag(if_match) != etag(doc):
                 raise ConflictError("the label file was changed elsewhere; reload it first")
@@ -1125,9 +1233,10 @@ class Store:
         key = (vid, frame)
         with self.lock:
             doc = self.read_doc(vid, frame)
-            if doc is None or not self.pcd_path(vid, frame).exists():
-                raise NotFoundError(f"no label file or PCD for {_describe(key)}")
-            doc.pcd = self._pcd_info(key)
+            if doc is None:
+                raise NotFoundError(f"no label file for {_describe(key)}")
+            raw = self._read_pcd(key)
+            doc.pcd = self._pcd_info(key, sha256_bytes(raw), parse_points(raw))
             doc.frame = Frame(transform=_read_json(self.transform_path(vid, frame)))
             doc.single_frame = self._single_frame(key)
             doc.review = Review(comment=doc.review.comment)
@@ -1259,26 +1368,86 @@ class Store:
         return fit
 
     def import_all(self) -> dict[str, Any]:
-        """Import every prelabel that has not been imported into an untouched label doc yet."""
-        with self.task("import_prelabels") as act:
+        """Import every prelabel that has not been imported into an untouched label doc yet.
+
+        The share is latency-bound, so the items are handled in parallel, a chunk at a time: read
+        and imported without the lock (`_build_import`), then, under the lock, their label files
+        are checked again and written (`_write_import`) and the index is updated. Between the
+        chunks the API serves other requests, as it did between the items of a sequential import.
+        """
+        with self.task("import_prelabels", [*self.rescan_steps(), IMPORT_STEP]) as act:
             self.rescan()
-            keys: list[Key] = [(s.id, None) for s in self.summaries()]
-            keys += sorted((k for k in self._prelabels if k[1] is not None), key=_sort_key)
-            act.step_to("importing prelabels", len(keys))
+            with self.lock:
+                keys: list[Key] = [(k, None) for k in sorted(self._summaries)]
+                keys += sorted((k for k in self._prelabels if k[1] is not None), key=_sort_key)
+                todo = [k for k in keys if self._importable(k)]
+            log.info("import: %d of %d items have a prelabel to import", len(todo), len(keys))
+            act.step_to(IMPORT_STEP, len(todo))
             imported, failed = 0, []
-            for vid, frame in keys:
-                act.done += 1
-                s = self._summaries[vid] if frame is None else self._summary((vid, frame))
-                if s.label_state != "prelabel_available" or not s.has_pcd:
-                    continue
-                try:
-                    result = self.open(vid, frame)
-                except StoreError as exc:
-                    failed.append({"id": vid, "frame_index": frame, "error": str(exc)})
-                    continue
-                if result.doc.prelabel is not None:
-                    imported += 1
-                else:
-                    error = "; ".join(result.warnings)
-                    failed.append({"id": vid, "frame_index": frame, "error": error})
+            with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
+                for start in range(0, len(todo), IMPORT_CHUNK):
+                    chunk = todo[start : start + IMPORT_CHUNK]
+                    built = list(pool.map(self._build_import, chunk))
+                    with self.lock:
+                        # the workers only touch files: they must not wait for this lock
+                        for item in pool.map(self._write_import, built):
+                            if item.error is not None:
+                                failed.append(item.failure())
+                            elif item.written:
+                                imported += 1
+                                self._stale[item.key] = item.stale
+                                self._refresh(item.key, item.doc, item.st)
+                    act.done += len(chunk)
+                    if act.done // PROGRESS_EVERY > (act.done - len(chunk)) // PROGRESS_EVERY:
+                        log.info("import: %d / %d items%s", act.done, act.total, act.left())
+            log.info("import: %d imported, %d failed", imported, len(failed))
         return {"imported": imported, "failed": failed}
+
+    def _importable(self, key: Key) -> bool:
+        """The item's prelabel is not imported yet (from the index; a frame's PCD is not checked
+        here: a missing one shows when it is read)."""
+        vid, frame = key
+        s = self._summaries[vid] if frame is None else self._summary(key, has_pcd=True)
+        return s.label_state == "prelabel_available" and s.has_pcd
+
+    def _build_import(self, key: Key) -> _Import:
+        """Read the item and import its prelabel into its doc, as `open` does; nothing is
+        written. A worker of `import_all`: file I/O and computing only, no index, no lock."""
+        item = _Import(key)
+        try:
+            try:
+                raw = self.pcd_path(*key).read_bytes()
+            except FileNotFoundError:
+                return item  # no PCD: left out, as in the list
+            doc = self.read_doc(*key)
+            pre = self._load_prelabel(key)
+            if pre is None or (doc is not None and not awaits_prelabel(doc)):
+                return item  # changed since the rescan
+            pcd_sha = sha256_bytes(raw)
+            points = parse_points(raw)
+            if doc is None:
+                doc = self._new_doc(key, pcd_sha, points)
+            else:
+                item.seen = etag(doc)
+            self._apply_prelabel(key, doc, *pre, points=points)
+            doc.updated_at = utc_now()
+            item.doc, item.stale = doc, doc.pcd.sha256 != pcd_sha
+        except Exception as exc:  # one bad item must not end the import
+            item.error = _error_text(exc)
+        return item
+
+    def _write_import(self, item: _Import) -> _Import:
+        """Write the doc of `_build_import`, unless the label file changed since it was read
+        (e.g. the item was opened meanwhile). A worker of `import_all`, which holds the lock:
+        file I/O only."""
+        if item.doc is None:
+            return item
+        try:
+            current = self.read_doc(*item.key)
+            if (etag(current) if current else None) != item.seen:
+                return item
+            item.st = self._write_file(item.key, item.doc)
+            item.written = True
+        except Exception as exc:  # one bad item must not end the import
+            item.error = _error_text(exc)
+        return item

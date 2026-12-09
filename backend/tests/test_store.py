@@ -1,4 +1,6 @@
+import dataclasses
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -171,6 +173,7 @@ def test_index_cache_avoids_rereading(cfg, prelabel, monkeypatch):
     first = Store(cfg)
     first.startup()
     first.open(KEY)
+    first.flush()  # as on shutdown: saves are spaced out
     second = Store(cfg)
 
     def boom(*_a, **_k):
@@ -211,6 +214,111 @@ def test_import_all(store, prelabel, dirs):
     assert store.summary(f"{DAY}/veh-0002").label_state == "none"
 
 
+def test_import_all_in_chunks_as_open_would(cfg, dirs, monkeypatch):
+    monkeypatch.setattr(store_module, "IMPORT_CHUNK", 3)
+    keys = []
+    for i in range(8):
+        vid = f"veh-{i:04d}"
+        write_pcd(dirs["pcd"] / f"{vid}.pcd", make_points(seed=i))
+        (dirs["prelabels"] / f"{vid}.prelabel.json").write_text(json.dumps(prelabel_doc(vid)))
+        keys.append(f"{DAY}/{vid}")
+    # a prelabel without a PCD: not a vehicle of the list
+    (dirs["prelabels"] / "veh-0099.prelabel.json").write_text(json.dumps(prelabel_doc("veh-0099")))
+    # a label file made before its prelabel was there: it still awaits it
+    pre = dirs["prelabels"] / "veh-0002.prelabel.json"
+    raw = pre.read_bytes()
+    pre.unlink()
+    store = Store(cfg)
+    store.startup()
+    created = store.open(keys[2]).doc.created_at
+    pre.write_bytes(raw)
+
+    real_load = store._load_prelabel
+
+    def broken_meanwhile(key):
+        if key == (keys[5], None):
+            raise InvalidError("prelabel file invalid: changed meanwhile")
+        return real_load(key)
+
+    monkeypatch.setattr(store, "_load_prelabel", broken_meanwhile)
+    pcd_reads, writes = [], []
+    real_read, real_write = Path.read_bytes, store_module.atomic_write_bytes
+
+    def read(path):
+        if path.suffix == ".pcd":
+            pcd_reads.append(path.name)
+        return real_read(path)
+
+    def write(path, data):
+        writes.append(path.name)
+        real_write(path, data)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    monkeypatch.setattr(store_module, "atomic_write_bytes", write)
+
+    result = store.import_all()
+
+    assert result["imported"] == 7
+    error = "prelabel file invalid: changed meanwhile"
+    assert result["failed"] == [{"id": keys[5], "frame_index": None, "error": error}]
+    assert sorted(pcd_reads) == [f"veh-{i:04d}.pcd" for i in range(8)]  # each read once
+    assert sum(n.endswith(".axles.json") for n in writes) == 7
+    # the index cache after the rescan and at the end, not after every vehicle
+    assert writes.count("index-cache.json") == 2
+    assert store.read_doc(keys[2]).created_at == created
+    states = {s.id: s.label_state for s in store.summaries()}
+    assert states == {**{k: "prelabeled" for k in keys}, keys[5]: "prelabel_available"}
+
+    # the doc is the one opening the vehicle makes
+    imported = store.read_doc(keys[0])
+    (dirs["labels"] / "veh-0000.axles.json").unlink()
+    opened = store.open(keys[0]).doc
+    ignore = {"created_at": True, "updated_at": True, "prelabel": {"imported_at"}}
+    assert imported.model_dump(exclude=ignore) == opened.model_dump(exclude=ignore)
+
+
+def test_import_leaves_an_item_changed_meanwhile(store, prelabel, monkeypatch):
+    real_build = store._build_import
+
+    def build_then_review(key):
+        item = real_build(key)
+        # meanwhile the vehicle is opened and reviewed (the import does not hold the lock)
+        doc = store.open(KEY).doc
+        store.save(KEY, edit(doc, "ok"), f'"{etag(doc)}"')
+        return item
+
+    monkeypatch.setattr(store, "_build_import", build_then_review)
+    assert store.import_all() == {"imported": 0, "failed": []}
+    assert store.read_doc(KEY).review.status == "ok"
+    assert store.summary(KEY).review_status == "ok"
+
+
+def test_activity_steps_and_time_left(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(store_module.time, "monotonic", lambda: now[0])
+    act = store_module.Activity("import_prelabels", ["a", "b"])
+    act.step_to("b", 100)
+    assert act.as_dict()["step_index"] == 1 and act.as_dict()["eta_s"] is None
+    act.done = 25
+    now[0] += 1
+    assert act.eta_s() is None  # too soon to tell
+    now[0] += 9  # 25 of 100 in 10 s
+    assert act.as_dict()["eta_s"] == 30.0 and act.left() == ", ~30 s left"
+    act.done = 10
+    assert act.left() == ", ~2 min left"
+    act.step_to("not planned")
+    assert act.as_dict()["step_index"] is None and act.as_dict()["eta_s"] is None
+
+
+def test_rescan_steps_without_prelabels(cfg, vehicle):
+    store = Store(dataclasses.replace(cfg, prelabel_dir=None))
+    steps = store.rescan_steps()
+    assert steps[0] == "listing PCD folders" and steps[-1] == "building the vehicle list"
+    assert not [s for s in steps if "prelabel" in s]
+    store.startup()
+    assert [s.id for s in store.summaries()] == [KEY]
+
+
 def test_health_reports_the_running_task(store, prelabel, monkeypatch):
     seen = []
     real_stat = store_module._stat
@@ -223,11 +331,14 @@ def test_health_reports_the_running_task(store, prelabel, monkeypatch):
     store.rescan()
     running = {(a["task"], a["step"], a["total"]) for a in seen}
     assert ("rescan", "checking prelabel files", 1) in running
+    assert all(a["steps"] == store.rescan_steps() for a in seen)
+    assert all(a["steps"][a["step_index"]] == a["step"] for a in seen)
     assert store.health()["activity"] is None
     assert store.health()["last_rescan_s"] >= 0
     seen.clear()
     store.import_all()  # its rescan reports as part of the import
     assert seen and {a["task"] for a in seen} == {"import_prelabels"}
+    assert seen[0]["steps"] == [*store.rescan_steps(), "importing prelabels"]
     assert store.health()["activity"] is None
 
 

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from pypcd4 import PointCloud
 
-from axel_labler.pcd import load_frame_points, load_points
+from axel_labler.pcd import load_frame_points, load_points, parse_points
 
 
 def test_points_are_turned_into_the_label_frame(tmp_path):
@@ -11,6 +11,7 @@ def test_points_are_turned_into_the_label_frame(tmp_path):
     pcd = np.array([[1.0, 2.0, 3.0, 40.0], [np.nan, 0.0, 0.0, 1.0]], dtype=np.float32)
     PointCloud.from_points(pcd, ("x", "y", "z", "reflectivity"), (np.float32,) * 4).save(str(path))
     assert load_points(path).tolist() == [[-2.0, 1.0, 3.0, 40.0]]
+    assert parse_points(path.read_bytes()).tolist() == [[-2.0, 1.0, 3.0, 40.0]]
 
 
 def test_frame_index_is_loaded_with_the_points(tmp_path):

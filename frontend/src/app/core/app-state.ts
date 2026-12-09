@@ -14,12 +14,20 @@ const TASK_TEXT: Record<TaskName, string> = {
   export: 'Exporting',
 };
 
-/** `12 s`, `1 min 40 s`. */
+/** `12 s`, `1 min 40 s`, `2 h 5 min`. */
 export function formatDuration(seconds: number): string {
   const s = Math.round(seconds);
   if (s < 60) return `${s} s`;
-  const rest = s % 60;
-  return `${Math.floor(s / 60)} min` + (rest ? ` ${rest} s` : '');
+  if (s < 3600) return `${Math.floor(s / 60)} min` + (s % 60 ? ` ${s % 60} s` : '');
+  const min = Math.floor(s / 60) % 60;
+  return `${Math.floor(s / 3600)} h` + (min ? ` ${min} min` : '');
+}
+
+/** A rough time left, in minutes: `< 1 min`, `~14 min`, `~2 h 5 min`. */
+export function formatEta(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  if (m < 1) return '< 1 min';
+  return '~' + (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h` + (m % 60 ? ` ${m % 60} min` : ''));
 }
 
 export function taskText(task: TaskName): string {
@@ -31,11 +39,24 @@ export function activityText(a: Activity): string {
   return [taskText(a.task), a.step].filter(Boolean).join(' · ');
 }
 
-/** How far it is: `1,200 / 5,000 · 12 s` (no count while a step has none). */
+/**
+ * How far it is: `step 6/10 · 1,200 / 5,000 · 12 s · ~3 min left` (the step's number if the task
+ * has several, no count while a step has none). Unlike the text, it is never cut short.
+ */
 export function activityProgress(a: Activity): string {
   const n = (v: number) => v.toLocaleString('en-US');
+  const step = a.step_index !== null && a.steps.length > 1 ? `step ${a.step_index + 1}/${a.steps.length} · ` : '';
   const count = a.total > 0 ? `${n(a.done)} / ${n(a.total)} · ` : '';
-  return count + formatDuration(a.seconds);
+  const left = a.eta_s !== null ? ` · ${formatEta(a.eta_s)} left` : '';
+  return step + count + formatDuration(a.seconds) + left;
+}
+
+/** The steps of the task, one per line (✓ passed, ▸ running, · to come), for a tooltip. */
+export function activitySteps(a: Activity): string {
+  const i = a.step_index;
+  if (i === null || a.steps.length < 2) return '';
+  const lines = a.steps.map((s, k) => `${k < i ? '✓' : k === i ? '▸' : '·'} ${s}`);
+  return [...lines, '', 'The time left is for the running step, at its speed so far.'].join('\n');
 }
 
 @Injectable({ providedIn: 'root' })
@@ -59,12 +80,12 @@ export class AppState {
   readonly busy = signal<TaskName | null>(null);
   /** A long task runs: one of this tab, or one the backend reports (its startup, another tab's). */
   readonly running = computed(() => this.busy() !== null || !!this.health()?.activity);
-  /** While a task runs: what runs and how far it is, from the polled health. */
+  /** While a task runs: what runs, how far it is and its steps, from the polled health. */
   readonly status = computed(() => {
     const a = this.health()?.activity;
-    if (a) return { text: activityText(a), progress: activityProgress(a) };
+    if (a) return { text: activityText(a), progress: activityProgress(a), steps: activitySteps(a) };
     const task = this.busy();
-    return task ? { text: `${taskText(task)}…`, progress: '' } : null;
+    return task ? { text: `${taskText(task)}…`, progress: '', steps: '' } : null;
   });
   /** Only the answer to the latest health request counts (polls may overlap the final check). */
   private healthSeq = 0;

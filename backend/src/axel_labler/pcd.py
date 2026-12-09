@@ -6,6 +6,7 @@ z up. The points are returned in the label frame `side_view` (docs/label-format.
 label x = -pcd y, label y = pcd x, label z = pcd z.
 """
 
+import io
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,6 +23,11 @@ def load_points(path: Path) -> np.ndarray:
     Rows with non-finite xyz are dropped.
     """
     return _cached(path)[0]
+
+
+def parse_points(raw: bytes) -> np.ndarray:
+    """`load_points` of a PCD file already read (not cached): one read gives hash and points."""
+    return _convert(PointCloud.from_fileobj(io.BytesIO(raw)).pc_data)[0]  # type: ignore[arg-type]
 
 
 def load_frame_points(path: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -68,7 +74,11 @@ def _cached(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
 
 @lru_cache(maxsize=16)
 def _load(path: str, _size: int, _mtime_ns: int) -> tuple[np.ndarray, np.ndarray | None]:
-    data = PointCloud.from_path(path).pc_data
+    return _convert(PointCloud.from_path(path).pc_data)
+
+
+def _convert(data: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
+    """Points in the label frame (and the frame index of each, if the PCD has one)."""
     n = len(data)
     raw = np.zeros((n, 4), dtype=np.float32)
     for i, name in enumerate(FIELDS):

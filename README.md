@@ -78,11 +78,15 @@ ignored. The app shows all days at once. The labels go to the day folder of thei
   - Nothing relies on file watching, locks or modification times; use **Rescan** after files change.
     A rescan reads every folder again and can take a while. Opening and saving wait until it is
     done. That is why **Rescan** and **Import prelabels** ask first and say how long the last rescan
-    took. While a rescan, import or export runs, the top bar shows its step and progress
-    (`/api/health` reports it), and the buttons that start another one are off.
-  - The directory index is cached on a local volume. After a start the API answers right away and
-    builds the index in the background: the top bar shows its progress (**Starting up**), and the
-    vehicle list fills in when it is done.
+    took. While a rescan, import or export runs, the top bar shows its step, the step's number
+    (*step 6/10*), the progress and, once it can tell, the time left in that step at its speed so
+    far. Hovering over it lists all steps of the task; steps with nothing to do
+    (such as reading files that are cached) are passed over. `/api/health` reports the same. The
+    buttons that start another task are off meanwhile.
+  - The directory index is cached on a local volume. It is written at the end of every long task
+    and otherwise at most every 30 s. After a start the API answers right away and builds the index
+    in the background: the top bar shows its progress (**Starting up**), and the vehicle list fills
+    in when it is done.
 - The top bar shows problems such as a missing directory or missing write permission.
 
 ### Before the day folders
@@ -113,7 +117,9 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
 
 1. **Prelabels (optional).** The prelabeler writes `<day>/<uuid>.prelabel.json` into `PRELABEL_DIR`. A
    prelabel is imported automatically the first time you open a vehicle that has no labels yet. To
-   import all of them at once, use **Import prelabels** (or the CLI).
+   import all of them at once, use **Import prelabels** (or the CLI). It starts with a rescan, then
+   reads and imports many vehicles in parallel. Opening and saving keep working during the import
+   itself; a vehicle you open meanwhile is left as you leave it.
 2. **Label.** Use the side view (y–z) for wheel position and radius, and the **Section** view (x–z of
    the selected axle) for the lateral depth. The **3D** tab is for checking the result.
    - The blue dashed circles show where the ground truth expects the regular axles. They are anchored

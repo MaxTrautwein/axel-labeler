@@ -39,6 +39,8 @@ from axel_labler.store import (
 )
 
 MANIFEST = "manifest.json"
+EXPORT_STEP = "copying label files"
+TAKE_OVER_STEP = "taking over labels"
 
 
 def _host(configured: str | None, actual: Path) -> str:
@@ -53,7 +55,7 @@ def run_export(
     if cfg.export_dir is None:
         raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
     statuses: list[ReviewStatus] = list(dict.fromkeys(review_statuses or ["ok"]))
-    with store.lock, store.task("export") as act:
+    with store.lock, store.task("export", [*store.rescan_steps(), EXPORT_STEP]) as act:
         store.rescan()
         created = utc_now()
         stamp = created.strftime("%Y%m%d-%H%M%S")
@@ -69,7 +71,7 @@ def run_export(
         skipped: list[ExportSkipped] = []
         # aggregates and single frames alike; each item has its own review
         keys = store.label_keys(set(statuses))
-        act.step_to("copying label files", len(keys))
+        act.step_to(EXPORT_STEP, len(keys))
         for key, frame in keys:
             act.done += 1
             day, vid = split_key(key)
@@ -239,9 +241,9 @@ def run_import(store: Store, folder: Path) -> ImportReport:
     """
     data = read_manifest(folder)
     report = ImportReport()
-    with store.lock, store.task("import") as act:
+    with store.lock, store.task("import", [*store.rescan_steps(), TAKE_OVER_STEP]) as act:
         store.rescan()
-        act.step_to("taking over labels", len(data["items"]))
+        act.step_to(TAKE_OVER_STEP, len(data["items"]))
         for item, day in zip(data["items"], _item_days(data), strict=True):
             act.done += 1
             item = item if isinstance(item, dict) else {}

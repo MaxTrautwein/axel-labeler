@@ -6,6 +6,7 @@
 - No inotify, no file locks: callers rescan and compare content (ETags), not mtimes.
 """
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -39,9 +40,11 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
                 if exc.errno not in _RETRY_ERRNOS or attempt == RETRIES - 1:
                     raise
                 time.sleep(0.05 * 2**attempt)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+    except BaseException:
+        # only after a failure: on a share every extra check is a round trip
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def atomic_write_json(path: Path, obj: Any) -> None:
