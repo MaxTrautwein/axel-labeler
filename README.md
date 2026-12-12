@@ -231,9 +231,10 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      **Aggregate | Selected frames** on the side view (`S`) shows it with the aggregate's points or
      with the selected frames too; the choice is kept per browser. Without a `selected_frames.pcd`
      (badge **No selected frames**) both show the aggregate.
-     - In a scope with *SF prelabel + OK*, the card also draws the selected-frames prelabel (dashed,
-       SF1… on the side view). A badge tells how it fits the ground truth (**SF GT match**, …),
-       **No SF prelabel** if there is none, and **SF in use** if it already is the prelabel.
+     - In a scope with *SF prelabel + OK* or *Not OK*, the card also draws the selected-frames
+       prelabel (dashed, SF1… on the side view), so a Not OK can be checked against it. A badge
+       tells how it fits the ground truth (**SF GT match**, …), **No SF prelabel** if there is none,
+       and **SF in use** if it already is the prelabel.
    - **Gestures.** The buttons are there in every style.
      - *Card swipe*: swipe the card left or right for the verdict, up to skip (or for the third
        verdict), down to go back.

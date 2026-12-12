@@ -112,6 +112,14 @@ export function usesSelectedPrelabel(s: Scope): boolean {
 }
 
 /**
+ * The card draws the selected-frames prelabel: the scope uses it, or has a Not OK verdict (which
+ * needs the alternative to compare with).
+ */
+export function showsSelectedPrelabel(s: Scope): boolean {
+  return usesSelectedPrelabel(s) || [s.left, s.right, s.up].some((a) => a?.status === 'not_ok');
+}
+
+/**
  * The review after a verdict: its status (for `gt_incorrect`: Not OK if the labels follow a prelabel
  * that depends on the GT, `dependsOnGt`, and are unreviewed or OK; else unchanged); its preset
  * comment is added to the comment (after `; `) unless the comment already holds it. Without a

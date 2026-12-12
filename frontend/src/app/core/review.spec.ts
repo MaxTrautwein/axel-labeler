@@ -19,6 +19,7 @@ import {
   scopeFilter,
   scopeText,
   serializeReviewPrefs,
+  showsSelectedPrelabel,
   skipsOf,
 } from './review';
 import { EMPTY_FILTER, VehicleStore } from './vehicles';
@@ -54,6 +55,15 @@ describe('review actions', () => {
     ]);
     // all review the unreviewed vehicles whose axles match the GT by default
     expect(BUILTIN_SCOPES.every((s) => s.filter.review.join() === 'unreviewed' && s.filter.gt.join() === 'match')).toBe(true);
+  });
+
+  it('draws the selected-frames prelabel in scopes that use it or have Not OK', () => {
+    expect(Object.fromEntries(BUILTIN_SCOPES.map((s) => [s.id, showsSelectedPrelabel(s)]))).toEqual({
+      'sf-ok-notok': true, 'ok-sf-skip': true, 'bad-gt': false, 'bad-notok-skip': true,
+    });
+    const bad = { status: 'bad_data' as const, comment: '' };
+    expect(showsSelectedPrelabel(customScope(bad, { status: 'not_ok', comment: '' }, EMPTY_FILTER))).toBe(true);
+    expect(showsSelectedPrelabel(customScope(bad, { status: 'ok', comment: '' }, EMPTY_FILTER))).toBe(false);
   });
 
   it('tells where the imported prelabel comes from', () => {

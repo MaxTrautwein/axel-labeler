@@ -30,6 +30,7 @@ import {
   saveReviewPrefs,
   scopeText,
   sessionSignature,
+  showsSelectedPrelabel,
   skipsOf,
   usesSelectedPrelabel,
 } from '../core/review';
@@ -123,10 +124,10 @@ export class Review {
   /** The vehicle's GT is marked incorrect: the card says so and draws no GT guide. */
   readonly gtMarked = computed(() => !!this.doc()?.ground_truth_incorrect);
   readonly guide = computed(() => (this.gtMarked() ? null : gtGuideFront(this.axles(), this.gt().values)));
-  /** The scope offers the selected-frames prelabel: the card shows it (null: the item has none). */
+  /** The scope uses the selected-frames prelabel or has Not OK: the card shows it (null: the item has none). */
   readonly sfShown = computed(() => {
     const s = this.scope();
-    return !!s && usesSelectedPrelabel(s);
+    return !!s && showsSelectedPrelabel(s);
   });
   readonly sfPrelabel = computed(() => (this.sfShown() ? (this.session.current()?.selected ?? null) : null));
   readonly proposals = computed<readonly PrelabelAxle[]>(() => this.sfPrelabel()?.axles ?? []);
@@ -211,9 +212,12 @@ export class Review {
     if (!this.sfShown() || !doc) return null;
     const sf = this.sfPrelabel();
     if (!sf) {
+      const s = this.scope();
       return {
         text: 'No SF prelabel', tone: 'neutral', icon: 'circle-dashed', inUse: false,
-        title: 'This vehicle has no selected-frames prelabel: only the other verdicts are open.',
+        title: s && usesSelectedPrelabel(s)
+          ? 'This vehicle has no selected-frames prelabel: only the other verdicts are open.'
+          : 'This vehicle has no selected-frames prelabel.',
       };
     }
     const regular = sf.axles.filter((a) => a.type === 'axle');
