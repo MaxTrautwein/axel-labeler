@@ -12,6 +12,7 @@ import {
   customScope,
   findScope,
   loadReviewPrefs,
+  orderQueue,
   saveReviewPrefs,
   scopeFilter,
   scopeText,
@@ -102,8 +103,18 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
           }
         </div>
         <app-filter-chips [filter]="filter()" [counts]="counts()" [options]="vehicles.options()" (filterChange)="setFilter($event)" />
+        @if (skipLine(); as line) {
+          <div class="skips">
+            <p>{{ line }}</p>
+            @if (hasSkips()) {
+              <button type="button" class="btn btn-link px-1" title="Forget which vehicles you skipped in this scope"
+                (click)="forgetSkips()"><app-icon name="rotate-ccw" />Forget skips</button>
+            }
+          </div>
+        }
         <p class="muted small">Each scope keeps the vehicles you last chose for it. The queue is taken when you start, in the
-          order of the list. Opening a vehicle, and loading the next one ahead, creates its label file and imports its
+          order of the list, except for the vehicles you skipped: those skipped in other scopes come first, those skipped in
+          this one last. Opening a vehicle, and loading the next one ahead, creates its label file and imports its
           prelabel, as in the labeling view.</p>
       </section>
 
@@ -163,6 +174,8 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
     legend { float: none; margin: 0; font-size: inherit; font-weight: 700; }
     .form-select, .form-control { min-height: 40px; font-size: 16px; }
     .row-btns { display: flex; gap: 8px; }
+    .skips { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .skips p { margin: 0; }
     .check { gap: 12px; min-height: 40px; }
     .foot {
       flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px;
@@ -195,7 +208,18 @@ export class ReviewStart {
     return t !== undefined && !sameFilter(t, this.scope().filter);
   });
   readonly counts = computed(() => facetCounts(this.vehicles.all(), this.filter(), this.vehicles.options()));
-  readonly count = computed(() => this.vehicles.all().filter((v) => matches(v, this.filter())).length);
+  private readonly keys = computed(() => this.vehicles.all().filter((v) => matches(v, this.filter())).map((v) => v.id));
+  readonly count = computed(() => this.keys().length);
+  /** How the skips order the queue (null: no vehicle of it was skipped). */
+  readonly skipLine = computed(() => {
+    const { elsewhere, here } = orderQueue(this.keys(), this.scope().id, this.session.skips());
+    const n = (x: number) => (x === 1 ? 'the 1 vehicle' : `the ${this.fmt(x)} vehicles`);
+    const first = elsewhere ? `First ${n(elsewhere)} you skipped in other scopes` : '';
+    const last = here ? `${first ? '; last' : 'Last'} ${n(here)} you skipped in this one` : '';
+    return first || last ? `${first}${last}.` : null;
+  });
+  /** This scope has skips to forget (also of vehicles not chosen now). */
+  readonly hasSkips = computed(() => !!this.session.skips()[this.scope().id]);
 
   readonly adding = signal(false);
   readonly draft = signal<{ left: ReviewAction; right: ReviewAction }>({
@@ -252,9 +276,14 @@ export class ReviewStart {
     this.adding.set(false);
   }
 
+  forgetSkips(): void {
+    this.session.forgetSkips(this.scope().id);
+  }
+
   remove(s: Scope): void {
     this.custom.update((c) => c.filter((x) => x.id !== s.id));
     this.forget(s.id);
+    this.session.forgetSkips(s.id);
     if (this.scopeId() === s.id) this.pick(BUILTIN_SCOPES[0]);
   }
 

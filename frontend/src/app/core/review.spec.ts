@@ -13,10 +13,13 @@ import {
   closeUpColumns,
   customScope,
   findScope,
+  orderQueue,
   parseReviewPrefs,
+  parseSkips,
   scopeFilter,
   scopeText,
   serializeReviewPrefs,
+  skipsOf,
 } from './review';
 import { EMPTY_FILTER, VehicleStore } from './vehicles';
 
@@ -45,11 +48,12 @@ describe('review actions', () => {
   it('names the scopes by their verdicts', () => {
     expect(BUILTIN_SCOPES.map(scopeText)).toEqual([
       '← Not OK · ↑ OK · SF prelabel + OK →',
+      '← OK · SF prelabel + OK →',
       '← Bad data · GT incorrect →',
+      '← Bad data · Not OK →',
     ]);
-    // both review the unreviewed vehicles whose axles match the GT by default
-    expect(BUILTIN_SCOPES.map((s) => s.filter.review)).toEqual([['unreviewed'], ['unreviewed']]);
-    expect(BUILTIN_SCOPES.map((s) => s.filter.gt)).toEqual([['match'], ['match']]);
+    // all review the unreviewed vehicles whose axles match the GT by default
+    expect(BUILTIN_SCOPES.every((s) => s.filter.review.join() === 'unreviewed' && s.filter.gt.join() === 'match')).toBe(true);
   });
 
   it('tells where the imported prelabel comes from', () => {
@@ -81,6 +85,29 @@ describe('review actions', () => {
     // a wide area: one row
     expect(closeUpColumns(5, 1000, 300)).toBe(5);
     expect(closeUpColumns(0, 400, 300)).toBe(1);
+  });
+});
+
+describe('review skips', () => {
+  const log = { here: { [k(4)]: 2, [k(5)]: 1, [k(6)]: 1 }, other: { [k(2)]: 1, [k(3)]: 3, [k(6)]: 1 } };
+
+  it('orders the queue: skipped elsewhere first, never skipped, skipped here last (fewest first)', () => {
+    expect(orderQueue([k(1), k(2), k(3), k(4), k(5), k(6), k(7)], 'here', log)).toEqual({
+      keys: [k(2), k(3), k(1), k(7), k(5), k(6), k(4)], elsewhere: 2, here: 3,
+    });
+    expect(orderQueue([k(7), k(1)], 'here', log)).toEqual({ keys: [k(7), k(1)], elsewhere: 0, here: 0 });
+    // a scope without skips of its own
+    expect(orderQueue([k(1), k(4)], 'new', log).keys).toEqual([k(4), k(1)]);
+  });
+
+  it('tells how often a vehicle was skipped here and in which other scopes', () => {
+    expect(skipsOf(log, 'here', k(6))).toEqual({ here: 1, elsewhere: [{ id: 'other', n: 1 }] });
+    expect(skipsOf(log, 'here', k(1))).toEqual({ here: 0, elsewhere: [] });
+  });
+
+  it('keeps positive integer counts only', () => {
+    expect(parseSkips({ a: { x: 2, y: 0, z: 1.5, w: '3' }, b: { y: -1 }, c: 'no', d: { v: 1 } })).toEqual({ a: { x: 2 }, d: { v: 1 } });
+    expect(parseSkips(null)).toEqual({});
   });
 });
 
@@ -185,6 +212,8 @@ class FakeApi {
   readonly badFrames = new Set<string>();
   /** Keys with a selected-frames prelabel. */
   readonly withSf = new Set<string>();
+  /** Keys whose label file fails to load (500). */
+  readonly broken = new Set<string>();
 
   file(key: string) {
     if (!this.files.has(key)) this.files.set(key, { status: 'unreviewed', comment: '', etag: 1, axles: AXLES, source: 'own', mark: null });
@@ -216,6 +245,7 @@ class FakeApi {
 
   vehicle(key: string) {
     this.calls.push(`GET ${key}`);
+    if (this.broken.has(key)) return Promise.reject(new HttpErrorResponse({ status: 500, statusText: 'Server Error' }));
     return Promise.resolve(this.response(key));
   }
 
@@ -266,6 +296,7 @@ describe('ReviewSession', () => {
 
   beforeEach(() => {
     api = new FakeApi();
+    localStorage.clear();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
     session = TestBed.inject(ReviewSession);
@@ -469,6 +500,52 @@ describe('ReviewSession', () => {
     session.clear();
     expect(session.resume('s', null)).toBe(false);
     expect(session.done()).toBe(true);
+    await settle();
+  });
+
+  it('counts a skip once per session, only on a vehicle shown without a verdict', async () => {
+    api.broken.add(k(3));
+    session.begin('s', scope, [k(1), k(2), k(3), k(4)], null);
+    await settle();
+    session.skip();
+    await settle();
+    session.back();
+    session.skip();
+    // a verdict, then back and on again: no skip
+    session.verdict('right');
+    session.back();
+    await settle();
+    session.skip();
+    await settle();
+    // failed to load: not looked at
+    expect(session.item()?.kind).toBe('error');
+    session.skip();
+    expect(session.skips()).toEqual({ [scope.id]: { [k(1)]: 1 } });
+    expect(JSON.parse(localStorage.getItem('axel-labler.review.skips.v1')!)).toEqual(session.skips());
+    // a new session counts again
+    session.begin('s2', scope, [k(1)], null);
+    await settle();
+    session.skip();
+    expect(session.skips()[scope.id]).toEqual({ [k(1)]: 2 });
+    await settle();
+  });
+
+  it('forgets the skip of a vehicle in the scope that decides it, and the skips of a scope', async () => {
+    const other = { ...customScope({ status: 'bad_data', comment: '' }, { status: 'not_ok', comment: '' }, EMPTY_FILTER), id: 'c-other' };
+    session.begin('a', other, [k(1), k(2)], null);
+    await settle();
+    session.skip();
+    await settle();
+    session.skip();
+    session.begin('b', scope, [k(1), k(2)], null);
+    await settle();
+    session.skip();
+    session.back();
+    session.verdict('right');
+    expect(session.skips()).toEqual({ [other.id]: { [k(1)]: 1, [k(2)]: 1 } });
+    session.forgetSkips(other.id);
+    expect(session.skips()).toEqual({});
+    expect(localStorage.getItem('axel-labler.review.skips.v1')).toBe('{}');
     await settle();
   });
 });

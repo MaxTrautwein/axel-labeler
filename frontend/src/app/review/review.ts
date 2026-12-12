@@ -26,9 +26,11 @@ import {
   closeUpColumns,
   findScope,
   loadReviewPrefs,
+  orderQueue,
   saveReviewPrefs,
   scopeText,
   sessionSignature,
+  skipsOf,
   usesSelectedPrelabel,
 } from '../core/review';
 import { SettingsStore } from '../core/settings';
@@ -82,6 +84,8 @@ export class Review {
   /** The queue is set up. */
   readonly ready = signal(false);
   private vibrate = true;
+  /** The custom scopes, to name those a vehicle was skipped in. */
+  private customScopes: readonly Scope[] = [];
 
   private readonly views = viewChildren(ReviewView);
   private readonly card = viewChild<ElementRef<HTMLElement>>('card');
@@ -184,7 +188,22 @@ export class Review {
       comment: doc?.review.comment ?? '',
       stale: this.session.current()?.stale ?? false,
       sf: doc ? this.sfInfo() : null,
+      skipped: this.skipInfo(),
     };
+  });
+  /** The open item was skipped before, in this scope or in others (null: never). */
+  private readonly skipInfo = computed<{ text: string; title: string } | null>(() => {
+    const k = this.key();
+    const s = this.scope();
+    if (k === null || !s) return null;
+    const { here, elsewhere } = skipsOf(this.session.skips(), s.id, k);
+    if (!here && !elsewhere.length) return null;
+    const lines = [...(here ? [{ id: s.id, n: here }] : []), ...elsewhere].map(({ id, n }) => {
+      const sc = findScope(id, this.customScopes);
+      return `${sc ? scopeText(sc) : 'A deleted scope'}: ${n}×`;
+    });
+    const text = here ? `Skipped ${here}× here${elsewhere.length ? ' + elsewhere' : ''}` : 'Skipped elsewhere';
+    return { text, title: `Skipped in\n${lines.join('\n')}` };
   });
   /** The selected-frames prelabel against the GT, and whether it is the prelabel in use. */
   private readonly sfInfo = computed<{ text: string; tone: Tone; icon: IconName; title: string; inUse: boolean } | null>(() => {
@@ -236,6 +255,7 @@ export class Review {
     const q = this.route.snapshot.queryParamMap;
     const prefs = loadReviewPrefs();
     this.vibrate = prefs.vibrate;
+    this.customScopes = prefs.custom;
     this.sidePoints.set(prefs.sidePoints);
     const mode = q.get('mode') as GestureMode;
     this.mode.set(GESTURE_MODES.includes(mode) ? mode : prefs.mode);
@@ -282,7 +302,7 @@ export class Review {
   private async setup(signature: string, scope: Scope, filter: VehicleFilter, at: string | null): Promise<void> {
     if (this.vehicles.all().length === 0) await this.vehicles.refresh();
     const keys = this.vehicles.all().filter((v) => matches(v, filter)).map((v) => v.id);
-    this.session.begin(signature, scope, keys, at);
+    this.session.begin(signature, scope, orderQueue(keys, scope.id, this.session.skips()).keys, at);
     this.ready.set(true);
   }
 

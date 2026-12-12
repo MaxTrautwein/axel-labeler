@@ -43,6 +43,9 @@
           <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
         }
         <span class="c-badge c-badge--icon c-badge--{{ i.status.tone }}"><app-icon [name]="i.status.icon" [size]="14" [stroke]="2.5" />{{ i.status.text }}</span>
+        @if (i.skipped; as sk) {
+          <span class="c-badge c-badge--icon c-badge--neutral" [title]="sk.title"><app-icon name="chevron-up" [size]="14" [stroke]="2.5" />{{ sk.text }}</span>
+        }
         @if (i.sf; as sf) {
           <span class="c-badge c-badge--icon c-badge--{{ sf.tone }}" [title]="sf.title"><app-icon [name]="sf.icon" [size]="14" [stroke]="2.5" />{{ sf.text }}</span>
           @if (sf.inUse) { <span class="c-badge c-badge--info" title="The prelabel in use is the selected-frames one">SF in use</span> }

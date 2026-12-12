@@ -76,9 +76,19 @@ export const BUILTIN_SCOPES: readonly Scope[] = [
     filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled'], gt: ['match'] },
   },
   {
+    // as the one above for the unsure cases: accept either prelabel, or skip (up)
+    id: 'ok-sf-skip', left: act('ok'), right: { ...act('ok'), selectedPrelabel: true }, builtin: true,
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'], label: ['prelabel_available', 'prelabeled'], gt: ['match'] },
+  },
+  {
     // the input is bad, or the ground truth is. By default the vehicles whose axles match the GT:
     // the GT can be wrong there too, as a prelabel that depends on it places the axles by its spacing
     id: 'bad-gt', left: act('bad_data'), right: act('gt_incorrect'), builtin: true,
+    filter: { ...EMPTY_FILTER, review: ['unreviewed'], gt: ['match'] },
+  },
+  {
+    // the input is bad, or the labels are wrong; skip (up) when unsure
+    id: 'bad-notok-skip', left: act('bad_data'), right: act('not_ok'), builtin: true,
     filter: { ...EMPTY_FILTER, review: ['unreviewed'], gt: ['match'] },
   },
 ];
@@ -239,6 +249,69 @@ export function saveReviewPrefs(p: ReviewPrefs): void {
   }
 }
 
+// --- skips, stored per browser -------------------------------------------------------------------
+
+/** Per scope id, per vehicle key: in how many sessions the vehicle was skipped in that scope. */
+export type SkipLog = Record<string, Record<string, number>>;
+
+export const REVIEW_SKIPS_KEY = 'axel-labler.review.skips.v1';
+
+/** Stored JSON; anything but positive integer counts is dropped. */
+export function parseSkips(raw: unknown): SkipLog {
+  const log: SkipLog = {};
+  for (const [id, per] of Object.entries(obj(raw))) {
+    const counts: Record<string, number> = {};
+    for (const [key, n] of Object.entries(obj(per))) if (Number.isInteger(n) && (n as number) > 0) counts[key] = n as number;
+    if (Object.keys(counts).length) log[id] = counts;
+  }
+  return log;
+}
+
+export function loadSkips(): SkipLog {
+  try {
+    const text = localStorage.getItem(REVIEW_SKIPS_KEY);
+    return parseSkips(text ? JSON.parse(text) : null);
+  } catch {
+    return {};
+  }
+}
+
+export function saveSkips(log: SkipLog): void {
+  try {
+    localStorage.setItem(REVIEW_SKIPS_KEY, JSON.stringify(log));
+  } catch {
+    // storage unavailable: the skips last for this session only
+  }
+}
+
+/** How often a vehicle was skipped in this scope, and in which others. */
+export function skipsOf(log: SkipLog, scopeId: string, key: string): { here: number; elsewhere: { id: string; n: number }[] } {
+  const elsewhere: { id: string; n: number }[] = [];
+  for (const [id, per] of Object.entries(log)) if (id !== scopeId && per[key]) elsewhere.push({ id, n: per[key] });
+  return { here: log[scopeId]?.[key] ?? 0, elsewhere };
+}
+
+/**
+ * The queue of a scope: first the vehicles skipped in another scope (and not in this one), then
+ * those never skipped, last those skipped in this one, the fewest skips first; else in list order.
+ * `elsewhere` and `here` count the first and the last group.
+ */
+export function orderQueue(keys: readonly string[], scopeId: string, log: SkipLog): { keys: string[]; elsewhere: number; here: number } {
+  const own = log[scopeId] ?? {};
+  const others = Object.entries(log).filter(([id]) => id !== scopeId).map(([, per]) => per);
+  const rank = new Map<string, number>();
+  let elsewhere = 0;
+  let here = 0;
+  for (const k of keys) {
+    const n = own[k] ?? 0;
+    const r = n ? 1 + n : others.some((per) => per[k]) ? 0 : 1;
+    if (r === 0) elsewhere++;
+    if (r > 1) here++;
+    rank.set(k, r);
+  }
+  return { keys: [...keys].sort((a, b) => rank.get(a)! - rank.get(b)!), elsewhere, here };
+}
+
 /** Identifies a review session: the scope and the filter its queue was taken with. */
 export function sessionSignature(scope: Scope, filter: VehicleFilter): string {
   return JSON.stringify([scope.id, scope.left, scope.right, scope.up ?? null, filterToParams(filter)]);
@@ -351,6 +424,10 @@ export class ReviewSession {
   readonly canUndo = computed(() => this.undos().length > 0);
   /** Vehicles written by the review (the labeling view reloads them). */
   readonly wrote = new Set<string>();
+  /** The skips of all scopes (stored per browser). */
+  readonly skips = signal<SkipLog>(loadSkips());
+  /** Vehicles whose skip this session counted already. */
+  private readonly skippedNow = new Set<string>();
 
   readonly key = computed(() => this.queue()[this.index()] ?? null);
   readonly item = computed(() => {
@@ -412,6 +489,7 @@ export class ReviewSession {
     this.undos.set([]);
     this.last.set(null);
     this.loads.clear();
+    this.skippedNow.clear();
     this.index.set(0);
   }
 
@@ -420,8 +498,44 @@ export class ReviewSession {
     this.open();
   }
 
+  /**
+   * Go on without a verdict. The skip is counted for the scope once per session, on a vehicle that
+   * was shown (not one that failed to load) and got no verdict in this session.
+   */
   skip(): void {
-    if (!this.done()) this.go(this.index() + 1);
+    if (this.done()) return;
+    const key = this.key();
+    const scope = this.scope();
+    if (key !== null && scope && this.current() && !this.skippedNow.has(key) && !this.undos().some((e) => e.key === key)) {
+      this.skippedNow.add(key);
+      this.setSkip(scope.id, key, (this.skips()[scope.id]?.[key] ?? 0) + 1);
+    }
+    this.go(this.index() + 1);
+  }
+
+  /** Forget the skips of a scope. */
+  forgetSkips(scopeId: string): void {
+    if (!this.skips()[scopeId]) return;
+    const next = { ...this.skips() };
+    delete next[scopeId];
+    this.storeSkips(next);
+  }
+
+  /** Set the skip count of a vehicle in a scope (0: none). */
+  private setSkip(scopeId: string, key: string, n: number): void {
+    const next = { ...this.skips() };
+    const per = { ...next[scopeId] };
+    if ((per[key] ?? 0) === n) return;
+    if (n > 0) per[key] = n;
+    else delete per[key];
+    if (Object.keys(per).length) next[scopeId] = per;
+    else delete next[scopeId];
+    this.storeSkips(next);
+  }
+
+  private storeSkips(log: SkipLog): void {
+    this.skips.set(log);
+    saveSkips(log);
   }
 
   back(): void {
@@ -446,8 +560,9 @@ export class ReviewSession {
   verdict(side: Side): void {
     const key = this.key();
     const cur = this.current();
-    const action = this.scope()?.[side];
-    if (key === null || !cur || !action || !this.canVerdict(side)) return;
+    const scope = this.scope();
+    const action = scope?.[side];
+    if (key === null || !cur || !scope || !action || !this.canVerdict(side)) return;
     const before = reviewOf(cur.doc);
     const after = applyAction(before, action, prelabelDependsOnGt(cur.doc));
     const swap = action.selectedPrelabel ? { axles: cur.doc.axles, source: prelabelSourceOf(cur.doc) } : null;
@@ -456,6 +571,8 @@ export class ReviewSession {
     const entry: UndoEntry = { key, text: actionText(action), before, after, gtMark, markAdded, swap, failed: false };
     this.show(key, after, markAdded ? 'add' : null);
     this.undos.update((u) => [...u, entry]);
+    // decided in this scope: no longer a skip here
+    this.setSkip(scope.id, key, 0);
     this.last.set({ key, text: entry.text, undo: false, state: 'saving' });
     this.go(this.index() + 1);
     this.write(key, after, entry, false);

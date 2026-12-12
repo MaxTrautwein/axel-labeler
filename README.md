@@ -204,7 +204,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
 5. **Scoped review (phone).** **Review** in the top bar opens a view made for a phone that works on a
    PC as well. It shows one vehicle at a time and offers two verdicts, one per side (or three).
    - **Start.** Pick the scope, the vehicles and the gesture style.
-     - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK* and *Bad data | GT incorrect*.
+     - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK*, *OK | SF prelabel + OK*,
+       *Bad data | GT incorrect* and *Bad data | Not OK*.
      - *Not OK | ↑ OK | SF prelabel + OK* chooses between the prelabel in use and the
        selected-frames prelabel. It has a third verdict on swipe up (`↑`) and therefore no skip.
        *SF prelabel + OK* (right) first replaces the axles by the selected-frames prelabel (as
@@ -216,6 +217,9 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
        weighing-station spacing is wrong (right, marks it as **Mark GT incorrect** does, Not OK
        included). By default it takes the unreviewed vehicles with **GT match**: a prelabel that
        depends on the GT places its axles by the GT spacing, so they match even where it is wrong.
+     - *OK | SF prelabel + OK* and *Bad data | Not OK* are for the vehicles you are unsure about:
+       two verdicts and skip (`↑`). They take the same vehicles by default as *Not OK | ↑ OK | SF
+       prelabel + OK* and *Bad data | GT incorrect*.
      - **New scope…** adds your own: a verdict (a review status, or *GT incorrect*) and an optional
        comment per side.
      - A scope brings its vehicles (by default *Unreviewed*). You can change them with the same
@@ -253,6 +257,14 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      - The address holds the scope, the filter and the vehicle, so a reload carries on there.
      - The queue is then taken again: with *Unreviewed*, the vehicles reviewed so far are no longer
        in it.
+   - **Skips.** The review remembers, per scope and per browser, which vehicles you skipped there.
+     A skip counts once per session, and only on a vehicle that was shown without a verdict.
+     - The queue takes the vehicles you skipped in other scopes first and those you skipped in this
+       scope last, fewest skips first. The rest keep the order of the list.
+     - The start page says how many vehicles that moves. **Forget skips** clears the skips of the
+       chosen scope.
+     - A verdict clears the vehicle's skip in its scope. The card shows a badge (**Skipped 2× here**,
+       **Skipped elsewhere**) whose tooltip names the scopes.
    - **Label files.** Opening a vehicle creates its label file and imports its prelabel, as in the
      labeling view. The review also does this for the next vehicle, which it loads ahead (with its
      points and its selected frames).

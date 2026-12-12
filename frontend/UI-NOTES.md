@@ -47,7 +47,9 @@ Open points from the redesign (Clear design system, compact variant) for later U
 - **Undo and review time.** Undo restores status and comment, not `reviewed_at`; the API keeps no
   history of reviews.
 - **Custom scopes** can be added and deleted, not edited. They have two verdicts; a third one (on
-  swipe up) and *SF prelabel + OK* exist only in the built-in scope.
+  swipe up) and *SF prelabel + OK* exist only in the built-in scopes.
+- **Skips** are kept per browser (`localStorage`), as the scope choices are, so a phone and a PC
+  each have their own. Undoing a verdict does not bring back the skip it cleared.
 - **SF prelabel + OK** is two writes (import, then the review). If the second fails, the label file
   keeps the selected-frames prelabel unreviewed; the card reloads and shows it.
 - **Key hints** on the buttons show only with a mouse (`pointer: fine`).
