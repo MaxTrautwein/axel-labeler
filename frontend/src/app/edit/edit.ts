@@ -68,6 +68,8 @@ export class Edit {
 
   readonly draft = new EditDraft();
   readonly mode = signal<MoveMode>('all');
+  /** The scope's Move: each vehicle starts with it. */
+  private defaultMode: MoveMode = 'all';
   /** Add is armed: the next tap on a view places a new axle there. */
   readonly adding = signal(false);
   readonly sidePoints = signal<SidePoints>(loadReviewPrefs().sidePoints);
@@ -149,6 +151,7 @@ export class Edit {
       this.notify.error('This edit scope is not there. Choose one.');
       void this.router.navigate(['/edit'], { replaceUrl: true });
     } else {
+      this.defaultMode = scope.move;
       this.mode.set(scope.move);
       const filter = filterFromParams((k) => q.get(k));
       const signature = editSignature(scope, filter);
@@ -166,7 +169,8 @@ export class Edit {
       });
     });
 
-    // the draft follows the open item; a new state of the same item replaces it only if unedited
+    // the draft follows the open item; a new state of the same item replaces it only if unedited.
+    // Another item starts with the scope's Move again (a switch is for the one vehicle).
     effect(() => {
       const key = this.session.key();
       const doc = this.doc();
@@ -176,7 +180,10 @@ export class Edit {
         this.draftKey = key;
         this.draftDoc = doc;
         if (other || !this.draft.dirty()) this.draft.reset(doc?.axles ?? []);
-        if (other) this.adding.set(false);
+        if (other) {
+          this.adding.set(false);
+          this.mode.set(this.defaultMode);
+        }
       });
     });
 

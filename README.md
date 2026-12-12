@@ -286,7 +286,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      you edit and the GT guide (not where the GT is marked incorrect); the selected-frames prelabel
      is not drawn here. The info line shows the GT check of the axles as they are now and **Edited**
      while there are unsaved changes. Without axles the side view fills the card.
-   - **Move: All | One** (`M`) switches what a drag moves; the scope only sets the start.
+   - **Move: All | One** (`M`) switches what a drag moves, for the open vehicle: each vehicle
+     starts with the scope's default (*Fix Not OK*: All, *Fix bad GT*: One).
    - **Gestures.** One finger edits, two fingers pan and zoom the view under them, and a double tap
      fits it again.
      - In a close-up, a drag anywhere moves its axle (or all of them). On the side view a drag
