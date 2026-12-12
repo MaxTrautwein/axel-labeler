@@ -1,0 +1,261 @@
+// The phone edit: built-in scopes, a working copy of the open vehicle's axles, the session.
+import { Injectable, computed, signal } from '@angular/core';
+
+import { newAxleAt, normalizeAxle, stripKey } from './editor';
+import { History } from './history';
+import { EditAxle, LabelAxle } from './models';
+import { CardSession, loadReviewPrefs, parseFilter, sameAxles, saveReviewPrefs } from './review';
+import { EMPTY_FILTER, VehicleFilter, filterToParams } from './vehicles';
+
+/** `all`: a move takes all axles along (y and z); `one`: only the axle moved. */
+export type MoveMode = 'all' | 'one';
+
+/** What to fix, how axles move by default, and the vehicles it takes by default. */
+export interface EditScope {
+  id: string;
+  name: string;
+  move: MoveMode;
+  hint: string;
+  filter: VehicleFilter;
+}
+
+export const EDIT_SCOPES: readonly EditScope[] = [
+  {
+    // the GT is right (or missing), the axles are off as a whole
+    id: 'fix-not-ok', name: 'Fix Not OK', move: 'all',
+    hint: 'The axles are off as a whole: they move together, along the vehicle and up or down.',
+    filter: { ...EMPTY_FILTER, review: ['not_ok'], gt: ['match', 'mismatch', 'missing', 'invalid'] },
+  },
+  {
+    // the GT spacing is wrong, so a prelabel that depends on it placed the axles by a wrong spacing
+    id: 'fix-bad-gt', name: 'Fix bad GT', move: 'one',
+    hint: 'The GT spacing is wrong: add, delete and move the axles one by one.',
+    filter: { ...EMPTY_FILTER, review: ['not_ok', 'unreviewed'], gt: ['incorrect'] },
+  },
+];
+
+export function findEditScope(id: string | null): EditScope | null {
+  return EDIT_SCOPES.find((s) => s.id === id) ?? null;
+}
+
+/** Identifies an edit session: the scope and the filter its queue was taken with. */
+export function editSignature(scope: EditScope, filter: VehicleFilter): string {
+  return JSON.stringify(['edit', scope.id, filterToParams(filter)]);
+}
+
+// --- choices of the start screen, stored per browser -------------------------------------------
+
+export interface EditPrefs {
+  /** The scope chosen last. */
+  scope: string;
+  /** Per scope id: the vehicles last chosen for it, if they differ from its default. */
+  filters: Record<string, VehicleFilter>;
+}
+
+export const EDIT_PREFS_KEY = 'axel-labler.edit.v1';
+/** Separate from the review's, so a vehicle skipped here does not move up in a review queue. */
+export const EDIT_SKIPS_KEY = 'axel-labler.edit.skips.v1';
+
+/** Stored JSON over the defaults; unknown scopes are dropped. */
+export function parseEditPrefs(raw: unknown): EditPrefs {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const scope = typeof r['scope'] === 'string' && findEditScope(r['scope']) ? r['scope'] : EDIT_SCOPES[0].id;
+  const filters: Record<string, VehicleFilter> = {};
+  const raws = r['filters'] && typeof r['filters'] === 'object' ? (r['filters'] as Record<string, unknown>) : {};
+  for (const [id, f] of Object.entries(raws)) if (findEditScope(id)) filters[id] = parseFilter(f);
+  return { scope, filters };
+}
+
+export function serializeEditPrefs(p: EditPrefs): unknown {
+  return { scope: p.scope, filters: Object.fromEntries(Object.entries(p.filters).map(([id, f]) => [id, filterToParams(f)])) };
+}
+
+export function loadEditPrefs(): EditPrefs {
+  try {
+    const text = localStorage.getItem(EDIT_PREFS_KEY);
+    return parseEditPrefs(text ? JSON.parse(text) : null);
+  } catch {
+    return parseEditPrefs(null);
+  }
+}
+
+export function saveEditPrefs(p: EditPrefs): void {
+  try {
+    localStorage.setItem(EDIT_PREFS_KEY, JSON.stringify(serializeEditPrefs(p)));
+  } catch {
+    // storage unavailable: the choices last for this session only
+  }
+}
+
+/** Vibrate on a save: the review's setting (one per browser for both phone views). */
+export function loadVibrate(): boolean {
+  return loadReviewPrefs().vibrate;
+}
+
+export function saveVibrate(vibrate: boolean): void {
+  saveReviewPrefs({ ...loadReviewPrefs(), vibrate });
+}
+
+// --- axle edits --------------------------------------------------------------------------------
+
+/** All axles (`all`) or the one with this key moved by dy along the vehicle and dz up. */
+export function moveAxles(from: readonly EditAxle[], which: 'all' | number, dy: number, dz: number): EditAxle[] {
+  return from.map((a) => (which === 'all' || a.key === which ? normalizeAxle({ ...a, y: a.y + dy, z: a.z + dz }) : a));
+}
+
+/** A drag keeps to one axis: `h` along the vehicle, `v` up and down. */
+export type Axis = 'h' | 'v';
+/** A drag moves nothing until it went this far (px); then its main direction is its axis. */
+export const LOCK_PX = 8;
+
+/** The axis of a drag that went (dx, dy) px so far (`lock`: the axis found before). */
+export function lockAxis(dx: number, dy: number, lock: Axis | null): Axis | null {
+  if (lock) return lock;
+  if (Math.hypot(dx, dy) < LOCK_PX) return null;
+  return Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v';
+}
+
+/**
+ * The working copy of the open vehicle's axles, with its own undo history: a drag is one undo step.
+ * `dirty`: it differs from the axles it was reset to.
+ */
+export class EditDraft {
+  readonly axles = signal<EditAxle[]>([]);
+  readonly selectedKey = signal<number | null>(null);
+  /** Front to back. */
+  readonly sorted = computed(() => [...this.axles()].sort((a, b) => b.y - a.y));
+  readonly selected = computed(() => this.axles().find((a) => a.key === this.selectedKey()) ?? null);
+  private readonly base = signal<readonly LabelAxle[]>([]);
+  readonly dirty = computed(() => !sameAxles(this.axles().map(stripKey), this.base()));
+  private readonly history = new History<EditAxle[]>();
+  private readonly version = signal(0);
+  readonly canUndo = computed(() => (this.version(), this.history.canUndo));
+  readonly canRedo = computed(() => (this.version(), this.history.canRedo));
+  /** The axles at the start of a drag. */
+  private start: EditAxle[] | null = null;
+  private nextKey = 1;
+
+  /** Start over from these axles (a vehicle opened, or saved). */
+  reset(axles: readonly LabelAxle[]): void {
+    this.base.set(axles);
+    this.axles.set(axles.map((a) => ({ ...a, key: this.nextKey++ })));
+    this.selectedKey.set(null);
+    this.start = null;
+    this.history.clear();
+    this.bump();
+  }
+
+  /** The axles to save. */
+  toSave(): LabelAxle[] {
+    return this.axles().map(stripKey);
+  }
+
+  select(key: number | null): void {
+    this.selectedKey.set(key);
+  }
+
+  /** A drag starts: its moves are one undo step. */
+  begin(): void {
+    this.start = this.axles();
+  }
+
+  /** During a drag: the axles of its start moved by (dy, dz), all of them or the one `which`. */
+  moveFrom(which: 'all' | number, dy: number, dz: number): void {
+    if (this.start) this.axles.set(moveAxles(this.start, which, dy, dz));
+  }
+
+  /** The drag ends; `keep` false puts the axles back where it started. */
+  end(keep = true): void {
+    const start = this.start;
+    this.start = null;
+    if (!start) return;
+    if (!keep) this.axles.set(start);
+    else if (start !== this.axles()) this.record(start);
+  }
+
+  /** Move all axles, or the selected one, by (dy, dz). */
+  nudge(which: 'all' | 'selected', dy: number, dz: number): void {
+    const key = which === 'all' ? 'all' : this.selectedKey();
+    if (key !== null) this.commit(moveAxles(this.axles(), key, dy, dz));
+  }
+
+  /** A new regular axle at y (see newAxleAt), selected. */
+  add(y: number, xTop: number | null): EditAxle {
+    const a: EditAxle = { key: this.nextKey++, ...newAxleAt(this.axles(), y, null, null, 'axle', xTop) };
+    this.commit([...this.axles(), a]);
+    this.selectedKey.set(a.key);
+    return a;
+  }
+
+  deleteSelected(): void {
+    const key = this.selectedKey();
+    if (key === null) return;
+    this.commit(this.axles().filter((a) => a.key !== key));
+    this.selectedKey.set(null);
+  }
+
+  toggleType(): void {
+    const a = this.selected();
+    if (a) this.patchSelected({ type: a.type === 'axle' ? 'lift_axle' : 'axle' });
+  }
+
+  resize(dr: number): void {
+    const a = this.selected();
+    if (a) this.patchSelected({ radius: a.radius + dr });
+  }
+
+  /** Change an axle without an undo step of its own (e.g. its depth fitted after adding it). */
+  patch(key: number, p: Partial<LabelAxle>): void {
+    this.axles.update((list) => list.map((a) => (a.key === key ? normalizeAxle({ ...a, ...p }) : a)));
+  }
+
+  undo(): void {
+    const prev = this.history.undo(this.axles());
+    if (prev) this.restore(prev);
+  }
+
+  redo(): void {
+    const next = this.history.redo(this.axles());
+    if (next) this.restore(next);
+  }
+
+  private patchSelected(p: Partial<LabelAxle>): void {
+    const key = this.selectedKey();
+    this.commit(this.axles().map((a) => (a.key === key ? normalizeAxle({ ...a, ...p }) : a)));
+  }
+
+  private commit(next: EditAxle[]): void {
+    this.record(this.axles());
+    this.axles.set(next);
+  }
+
+  private record(previous: EditAxle[]): void {
+    this.history.push(previous);
+    this.bump();
+  }
+
+  private restore(axles: EditAxle[]): void {
+    this.axles.set(axles);
+    if (!axles.some((a) => a.key === this.selectedKey())) this.selectedKey.set(null);
+    this.bump();
+  }
+
+  private bump(): void {
+    this.version.update((n) => n + 1);
+  }
+}
+
+// --- the session -------------------------------------------------------------------------------
+
+/** The phone edit: the queue of a scope; a save writes the edited axles, with OK or without a verdict. */
+@Injectable({ providedIn: 'root' })
+export class EditSession extends CardSession<EditScope> {
+  constructor() {
+    super(EDIT_SKIPS_KEY);
+  }
+
+  /** Save the axles of the open item and move on: marked OK, or (`ok` false) unreviewed. */
+  save(axles: LabelAxle[], ok: boolean): void {
+    this.decide({ status: ok ? 'ok' : 'unreviewed', comment: '' }, axles, ok ? 'Edit + OK' : 'Edit');
+  }
+}

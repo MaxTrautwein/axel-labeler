@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 
 import { AppState } from '../core/app-state';
 import { Icon } from '../core/icon';
@@ -22,6 +22,7 @@ import {
 } from '../core/review';
 import { VehicleFilter, VehicleStore, facetCounts, filterToParams, matches, sameFilter } from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
+import { PhoneTabs } from './phone-tabs';
 
 const MODES: { mode: GestureMode; text: string; hint: string }[] = [
   {
@@ -38,13 +39,10 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
 /** Start of the scoped review: what to decide (the scope), on which vehicles, with which gestures. */
 @Component({
   selector: 'app-review-start',
-  imports: [RouterLink, Icon, FilterChips],
+  imports: [Icon, FilterChips, PhoneTabs],
   template: `
     <div class="page">
-      <header class="head">
-        <h1>Review</h1>
-        <a routerLink="/" class="btn btn-outline-secondary"><app-icon name="chevron-left" />Labeling</a>
-      </header>
+      <app-phone-tabs />
       @if (app.status(); as st) {
         <p class="task-status"><span class="spinner" aria-hidden="true"></span>{{ st.text }} {{ st.progress }}</p>
       }
@@ -149,8 +147,6 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
       width: 100%; max-width: 600px; margin: 0 auto; padding: 16px;
       padding-top: calc(16px + env(safe-area-inset-top, 0px));
     }
-    .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    h1 { margin: 0; font-size: 24px; line-height: 32px; }
     h2 { margin: 0 0 8px; font-size: 18px; line-height: 24px; }
     /* a heading with an action at the right, as the filter head of the Table page */
     .sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }

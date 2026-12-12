@@ -59,8 +59,8 @@ export class App {
   );
   readonly onSettings = computed(() => this.url().startsWith('/settings'));
   readonly onTable = computed(() => this.url().startsWith('/table'));
-  /** The review screens (phone view): they have their own header instead of the top bar. */
-  readonly onReview = computed(() => this.url().startsWith('/review'));
+  /** The phone screens (review, edit): they have their own header instead of the top bar. */
+  readonly onPhone = computed(() => /^\/(review|edit)(\/|\?|$)/.test(this.url()));
   /** Back to the open vehicle with the current list filter (the workspace reads the filter from the URL). */
   readonly labelingLink = computed(() => {
     const id = this.ed.id();

@@ -1,0 +1,130 @@
+<header class="head">
+  <button type="button" class="btn btn-outline-secondary ib" (click)="end()" aria-label="End editing" title="End editing (Esc)">
+    <app-icon name="x" />
+  </button>
+  <div class="prog">
+    <div class="prog-line">
+      <span class="n"><b>{{ position() }}</b> / {{ total() }}</span>
+      <span class="scope">{{ scope()?.name }}</span>
+    </div>
+    <div class="bar" role="progressbar" aria-label="Progress" [attr.aria-valuenow]="session.index()" aria-valuemin="0"
+      [attr.aria-valuemax]="total()"><span [style.width.%]="percent()"></span></div>
+  </div>
+  @if (app.status(); as st) {
+    <span class="task-status" [title]="st.text"><span class="spinner" aria-hidden="true"></span><span class="task-text">{{ st.text }}</span></span>
+  }
+</header>
+
+<section class="card" aria-label="Vehicle">
+  @if (!ready()) {
+    <div class="msg"><span class="spinner" aria-hidden="true"></span>Taking the queue…</div>
+  } @else if (session.done()) {
+    <div class="msg">
+      <app-icon [name]="total() ? 'check' : 'circle-dashed'" [size]="32" />
+      <h2>{{ total() ? 'All done' : 'No vehicles to edit' }}</h2>
+      <p>{{ total() ? 'You went through all ' + total() + ' vehicles of the queue.' : 'No vehicle matches the chosen filter.' }}</p>
+      @if (session.pending()) { <p class="muted">Saving…</p> }
+      <div class="msg-btns">
+        @if (total()) { <button type="button" class="btn btn-outline-secondary" (click)="leave('back')"><app-icon name="chevron-left" />Back</button> }
+        <a routerLink="/edit" class="btn btn-outline-secondary">Back to start</a>
+      </div>
+    </div>
+  } @else {
+    @if (key(); as k) {
+      <app-card-info [key]="k" [doc]="doc()" [axles]="axles()" [clouds]="clouds()" [stale]="session.current()?.stale ?? false"
+        [sf]="sfPrelabel()" [skipped]="skipInfo()" [edited]="draft.dirty()" />
+    }
+    @if (error(); as err) {
+      <div class="msg">
+        <app-icon name="alert-triangle" [size]="32" />
+        <p>Loading {{ shortId(key() ?? '') }} failed: {{ err }}</p>
+        <div class="msg-btns">
+          <button type="button" class="btn btn-outline-secondary" (click)="session.retry()"><app-icon name="refresh" />Try again</button>
+          <button type="button" class="btn btn-outline-secondary" (click)="leave('skip')">Skip<app-icon name="chevron-right" /></button>
+        </div>
+      </div>
+    } @else {
+      <div class="views" [class.adding]="adding()" (wheel)="wheel($event)"
+        (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="cancel()">
+        <div class="vgrid" [class.solo]="axles().length === 0">
+          @let c = shown();
+          <div class="overview">
+            <app-review-view [points]="c.overview" [dense]="c.overviewDense" [colors]="overviewColors()" [axles]="axles()" [guide]="guide()"
+              [proposals]="proposals()" [selected]="selectedIndex()" [holdFit]="true" />
+            <div class="seg src" role="group" aria-label="Points of the side view"
+              title="The side view with the aggregate's points or with the denser points of selected_frames.pcd (S)">
+              <button type="button" [attr.aria-pressed]="sideShown() === 'aggregate'" (click)="setSidePoints('aggregate')">Aggregate</button>
+              <button type="button" [attr.aria-pressed]="sideShown() === 'selected_frames'" [disabled]="noFrames()"
+                [title]="noFrames() ? 'This vehicle has no selected_frames.pcd' : ''"
+                (click)="setSidePoints('selected_frames')">Selected frames</button>
+            </div>
+          </div>
+          <div #closeups class="closeups" [style.--cols]="cols()">
+            @for (a of axles(); track a.key) {
+              <app-review-view [points]="c.closeups" [dense]="c.closeupsDense" [colors]="closeupColors()" [axles]="axles()" [focus]="$index"
+                [proposals]="proposals()" [selected]="selectedIndex()" [holdFit]="true" [class.sel]="$index === selectedIndex()" />
+            }
+          </div>
+        </div>
+        @if (adding()) {
+          <div class="add-hint" role="status">
+            <app-icon name="plus" [size]="16" />Tap where the new axle goes
+            <button type="button" class="btn btn-outline-secondary" (click)="adding.set(false)">Cancel</button>
+          </div>
+        }
+        @if (loading()) {
+          <div class="loading"><span class="spinner" aria-hidden="true"></span>Loading…</div>
+        }
+      </div>
+    }
+  }
+</section>
+
+<div class="tools" role="toolbar" aria-label="Axle tools">
+  <div class="seg mode" role="group" aria-label="Move" title="A drag moves all axles together or one (M)">
+    <button type="button" [attr.aria-pressed]="mode() === 'all'" (click)="setMode('all')">All</button>
+    <button type="button" [attr.aria-pressed]="mode() === 'one'" (click)="setMode('one')">One</button>
+  </div>
+  <button type="button" class="btn btn-outline-secondary ib" [attr.aria-pressed]="adding()" [disabled]="!doc()" (click)="toggleAdd()"
+    aria-label="Add axle" title="Add an axle: then tap where it goes (A)"><app-icon name="plus" /></button>
+  <button type="button" class="btn btn-outline-secondary ib danger" [disabled]="!selected()" (click)="draft.deleteSelected()"
+    aria-label="Delete the selected axle" title="Delete the selected axle (Del)"><app-icon name="trash" /></button>
+  <button type="button" class="btn btn-outline-secondary ib" [disabled]="!selected()" (click)="draft.toggleType()"
+    [attr.aria-label]="isLift() ? 'Make regular axle' : 'Make lift axle'" [title]="(isLift() ? 'Make regular axle' : 'Make lift axle') + ' (T)'">
+    <app-icon [name]="isLift() ? 'arrow-down-to-line' : 'arrow-up-from-line'" /></button>
+  <button type="button" class="btn btn-outline-secondary ib txt" [disabled]="!selected()" (click)="draft.resize(-0.01)"
+    aria-label="Radius 1 cm smaller" title="Radius 1 cm smaller ([)">r−</button>
+  <button type="button" class="btn btn-outline-secondary ib txt" [disabled]="!selected()" (click)="draft.resize(0.01)"
+    aria-label="Radius 1 cm larger" title="Radius 1 cm larger (])">r+</button>
+  <button type="button" class="btn btn-outline-secondary ib undo-edit" [disabled]="!draft.canUndo()" (click)="undoEdit()"
+    aria-label="Undo the last edit" title="Undo the last edit (Ctrl+Z)"><app-icon name="undo" /></button>
+</div>
+
+<div class="last" aria-live="polite">
+  @if (session.last(); as l) {
+    <span class="last-text" [class.failed]="l.state === 'failed'">
+      @if (l.state === 'saving') { <span class="spinner" aria-hidden="true"></span> }
+      @if (l.state === 'failed') { <app-icon name="alert-circle" [size]="16" /> }
+      {{ lastText(l) }}
+    </span>
+    @if (l.state === 'failed') {
+      <button type="button" class="btn btn-outline-secondary" (click)="showLast()">Show</button>
+    }
+  }
+  @if (session.canUndo()) {
+    <button type="button" class="btn btn-outline-secondary undo" (click)="undoSave()" title="Take the last save back (Backspace)">
+      <app-icon name="undo" />Undo save
+    </button>
+  }
+</div>
+
+<div class="actions">
+  <button type="button" class="btn btn-outline-secondary nav" [disabled]="session.index() === 0" (click)="leave('back')"
+    aria-label="Back" title="Back to the previous vehicle (Page Up)"><app-icon name="chevron-left" /><span class="nt">Back</span></button>
+  <button type="button" class="btn btn-outline-secondary nav" [disabled]="session.done()" (click)="leave('skip')"
+    aria-label="Skip" title="Skip to the next vehicle without saving (Page Down)"><span class="nt">Skip</span><app-icon name="chevron-right" /></button>
+  <button type="button" class="btn btn-outline-secondary save" [disabled]="!session.current() || !draft.dirty()" (click)="save(false)"
+    title="Save the axles without a verdict: the vehicle becomes Unreviewed (Shift+Enter)">Save</button>
+  <button type="button" class="btn btn-primary save ok" [disabled]="!session.current()" (click)="save(true)"
+    title="Save the axles and mark them OK (Enter)"><app-icon name="check" [stroke]="2.5" />Save + OK</button>
+</div>

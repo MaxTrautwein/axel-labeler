@@ -33,32 +33,14 @@
       </div>
     </div>
   } @else {
-    @if (info(); as i) {
-      <div class="info">
-        <span class="mono id">{{ i.id }}</span>
-        <span class="muted">{{ i.day }}</span>
-        @if (i.cls) { <span>{{ i.cls }}</span> }
-        @if (i.axles) { <span>{{ i.axles }}</span> }
-        @if (i.gt; as g) {
-          <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
-        }
-        <span class="c-badge c-badge--icon c-badge--{{ i.status.tone }}"><app-icon [name]="i.status.icon" [size]="14" [stroke]="2.5" />{{ i.status.text }}</span>
-        @if (i.skipped; as sk) {
-          <span class="c-badge c-badge--icon c-badge--neutral" [title]="sk.title"><app-icon name="chevron-up" [size]="14" [stroke]="2.5" />{{ sk.text }}</span>
-        }
-        @if (i.sf; as sf) {
-          <span class="c-badge c-badge--icon c-badge--{{ sf.tone }}" [title]="sf.title"><app-icon [name]="sf.icon" [size]="14" [stroke]="2.5" />{{ sf.text }}</span>
-          @if (sf.inUse) { <span class="c-badge c-badge--info" title="The prelabel in use is the selected-frames one">SF in use</span> }
-        }
-        @if (i.stale) { <span class="c-badge c-badge--warning">PCD changed</span> }
-        @if (framesNote(); as fn) { <span class="c-badge c-badge--{{ fn.tone }}" [title]="fn.title">{{ fn.text }}</span> }
-        @if (i.comment) { <span class="comment" [title]="i.comment">“{{ i.comment }}”</span> }
-      </div>
+    @if (key(); as k) {
+      <app-card-info class="info" [key]="k" [doc]="doc()" [axles]="axles()" [clouds]="clouds()" [stale]="session.current()?.stale ?? false"
+        [sf]="sfInfoInput()" [sfNeeded]="sfNeeded()" [skipped]="skipInfo()" />
     }
     @if (error(); as err) {
       <div class="msg">
         <app-icon name="alert-triangle" [size]="32" />
-        <p>Loading {{ info()?.id }} failed: {{ err }}</p>
+        <p>Loading {{ shortId(key() ?? '') }} failed: {{ err }}</p>
         <div class="msg-btns">
           <button type="button" class="btn btn-outline-secondary" (click)="session.retry()"><app-icon name="refresh" />Try again</button>
           <button type="button" class="btn btn-outline-secondary" (click)="session.skip()">Skip<app-icon name="chevron-right" /></button>

@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { Api } from './api';
+import { EDIT_SCOPES, EditSession } from './edit';
 import { AxelLabels, AxelPrelabel, FrameSet, LabelAxle, LabelEdit, Points, ReviewStatus, VehicleSummary, prelabelSourceOf } from './models';
 import { Notify } from './notify';
 import {
@@ -288,7 +289,10 @@ class FakeApi {
     this.edits.push(edit);
     const f = this.file(key);
     if (this.conflicts.has(key) || etag !== `e${f.etag}`) return Promise.reject(new HttpErrorResponse({ status: 409 }));
-    Object.assign(f, edit.review, { axles: edit.axles, etag: f.etag + 1 });
+    // as the server: an OK / Not OK refers to the axles, so new axles with the same status reset it
+    const moved = JSON.stringify(edit.axles) !== JSON.stringify(f.axles);
+    const status = moved && edit.review.status === f.status && f.status !== 'bad_data' ? 'unreviewed' : edit.review.status;
+    Object.assign(f, edit.review, { status, axles: edit.axles, etag: f.etag + 1 });
     if (edit.ground_truth_incorrect === true && !f.mark) f.mark = 'user';
     if (edit.ground_truth_incorrect === false) f.mark = null;
     const s = summary(key, f.status);
@@ -556,6 +560,79 @@ describe('ReviewSession', () => {
     session.forgetSkips(other.id);
     expect(session.skips()).toEqual({});
     expect(localStorage.getItem('axel-labler.review.skips.v1')).toBe('{}');
+    await settle();
+  });
+});
+
+describe('EditSession', () => {
+  let api: FakeApi;
+  let session: EditSession;
+  const scope = EDIT_SCOPES[0];
+  const moved = [axle(9.3)];
+  const puts = () => api.calls.filter((c) => c.startsWith('PUT'));
+
+  beforeEach(() => {
+    api = new FakeApi();
+    localStorage.clear();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
+    session = TestBed.inject(EditSession);
+  });
+
+  it('saves the edited axles with OK and moves on; undo writes the old axles and status back', async () => {
+    api.file(k(1)).status = 'not_ok';
+    session.begin('s', scope, [k(1), k(2)], null);
+    await settle();
+    session.save(moved, true);
+    expect(session.index()).toBe(1);
+    expect(session.items().get(k(1))).toMatchObject({ doc: { axles: moved, review: { status: 'ok' } } });
+    expect(session.last()).toMatchObject({ key: k(1), text: 'Edit + OK', state: 'saving' });
+    await settle();
+    expect(puts()).toEqual([`PUT ${k(1)} ok e1`]);
+    expect(api.file(k(1))).toMatchObject({ status: 'ok', axles: moved });
+
+    session.undo();
+    expect(session.index()).toBe(0);
+    expect(session.current()?.doc).toMatchObject({ axles: AXLES, review: { status: 'not_ok' } });
+    await settle();
+    expect(puts()).toEqual([`PUT ${k(1)} ok e1`, `PUT ${k(1)} not_ok e2`]);
+    expect(api.file(k(1))).toMatchObject({ status: 'not_ok', axles: AXLES });
+  });
+
+  it('keeps OK when a vehicle saved OK is edited and saved OK again: axles first, then the review', async () => {
+    api.file(k(1)).status = 'ok';
+    session.begin('s', scope, [k(1), k(2)], null);
+    await settle();
+    session.save(moved, true);
+    await settle();
+    expect(puts()).toEqual([`PUT ${k(1)} unreviewed e1`, `PUT ${k(1)} ok e2`]);
+    expect(api.file(k(1))).toMatchObject({ status: 'ok', axles: moved });
+    // its undo too: the old axles with OK
+    session.undo();
+    await settle();
+    expect(puts().slice(2)).toEqual([`PUT ${k(1)} unreviewed e3`, `PUT ${k(1)} ok e4`]);
+    expect(api.file(k(1))).toMatchObject({ status: 'ok', axles: AXLES });
+  });
+
+  it('saves without a verdict: unreviewed', async () => {
+    api.file(k(1)).status = 'not_ok';
+    session.begin('s', scope, [k(1)], null);
+    await settle();
+    session.save(moved, false);
+    await settle();
+    expect(puts()).toEqual([`PUT ${k(1)} unreviewed e1`]);
+    expect(api.file(k(1))).toMatchObject({ status: 'unreviewed', axles: moved });
+    expect(session.done()).toBe(true);
+  });
+
+  it('keeps its skips apart from the review', async () => {
+    session.begin('s', scope, [k(1), k(2)], null);
+    await settle();
+    session.skip();
+    expect(session.skips()).toEqual({ [scope.id]: { [k(1)]: 1 } });
+    expect(JSON.parse(localStorage.getItem('axel-labler.edit.skips.v1')!)).toEqual(session.skips());
+    expect(localStorage.getItem('axel-labler.review.skips.v1')).toBeNull();
+    expect(TestBed.inject(ReviewSession).skips()).toEqual({});
     await settle();
   });
 });

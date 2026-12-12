@@ -1,5 +1,5 @@
-// The scoped review (phone view): two or three verdicts at a time, a queue of vehicles, undo.
-import { Injectable, computed, inject, signal } from '@angular/core';
+// The phone views: the scoped review (two or three verdicts at a time) and the card session it shares with the edit.
+import { Injectable, WritableSignal, computed, inject, signal } from '@angular/core';
 
 import { Api, WithEtag, errorMessage, isConflict, isNotFound } from './api';
 import { prelabelDependsOnGt, statusAfterGtMark } from './gt';
@@ -160,7 +160,7 @@ export function findScope(id: string | null, custom: readonly Scope[]): Scope | 
 }
 
 /** The vehicles a scope reviews: those last chosen for it, or else its default. */
-export function scopeFilter(scope: Scope, tuned: Readonly<Record<string, VehicleFilter>>): VehicleFilter {
+export function scopeFilter(scope: { id: string; filter: VehicleFilter }, tuned: Readonly<Record<string, VehicleFilter>>): VehicleFilter {
   return tuned[scope.id] ?? scope.filter;
 }
 
@@ -196,7 +196,7 @@ function parseAction(raw: unknown): ReviewAction | null {
 }
 
 /** A filter stored as its URL parameters (unknown values are dropped). */
-function parseFilter(raw: unknown): VehicleFilter {
+export function parseFilter(raw: unknown): VehicleFilter {
   const r = obj(raw);
   return filterFromParams((k) => (typeof r[k] === 'string' ? (r[k] as string) : null));
 }
@@ -275,18 +275,18 @@ export function parseSkips(raw: unknown): SkipLog {
   return log;
 }
 
-export function loadSkips(): SkipLog {
+export function loadSkips(key = REVIEW_SKIPS_KEY): SkipLog {
   try {
-    const text = localStorage.getItem(REVIEW_SKIPS_KEY);
+    const text = localStorage.getItem(key);
     return parseSkips(text ? JSON.parse(text) : null);
   } catch {
     return {};
   }
 }
 
-export function saveSkips(log: SkipLog): void {
+export function saveSkips(log: SkipLog, key = REVIEW_SKIPS_KEY): void {
   try {
-    localStorage.setItem(REVIEW_SKIPS_KEY, JSON.stringify(log));
+    localStorage.setItem(key, JSON.stringify(log));
   } catch {
     // storage unavailable: the skips last for this session only
   }
@@ -370,7 +370,7 @@ export function cardPoints(c: Clouds | null, side: SidePoints): CardPoints {
 
 export type ItemState = { kind: 'loading' } | { kind: 'error'; message: string } | Ready;
 
-/** The last verdict or undo, for the bar under the card. */
+/** The last decision or undo, for the bar under the card. */
 export interface LastAction {
   key: string;
   text: string;
@@ -391,6 +391,8 @@ interface UndoEntry {
    * before it, which its undo puts back. Null: a review-only verdict.
    */
   swap: { axles: LabelAxle[]; source: PrelabelSource | null } | null;
+  /** The decision writes edited axles: those before it (for its undo) and its own. Null: none. */
+  axles: { before: LabelAxle[]; after: LabelAxle[] } | null;
   /** Its save failed: there is nothing to undo. */
   failed: boolean;
 }
@@ -399,27 +401,43 @@ function reviewOf(doc: AxelLabels): ReviewEdit {
   return { status: doc.review.status, comment: doc.review.comment };
 }
 
+/** The same axles, in any order (the server sorts them front to back). */
+export function sameAxles(a: readonly LabelAxle[], b: readonly LabelAxle[]): boolean {
+  const key = (list: readonly LabelAxle[]) =>
+    JSON.stringify(
+      [...list]
+        .sort((p, q) => q.y - p.y)
+        .map((x) => [x.type, x.y, x.z, x.radius, x.x_min, x.x_max, x.prelabel_index ?? null]),
+    );
+  return key(a) === key(b);
+}
+
+/** What a card session works for: a review scope, an edit scope. */
+export interface SessionScope {
+  id: string;
+}
+
 /**
- * A review session: the queue (a snapshot of the filtered vehicles at the start), the open item, the
- * loaded items (the points, aggregate and selected frames, only of the open one and its neighbours;
- * the next one is loaded ahead),
- * the verdicts and their undo.
+ * The session of a phone card (review, edit): the queue (a snapshot of the filtered vehicles at the
+ * start), the open item, the loaded items (the points, aggregate and selected frames, only of the
+ * open one and its neighbours; the next one is loaded ahead), the decisions and their undo, the
+ * skips (stored per browser under the key the subclass gives).
  *
- * Verdicts are shown at once and written in the background, one after another, so swiping never
- * waits for the share. A write always sends the axles as they were loaded (so the server keeps the
- * review) with the item's latest ETag. A failed write puts the old review back.
+ * Decisions are shown at once and written in the background, one after another, so the card never
+ * waits for the share. A write sends the axles as they were loaded (so the server keeps the review),
+ * or the edited ones the decision brings, with the item's latest ETag. A failed write puts the old
+ * state back.
  *
  * A verdict with the selected-frames prelabel imports it first (with the ETag, so nothing changed
  * elsewhere is overwritten), then writes the review with its axles. Its undo imports the prelabel
  * there was before and writes the axles and the review from before the verdict.
  */
-@Injectable({ providedIn: 'root' })
-export class ReviewSession {
+export abstract class CardSession<S extends SessionScope> {
   private readonly api = inject(Api);
   private readonly vehicles = inject(VehicleStore);
   private readonly notify = inject(Notify);
 
-  readonly scope = signal<Scope | null>(null);
+  readonly scope = signal<S | null>(null);
   readonly queue = signal<readonly string[]>([]);
   /** The open item; `queue().length` when the queue is done. */
   readonly index = signal(0);
@@ -430,10 +448,10 @@ export class ReviewSession {
   readonly pending = signal(0);
   private readonly undos = signal<readonly UndoEntry[]>([]);
   readonly canUndo = computed(() => this.undos().length > 0);
-  /** Vehicles written by the review (the labeling view reloads them). */
+  /** Vehicles written by the session (the labeling view reloads them). */
   readonly wrote = new Set<string>();
-  /** The skips of all scopes (stored per browser). */
-  readonly skips = signal<SkipLog>(loadSkips());
+  /** The skips of all scopes of this kind of session (stored per browser). */
+  readonly skips: WritableSignal<SkipLog>;
   /** Vehicles whose skip this session counted already. */
   private readonly skippedNow = new Set<string>();
 
@@ -459,6 +477,12 @@ export class ReviewSession {
   private readonly loads = new Map<string, Promise<void>>();
   /** Per key: writes queued and not finished. */
   private readonly queued = new Map<string, number>();
+  /** Per key: the label file as the server has it (last read or written). */
+  private readonly onDisk = new Map<string, AxelLabels>();
+
+  constructor(private readonly skipsKey: string) {
+    this.skips = signal(loadSkips(skipsKey));
+  }
 
   /** Resolves when the writes queued so far are done. */
   idle(): Promise<void> {
@@ -473,7 +497,7 @@ export class ReviewSession {
     return true;
   }
 
-  begin(signature: string, scope: Scope, keys: readonly string[], at: string | null): void {
+  begin(signature: string, scope: S, keys: readonly string[], at: string | null): void {
     this.reset();
     this.signature = signature;
     this.scope.set(scope);
@@ -507,8 +531,8 @@ export class ReviewSession {
   }
 
   /**
-   * Go on without a verdict. The skip is counted for the scope once per session, on a vehicle that
-   * was shown (not one that failed to load) and got no verdict in this session.
+   * Go on without a decision. The skip is counted for the scope once per session, on a vehicle that
+   * was shown (not one that failed to load) and got no decision in this session.
    */
   skip(): void {
     if (this.done()) return;
@@ -543,7 +567,7 @@ export class ReviewSession {
 
   private storeSkips(log: SkipLog): void {
     this.skips.set(log);
-    saveSkips(log);
+    saveSkips(log, this.skipsKey);
   }
 
   back(): void {
@@ -557,41 +581,43 @@ export class ReviewSession {
     this.drop(k);
   }
 
-  /** The verdict on this side can be given on the open item (an SF verdict needs the SF prelabel). */
-  canVerdict(side: Side): boolean {
-    const action = this.scope()?.[side];
+  /** The action can be taken on the open item (one with the SF prelabel needs the SF prelabel). */
+  canDecide(action: ReviewAction): boolean {
     const cur = this.current();
-    return !!action && cur !== null && (!action.selectedPrelabel || cur.selected !== null);
+    return cur !== null && (!action.selectedPrelabel || cur.selected !== null);
   }
 
-  /** The verdict on this side of the scope on the open item; it moves on to the next. */
-  verdict(side: Side): void {
+  /**
+   * Take the action on the open item and move on to the next. `axles`: the edited axles it writes
+   * (null: it keeps those loaded). `text`: its name in the bar under the card.
+   */
+  decide(action: ReviewAction, axles: LabelAxle[] | null = null, text = actionText(action)): void {
     const key = this.key();
     const cur = this.current();
     const scope = this.scope();
-    const action = scope?.[side];
-    if (key === null || !cur || !scope || !action || !this.canVerdict(side)) return;
+    if (key === null || !cur || !scope || !this.canDecide(action)) return;
     const before = reviewOf(cur.doc);
     const after = applyAction(before, action, prelabelDependsOnGt(cur.doc));
     const swap = action.selectedPrelabel ? { axles: cur.doc.axles, source: prelabelSourceOf(cur.doc) } : null;
+    const edit = axles ? { before: cur.doc.axles, after: axles } : null;
     const gtMark = action.status === 'gt_incorrect';
     const markAdded = gtMark && !cur.doc.ground_truth_incorrect;
-    const entry: UndoEntry = { key, text: actionText(action), before, after, gtMark, markAdded, swap, failed: false };
-    this.show(key, after, markAdded ? 'add' : null);
+    const entry: UndoEntry = { key, text, before, after, gtMark, markAdded, swap, axles: edit, failed: false };
+    this.show(key, after, markAdded ? 'add' : null, edit?.after ?? null);
     this.undos.update((u) => [...u, entry]);
     // decided in this scope: no longer a skip here
     this.setSkip(scope.id, key, 0);
-    this.last.set({ key, text: entry.text, undo: false, state: 'saving' });
+    this.last.set({ key, text, undo: false, state: 'saving' });
     this.go(this.index() + 1);
     this.write(key, after, entry, false);
   }
 
-  /** Take the last verdict back and go to its item. */
+  /** Take the last decision back and go to its item. */
   undo(): void {
     const entry = this.undos().at(-1);
     if (!entry) return;
     this.undos.update((u) => u.slice(0, -1));
-    this.show(entry.key, entry.before, entry.markAdded ? 'remove' : null);
+    this.show(entry.key, entry.before, entry.markAdded ? 'remove' : null, entry.axles?.before ?? null);
     this.last.set({ key: entry.key, text: entry.text, undo: true, state: 'saving' });
     const i = this.queue().indexOf(entry.key);
     if (i >= 0) this.go(i);
@@ -661,6 +687,7 @@ export class ReviewSession {
       selected: v.body.selected_prelabel ?? null,
     };
     this.setItem(key, r);
+    this.onDisk.set(key, v.body.doc);
     this.vehicles.publish(v.body);
     return r;
   }
@@ -689,13 +716,14 @@ export class ReviewSession {
     if (this.isNear(key)) void this.ensure(key);
   }
 
-  /** Show a review (and a GT mark added or removed) on the item before it is written. */
-  private show(key: string, review: ReviewEdit, mark: 'add' | 'remove' | null = null): void {
+  /** Show a review (a GT mark added or removed, edited axles) on the item before it is written. */
+  private show(key: string, review: ReviewEdit, mark: 'add' | 'remove' | null, axles: LabelAxle[] | null): void {
     const st = this.items().get(key);
     if (st?.kind !== 'ready') return;
     const doc = { ...st.doc, review: { ...st.doc.review, ...review } };
     if (mark === 'add') doc.ground_truth_incorrect = { by: 'user', reason: '', at: new Date().toISOString() };
     if (mark === 'remove') doc.ground_truth_incorrect = null;
+    if (axles) doc.axles = axles;
     this.setItem(key, { ...st, doc });
   }
 
@@ -706,7 +734,7 @@ export class ReviewSession {
     this.queued.set(key, (this.queued.get(key) ?? 0) + 1);
     this.pending.update((n) => n + 1);
     const job = async (): Promise<void> => {
-      // the verdict was never written: nothing to undo
+      // the decision was never written: nothing to undo
       if (undo && entry.failed) {
         if (gen === this.generation) this.settle(key, undo, 'saved');
         return;
@@ -715,6 +743,7 @@ export class ReviewSession {
         const cur = await this.loaded(key);
         let axles = cur.doc.axles;
         let etag = cur.etag;
+        let disk = this.onDisk.get(key) ?? cur.doc;
         const swap = entry.swap;
         // the verdict imports the selected-frames prelabel; its undo the prelabel there was before
         // (none before: the SF prelabel stays recorded, the axles and the review come back)
@@ -723,15 +752,27 @@ export class ReviewSession {
           const re = await this.api.reimport(key, null, false, sf, etag);
           axles = re.body.doc.axles;
           etag = re.etag;
+          disk = re.body.doc;
+          this.onDisk.set(key, disk);
         }
         if (swap && undo) axles = swap.axles;
+        if (entry.axles) axles = undo ? entry.axles.before : entry.axles.after;
         // the verdict marks the GT; its undo removes the mark if the verdict added it
         const mark = entry.gtMark ? (undo ? (entry.markAdded ? false : null) : true) : null;
+        // the server resets OK / Not OK when the axles change and the status stays: write the
+        // axles first, then the review
+        const status = review.status;
+        if ((status === 'ok' || status === 'not_ok') && disk.review.status === status && !sameAxles(axles, disk.axles)) {
+          const first = await this.api.save(key, null, { axles, review: { status: 'unreviewed', comment: disk.review.comment } }, etag);
+          etag = first.etag;
+          this.onDisk.set(key, first.body.doc);
+        }
         const r = await this.api.save(key, null, { axles, review, ground_truth_incorrect: mark }, etag);
-        // a later write of this key is queued: keep showing its review
+        this.onDisk.set(key, r.body.doc);
+        // a later write of this key is queued: keep showing its review and axles
         const shown = this.items().get(key);
         const later = (this.queued.get(key) ?? 0) > 1 && shown?.kind === 'ready';
-        const doc = later ? { ...r.body.doc, review: shown.doc.review } : r.body.doc;
+        const doc = later ? { ...r.body.doc, review: shown.doc.review, axles: shown.doc.axles } : r.body.doc;
         this.setItem(key, { kind: 'ready', doc, etag: r.etag, stale: cur.stale, summary: r.body.summary, selected: cur.selected });
         this.vehicles.publish(r.body);
         this.wrote.add(key);
@@ -743,6 +784,7 @@ export class ReviewSession {
         }
         const why = isConflict(err) ? 'the label file was changed elsewhere' : errorMessage(err);
         this.notify.error(`${undo ? 'Undo of ' : ''}${entry.text} for ${shortId(key)} was not saved: ${why}.`);
+        this.onDisk.delete(key);
         this.drop(key);
         // a failure stays in the bar even if another action came since
         if (gen === this.generation) this.last.set({ key, text: entry.text, undo, state: 'failed' });
@@ -767,5 +809,25 @@ export class ReviewSession {
 
   private settle(key: string, undo: boolean, state: LastAction['state']): void {
     this.last.update((l) => (l && l.key === key && l.undo === undo && l.state === 'saving' ? { ...l, state } : l));
+  }
+}
+
+/** The scoped review: the verdicts of a scope, by side. */
+@Injectable({ providedIn: 'root' })
+export class ReviewSession extends CardSession<Scope> {
+  constructor() {
+    super(REVIEW_SKIPS_KEY);
+  }
+
+  /** The verdict on this side can be given on the open item (an SF verdict needs the SF prelabel). */
+  canVerdict(side: Side): boolean {
+    const action = this.scope()?.[side];
+    return !!action && this.canDecide(action);
+  }
+
+  /** The verdict on this side of the scope on the open item; it moves on to the next. */
+  verdict(side: Side): void {
+    const action = this.scope()?.[side];
+    if (action) this.decide(action);
   }
 }

@@ -27,9 +27,6 @@
   background: var(--bg-raised); border: 1px solid var(--border); border-radius: 12px;
 }
 .card.swipe, .views.free, .pad { touch-action: none; }
-.info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 14px; line-height: 20px; }
-.id { font-weight: 700; }
-.comment { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .views { position: relative; flex: 1; min-height: 0; container-type: size; }
 .vgrid { position: absolute; inset: 0; display: grid; gap: 4px; grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
 /* a wide, low area (a phone on its side): the close-ups next to the overview */
@@ -137,7 +134,6 @@
 /* a phone on its side: little height */
 @media (orientation: landscape) and (max-height: 500px) {
   .head { padding-bottom: 4px; }
-  .info { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
   .last { margin-top: 4px; min-height: 36px; }
   .last .btn { min-height: 36px; }
   .pad { height: 52px; margin-top: 4px; }

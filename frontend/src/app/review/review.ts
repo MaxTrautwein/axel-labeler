@@ -5,10 +5,10 @@ import { AppState } from '../core/app-state';
 import { colorize } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { PointerTracker, Swipe, classifySwipe, swipeHint } from '../core/gestures';
-import { GT_WORD, compareGt, gtGuideFront } from '../core/gt';
+import { compareGt, gtGuideFront } from '../core/gt';
 import { Icon, IconName } from '../core/icon';
-import { shortId, splitKey } from '../core/keys';
-import { GtState, PrelabelAxle, REVIEW_STATUS_TEXT, ReviewStatus, prelabelSourceOf } from '../core/models';
+import { shortId } from '../core/keys';
+import { PrelabelAxle } from '../core/models';
 import { Notify } from '../core/notify';
 import {
   GESTURE_MODES,
@@ -20,7 +20,6 @@ import {
   Side,
   SidePoints,
   VERDICT_ICON,
-  Verdict,
   actionText,
   cardPoints,
   closeUpColumns,
@@ -35,18 +34,10 @@ import {
   usesSelectedPrelabel,
 } from '../core/review';
 import { SettingsStore } from '../core/settings';
-import { CLASS_SHORT, REVIEW_ICON, VehicleFilter, VehicleStore, classOf, filterFromParams, matches } from '../core/vehicles';
+import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
+import { CardInfo, STATUS_TONE, Tone } from './card-info';
 import { ReviewView } from './review-view';
 
-type Tone = 'success' | 'danger' | 'warning' | 'neutral';
-
-const STATUS_TONE: Record<Verdict, Tone> = {
-  ok: 'success', not_ok: 'danger', bad_data: 'warning', unreviewed: 'neutral', gt_incorrect: 'warning',
-};
-const GT_ICON: Record<GtState, IconName> = {
-  match: 'check', gap_mismatch: 'x', count_mismatch: 'x', missing: 'circle-dashed', invalid: 'alert-triangle',
-  incorrect: 'alert-triangle',
-};
 const MOTION = 'transform 150ms ease-out';
 const MOTION_MS = 150;
 
@@ -61,7 +52,7 @@ const MOTION_MS = 150;
  */
 @Component({
   selector: 'app-review',
-  imports: [RouterLink, Icon, ReviewView],
+  imports: [RouterLink, Icon, ReviewView, CardInfo],
   templateUrl: './review.html',
   styleUrl: './review.css',
   host: {
@@ -130,6 +121,8 @@ export class Review {
     return !!s && showsSelectedPrelabel(s);
   });
   readonly sfPrelabel = computed(() => (this.sfShown() ? (this.session.current()?.selected ?? null) : null));
+  /** For the info line: the SF prelabel if the card draws it (undefined: it does not). */
+  readonly sfInfoInput = computed(() => (this.sfShown() ? this.sfPrelabel() : undefined));
   readonly proposals = computed<readonly PrelabelAxle[]>(() => this.sfPrelabel()?.axles ?? []);
   private readonly aggregateColors = computed(() => {
     const s = this.settings.colorSpec();
@@ -141,59 +134,11 @@ export class Review {
   });
   readonly overviewColors = computed(() => (this.shown().overviewDense ? this.frameColors() : this.aggregateColors()));
   readonly closeupColors = computed(() => (this.shown().closeupsDense ? this.frameColors() : this.aggregateColors()));
-  /** A note on the selected frames of the open item, for the info line. */
-  readonly framesNote = computed<{ text: string; tone: Tone; title: string } | null>(() => {
-    const c = this.clouds();
-    if (!c) return null;
-    if (c.framesError) {
-      return {
-        text: 'Selected frames failed', tone: 'warning',
-        title: `Loading selected_frames.pcd failed: ${c.framesError}. The views show the aggregate.`,
-      };
-    }
-    if (!c.frames) {
-      return { text: 'No selected frames', tone: 'neutral', title: 'This vehicle has no selected_frames.pcd: the views show the aggregate.' };
-    }
-    if (!c.frames.sameTransform) {
-      return {
-        text: 'Other transform', tone: 'warning',
-        title: 'selected_frames.pcd was made with another transform than the aggregate: the labels can be off by a few cm on its points.',
-      };
-    }
-    return null;
-  });
   /** Size of the close-up area (px), for its columns. */
   private readonly closeupsBox = signal<[number, number]>([0, 0]);
   readonly cols = computed(() => closeUpColumns(this.axles().length, ...this.closeupsBox()));
-  readonly summary = computed(() => {
-    const k = this.key();
-    return k === null ? null : (this.vehicles.all().find((v) => v.id === k) ?? this.session.current()?.summary ?? null);
-  });
-  readonly info = computed(() => {
-    const k = this.key();
-    const doc = this.doc();
-    if (k === null) return null;
-    const s = this.summary();
-    const regular = this.axles().filter((a) => a.type === 'axle').length;
-    const lift = this.axles().length - regular;
-    const gtState: GtState = this.gtMarked() ? 'incorrect' : this.gt().state;
-    const status = doc?.review.status ?? s?.review_status ?? 'unreviewed';
-    const cls = s ? classOf(s) : 'none';
-    return {
-      id: shortId(k),
-      day: splitKey(k).day,
-      cls: cls === 'none' ? (s?.vehicle_class ?? '') : CLASS_SHORT[cls],
-      axles: doc ? `${regular} axle${regular === 1 ? '' : 's'}${lift ? ` + ${lift} lift` : ''}` : '',
-      gt: doc ? { text: gtState === 'missing' ? 'No GT' : `GT ${GT_WORD[gtState].text.toLowerCase()}`, tone: GT_WORD[gtState].tone, icon: GT_ICON[gtState] } : null,
-      status: { text: REVIEW_STATUS_TEXT[status], tone: STATUS_TONE[status], icon: REVIEW_ICON[status] },
-      comment: doc?.review.comment ?? '',
-      stale: this.session.current()?.stale ?? false,
-      sf: doc ? this.sfInfo() : null,
-      skipped: this.skipInfo(),
-    };
-  });
   /** The open item was skipped before, in this scope or in others (null: never). */
-  private readonly skipInfo = computed<{ text: string; title: string } | null>(() => {
+  readonly skipInfo = computed<{ text: string; title: string } | null>(() => {
     const k = this.key();
     const s = this.scope();
     if (k === null || !s) return null;
@@ -206,31 +151,12 @@ export class Review {
     const text = here ? `Skipped ${here}× here${elsewhere.length ? ' + elsewhere' : ''}` : 'Skipped elsewhere';
     return { text, title: `Skipped in\n${lines.join('\n')}` };
   });
-  /** The selected-frames prelabel against the GT, and whether it is the prelabel in use. */
-  private readonly sfInfo = computed<{ text: string; tone: Tone; icon: IconName; title: string; inUse: boolean } | null>(() => {
-    const doc = this.doc();
-    if (!this.sfShown() || !doc) return null;
-    const sf = this.sfPrelabel();
-    if (!sf) {
-      const s = this.scope();
-      return {
-        text: 'No SF prelabel', tone: 'neutral', icon: 'circle-dashed', inUse: false,
-        title: s && usesSelectedPrelabel(s)
-          ? 'This vehicle has no selected-frames prelabel: only the other verdicts are open.'
-          : 'This vehicle has no selected-frames prelabel.',
-      };
-    }
-    const regular = sf.axles.filter((a) => a.type === 'axle');
-    const state = compareGt(doc.ground_truth?.axle_space ?? sf.ground_truth?.axle_space, regular.map((a) => a.y), this.app.config().gt_tolerance_m).state;
-    const lift = sf.axles.length - regular.length;
-    return {
-      text: state === 'missing' ? 'SF prelabel' : `SF GT ${GT_WORD[state].text.toLowerCase()}`,
-      tone: GT_WORD[state].tone,
-      icon: GT_ICON[state],
-      inUse: prelabelSourceOf(doc) === 'selected_frames',
-      title: `Selected-frames prelabel (SF1…, dashed): ${regular.length} axle${regular.length === 1 ? '' : 's'}${lift ? ` + ${lift} lift` : ''}`,
-    };
+  /** The scope's verdicts need the selected-frames prelabel. */
+  readonly sfNeeded = computed(() => {
+    const s = this.scope();
+    return !!s && usesSelectedPrelabel(s);
   });
+  readonly shortId = shortId;
 
   readonly total = computed(() => this.session.queue().length);
   readonly position = computed(() => Math.min(this.session.index() + 1, this.total()));

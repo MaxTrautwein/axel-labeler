@@ -82,6 +82,27 @@ export function snapToGt(
   });
 }
 
+/**
+ * A new axle at y. Without `radius`: the median of the other axles (else 0.5 m); without `z`: on the
+ * ground (z = radius). Its depth is the median of the others, else 0.35 m below the top `xTop` of the
+ * points (unknown: from 0 to 0.35 m).
+ */
+export function newAxleAt(
+  axles: readonly LabelAxle[],
+  y: number,
+  z: number | null,
+  radius: number | null,
+  type: AxleType,
+  xTop: number | null,
+): LabelAxle {
+  const r = radius ?? median(axles.map((a) => a.radius)) ?? DEFAULT_RADIUS;
+  const xMin = median(axles.map((a) => a.x_min));
+  const xMax = median(axles.map((a) => a.x_max));
+  const top = xTop ?? DEFAULT_DEPTH;
+  const [x0, x1] = xMin !== null && xMax !== null ? [xMin, xMax] : [top - DEFAULT_DEPTH, top];
+  return normalizeAxle({ type, y, z: z ?? r, radius: r, x_min: x0, x_max: x1, prelabel_index: null });
+}
+
 /** All axles moved along the vehicle by dy (a rigid shift, e.g. into an unselected frame). */
 export function shiftAxles(axles: EditAxle[], dy: number): EditAxle[] {
   return axles.map((a) => normalizeAxle({ ...a, y: a.y + dy }));
@@ -479,22 +500,8 @@ export class EditorStore {
     if (a) this.selectedKey.set(a.key);
   }
 
-  private defaultDepth(): [number, number] {
-    const axles = this.axles();
-    const xMin = median(axles.map((a) => a.x_min));
-    const xMax = median(axles.map((a) => a.x_max));
-    if (xMin !== null && xMax !== null) return [xMin, xMax];
-    const xTop = this.points()?.bounds.xMax ?? DEFAULT_DEPTH;
-    return [xTop - DEFAULT_DEPTH, xTop];
-  }
-
   private newAxle(y: number, z: number | null, radius: number | null, type: AxleType = 'axle'): EditAxle {
-    const r = radius ?? median(this.axles().map((a) => a.radius)) ?? DEFAULT_RADIUS;
-    const [xMin, xMax] = this.defaultDepth();
-    return normalizeAxle({
-      key: this.nextKey++, type, y, z: z ?? r, radius: r,
-      x_min: xMin, x_max: xMax, prelabel_index: null,
-    });
+    return { key: this.nextKey++, ...newAxleAt(this.axles(), y, z, radius, type, this.points()?.bounds.xMax ?? null) };
   }
 
   addAxle(y: number, z: number | null = null): void {

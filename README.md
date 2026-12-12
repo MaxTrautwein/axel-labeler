@@ -105,14 +105,14 @@ paths.
 authentication**, so only do this inside a secured network. The API port itself is never published;
 nginx proxies `/api`.
 
-**A phone** in that network opens `http://<address>:<PORT>/review`. Over USB it works without
-publishing anything:
+**A phone** in that network opens `http://<address>:<PORT>/review` (or `/edit`). Over USB it works
+without publishing anything:
 1. Turn on USB debugging on the phone.
 2. In Chrome on the PC, open `chrome://inspect` and, under *Port forwarding*, forward port 8080 to
    `localhost:8080`.
 3. On the phone, open `http://localhost:8080/review`.
 
-The review vibrates on each verdict where the phone allows it. Motion sensors (shake) and keeping
+The review vibrates on each verdict, and the edit on each save, where the phone allows it. Motion sensors (shake) and keeping
 the screen on would need HTTPS, so they are not used; set the phone's screen timeout instead.
 
 ## Workflow
@@ -202,7 +202,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    is written on its first save). The **PCD missing** chip shows them. The files stay on disk, and the
    export skips them.
 5. **Scoped review (phone).** **Review** in the top bar opens a view made for a phone that works on a
-   PC as well. It shows one vehicle at a time and offers two verdicts, one per side (or three).
+   PC as well. It shows one vehicle at a time and offers two verdicts, one per side (or three). Its
+   start page has two tabs: **Review** and **Edit** (see 6).
    - **Start.** Pick the scope, the vehicles and the gesture style.
      - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK*, *OK | SF prelabel + OK*,
        *Bad data | GT incorrect* and *Bad data | Not OK*.
@@ -271,7 +272,42 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      points and its selected frames).
 
    To use a phone, see [Exposing it on the network](#exposing-it-on-the-network).
-6. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, source,
+6. **Phone edit.** The **Edit** tab of the phone view (`/edit`) fixes the axles, one vehicle at a
+   time, with the same card as the review. It is made for a phone and works on a PC as well.
+   - **Start.** Pick what to fix; each scope has its own default vehicles, changed with the filter
+     chips and kept per browser (**Reset to default** brings them back).
+     - *Fix Not OK*: the axles are off as a whole, so a drag moves **all** axles together, along
+       the vehicle and up or down. By default it takes the **Not OK** vehicles whose GT is not
+       marked incorrect.
+     - *Fix bad GT*: the GT spacing is wrong, so a prelabel that depends on it placed the axles by
+       a wrong spacing. A drag moves **one** axle; add and delete axles as needed. By default it
+       takes the **Not OK** and **Unreviewed** vehicles with **GT incorrect**.
+   - **The card** shows the side view and one close-up per axle (as in the review), the GT guide
+     (not where the GT is marked incorrect) and the selected-frames prelabel (dashed) to compare
+     with. The info line shows the GT check of the axles as they are now and **Edited** while there
+     are unsaved changes. Without axles the side view fills the card.
+   - **Move: All | One** (`M`) switches what a drag moves; the scope only sets the start.
+   - **Gestures.** One finger edits, two fingers pan and zoom the view under them, and a double tap
+     fits it again.
+     - In a close-up, a drag anywhere moves its axle (or all of them). On the side view a drag
+       moves all axles, or with *One* the axle next to the finger; elsewhere it pans.
+     - A drag keeps to the direction it starts in (along the vehicle, or up and down), so a
+       sideways drag never changes the height. When it ends, the other close-ups centre on their
+       axles again.
+     - A tap selects an axle (its close-up gets a frame). **Add** (`+`), then a tap, places a
+       regular axle there, with the size of the others and its depth fitted on the points.
+     - The tool buttons act on the selected axle: delete, lift axle / regular axle, radius −1 cm /
+       +1 cm. The undo button (`Ctrl+Z`) takes the edits of this vehicle back one by one.
+     - On a PC the mouse drags like a finger, the right button pans, and the wheel zooms (keys:
+       see [Keyboard](#keyboard)).
+   - **Saving.** **Save + OK** writes the axles and marks them OK; **Save** writes them without a
+     verdict (*Unreviewed*, to look at again later). Both go on to the next vehicle and are saved
+     in the background, as the review's verdicts; **Undo save** takes the last save back (axles and
+     review). A GT mark stays. **Skip** and **Back** go on without saving. With unsaved changes,
+     they ask first, and so does leaving the edit.
+   - **Skips** are remembered per scope and per browser, apart from the review's: the queue takes
+     the vehicles skipped in the other scope first and those skipped in this one last.
+7. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, source,
    class, weight, speed, labels, axles, the GT value and state, the GT mark, whether the prelabel
    uses the GT, review, comment, times and flags. Source, weight (kg) and speed (km/h) are
    `data_source_identifier`, `total_weight` and `speed` of `<uuid>.transform.json`. Click a column
@@ -290,14 +326,14 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      Afterwards only the vehicles the edit failed on stay selected.
    - **CSV** / **JSON** (export) downloads the selected rows (or, without a selection, the rows shown)
      with all columns, for other tools.
-7. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
+8. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
    - `labels/<day>/` with copies of the label files of all days (frames under `labels/<day>/<uuid>/`)
 
    Only label files with one of the chosen review statuses (default OK) are exported; the
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
    the manifest lists them.
-8. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
+9. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
    new PCD, prelabel and label folders, and carry the old results over with an export:
    1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
    2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
@@ -358,6 +394,22 @@ In the scoped review (**Review**):
 | `Ctrl+Z`, `Backspace` | undo the last verdict |
 | `S` | the side view with the aggregate's points or with the selected frames |
 | `F`, `Esc` | fit the views, end the review |
+
+In the phone edit (**Edit**):
+
+| Key | Action |
+|---|---|
+| `←` `→`, `↑` `↓` | move the axles (*All*) or the selected one (*One*) by 1 cm (`Shift`: 10 cm) |
+| `[` `]` | radius of the selected axle −1 cm / +1 cm (`Shift`: 10 cm) |
+| `1`–`9` | select an axle |
+| `M` | Move: All / One |
+| `A`, `Del`, `T` | add (then click where), delete, lift axle / regular axle |
+| `Ctrl+Z`, `Ctrl+Shift+Z` | undo / redo an edit |
+| `Enter`, `Shift+Enter` | Save + OK, Save (no verdict) |
+| `PageDown`, `PageUp` | skip, back |
+| `Backspace` | undo the last save |
+| `S` | the side view with the aggregate's points or with the selected frames |
+| `F`, `Esc` | fit the views; cancel Add, or end the edit |
 
 ## CLI
 

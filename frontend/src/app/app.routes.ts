@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Routes } from '@angular/router';
+import { CanActivateFn, CanDeactivateFn, Routes } from '@angular/router';
 
 import { EditorStore } from './core/editor';
 import { Settings } from './settings/settings';
@@ -7,6 +7,8 @@ import { Workspace } from './workspace/workspace';
 
 /** Pending edits of the labeling view are saved first (navigation stops if that fails). */
 const saveEdits: CanActivateFn = () => inject(EditorStore).save();
+/** The phone edit asks before unsaved axle edits are left behind. */
+const keepDraft: CanDeactivateFn<{ canLeave(): Promise<boolean> }> = (c) => c.canLeave();
 
 export const routes: Routes = [
   { path: '', component: Workspace },
@@ -18,5 +20,11 @@ export const routes: Routes = [
   // the scoped review (phone view), loaded on demand
   { path: 'review', loadComponent: () => import('./review/review-start').then((m) => m.ReviewStart), canActivate: [saveEdits] },
   { path: 'review/run', loadComponent: () => import('./review/review').then((m) => m.Review), canActivate: [saveEdits] },
+  // the phone edit: fix the axles of a scope's vehicles, loaded on demand
+  { path: 'edit', loadComponent: () => import('./edit/edit-start').then((m) => m.EditStart), canActivate: [saveEdits] },
+  {
+    path: 'edit/run', loadComponent: () => import('./edit/edit').then((m) => m.Edit),
+    canActivate: [saveEdits], canDeactivate: [keepDraft],
+  },
   { path: '**', redirectTo: '' },
 ];

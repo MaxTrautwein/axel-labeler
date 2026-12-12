@@ -13,10 +13,10 @@ import { Viewport } from '../core/viewport';
 const REACH_M = 3;
 
 /**
- * Read-only side view (y against z) of the review card: the whole vehicle with its axles and the GT
- * guide, or (`focus`) the close-up of one axle with the neighbours' part veiled; both with the
- * selected-frames prelabel (`proposals`) if given. It handles no
- * input: the review screen drives it through zoomAt / panBy / fit, the same way in every gesture mode.
+ * Side view (y against z) of the phone cards: the whole vehicle with its axles and the GT guide, or
+ * (`focus`) the close-up of one axle with the neighbours' part veiled; both with the selected-frames
+ * prelabel (`proposals`) if given. It handles no input: the review and the edit screen drive it
+ * through zoomAt / panBy / fit and read positions with worldAt / clientAt.
  */
 @Component({
   selector: 'app-review-view',
@@ -39,6 +39,10 @@ export class ReviewView extends CanvasView {
   readonly proposals = input<readonly { y: number; z: number; radius: number }[]>([]);
   /** The index of the axle (in `axles`) this view is the close-up of; null: the whole vehicle. */
   readonly focus = input<number | null>(null);
+  /** The index of the selected axle (in `axles`; -1: none), highlighted. */
+  readonly selected = input(-1);
+  /** Changed axles do not refit the view (they are being edited); other points or focus still do. */
+  readonly holdFit = input(false);
 
   private readonly settings = inject(SettingsStore);
   private readonly vp = new Viewport();
@@ -46,23 +50,40 @@ export class ReviewView extends CanvasView {
   private fitScale = Infinity;
   /** Point indices by colour index (-1: no colouring), for the points this view draws. */
   private buckets: Map<number, number[]> | null = null;
+  /** Close-ups: the y of the axle the buckets were taken around. */
+  private bucketY = 0;
 
   constructor() {
     super();
-    // another item or axle: fit again
+    // another item or close-up: fit again
     effect(() => {
       this.points();
       this.colors();
-      this.axles();
       this.focus();
       untracked(() => {
         this.buckets = null;
         this.fit();
       });
     });
+    // other axles: fit again, or (held) only take the points around a close-up's axle again once it
+    // moved far, which is costly on a dense cloud
+    effect(() => {
+      const axles = this.axles();
+      untracked(() => {
+        if (!this.holdFit()) {
+          this.buckets = null;
+          this.fit();
+          return;
+        }
+        const f = this.focus();
+        if (f !== null && axles[f] && Math.abs(axles[f].y - this.bucketY) > REACH_M / 3) this.buckets = null;
+        this.requestDraw();
+      });
+    });
     effect(() => {
       this.guide();
       this.proposals();
+      this.selected();
       this.dense();
       this.settings.palette();
       this.settings.lut();
@@ -114,6 +135,24 @@ export class ReviewView extends CanvasView {
     this.requestDraw();
   }
 
+  /** The world point (y, z) under the screen point (clientX, clientY). */
+  worldAt(clientX: number, clientY: number): [number, number] {
+    const [px, py] = this.local({ clientX, clientY });
+    return this.vp.toWorld(px, py);
+  }
+
+  /** The screen point (client px) of the world point (y, z). */
+  clientAt(y: number, z: number): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    const [sx, sy] = this.vp.toScreen(y, z);
+    return [r.left + sx, r.top + sy];
+  }
+
+  /** CSS px per metre. */
+  pxPerM(): number {
+    return this.vp.scale;
+  }
+
   protected draw(ctx: CanvasRenderingContext2D): void {
     const pal = this.settings.palette();
     this.begin(ctx, pal.background);
@@ -131,11 +170,11 @@ export class ReviewView extends CanvasView {
     if (f === null) {
       drawGtGuide(ctx, this.vp, this.guide(), pal.gt);
       drawProposals(ctx, this.vp, this.proposals(), pal.sfPrelabel, pal.background, true);
-      drawAxles(ctx, this.vp, axles, pal);
+      drawAxles(ctx, this.vp, axles, pal, this.selected());
     } else {
       drawVeil(ctx, this.vp, axles.map((a) => a.y), f, pal, this.width, this.height);
       drawProposals(ctx, this.vp, this.proposals(), pal.sfPrelabel, pal.background, false);
-      drawCloseUpAxles(ctx, this.vp, axles, f, -1, pal, this.width);
+      drawCloseUpAxles(ctx, this.vp, axles, f, this.selected(), pal, this.width);
     }
   }
 
@@ -144,9 +183,10 @@ export class ReviewView extends CanvasView {
     const index = this.colors();
     const f = this.focus();
     const axle = f === null ? null : this.axles()[f];
+    if (axle) this.bucketY = axle.y;
     const m = new Map<number, number[]>();
     for (let i = 0; i < p.count; i++) {
-      if (axle && Math.abs(p.data[i * STRIDE + 1] - axle.y) > REACH_M) continue;
+      if (axle && Math.abs(p.data[i * STRIDE + 1] - this.bucketY) > REACH_M) continue;
       const b = index ? index[i] : -1;
       let list = m.get(b);
       if (!list) m.set(b, (list = []));
