@@ -50,6 +50,8 @@ export interface EditPrefs {
   scope: string;
   /** Per scope id: the vehicles last chosen for it, if they differ from its default. */
   filters: Record<string, VehicleFilter>;
+  /** A drag keeps to the direction it starts in (along the vehicle, or up and down). */
+  axisLock: boolean;
 }
 
 export const EDIT_PREFS_KEY = 'axel-labler.edit.v1';
@@ -63,11 +65,14 @@ export function parseEditPrefs(raw: unknown): EditPrefs {
   const filters: Record<string, VehicleFilter> = {};
   const raws = r['filters'] && typeof r['filters'] === 'object' ? (r['filters'] as Record<string, unknown>) : {};
   for (const [id, f] of Object.entries(raws)) if (findEditScope(id)) filters[id] = parseFilter(f);
-  return { scope, filters };
+  return { scope, filters, axisLock: r['axisLock'] === true };
 }
 
 export function serializeEditPrefs(p: EditPrefs): unknown {
-  return { scope: p.scope, filters: Object.fromEntries(Object.entries(p.filters).map(([id, f]) => [id, filterToParams(f)])) };
+  return {
+    scope: p.scope, filters: Object.fromEntries(Object.entries(p.filters).map(([id, f]) => [id, filterToParams(f)])),
+    axisLock: p.axisLock,
+  };
 }
 
 export function loadEditPrefs(): EditPrefs {
@@ -103,15 +108,22 @@ export function moveAxles(from: readonly EditAxle[], which: 'all' | number, dy: 
   return from.map((a) => (which === 'all' || a.key === which ? normalizeAxle({ ...a, y: a.y + dy, z: a.z + dz }) : a));
 }
 
-/** A drag keeps to one axis: `h` along the vehicle, `v` up and down. */
-export type Axis = 'h' | 'v';
-/** A drag moves nothing until it went this far (px); then its main direction is its axis. */
-export const LOCK_PX = 8;
+/** How a drag moves: `h` only along the vehicle, `v` only up and down, `free` both. */
+export type Axis = 'h' | 'v' | 'free';
+/**
+ * A drag moves nothing until it went this far (px), so a tap that jitters never moves an axle: a
+ * finger (touch, pen) jitters more than a mouse.
+ */
+export const DEAD_PX = { touch: 8, mouse: 3 };
 
-/** The axis of a drag that went (dx, dy) px so far (`lock`: the axis found before). */
-export function lockAxis(dx: number, dy: number, lock: Axis | null): Axis | null {
-  if (lock) return lock;
-  if (Math.hypot(dx, dy) < LOCK_PX) return null;
+/**
+ * The axis of a drag that went (dx, dy) px so far: null within `deadPx`, then (`keep`) its main
+ * direction, kept for the rest of the drag, or `free`. `axis`: the one found before.
+ */
+export function lockAxis(dx: number, dy: number, axis: Axis | null, keep: boolean, deadPx: number): Axis | null {
+  if (axis) return axis;
+  if (Math.hypot(dx, dy) < deadPx) return null;
+  if (!keep) return 'free';
   return Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v';
 }
 
@@ -199,9 +211,12 @@ export class EditDraft {
     if (a) this.patchSelected({ type: a.type === 'axle' ? 'lift_axle' : 'axle' });
   }
 
-  resize(dr: number): void {
-    const a = this.selected();
-    if (a) this.patchSelected({ radius: a.radius + dr });
+  /** Change the radius of all axles, or of the selected one, by dr. */
+  resize(which: 'all' | 'selected', dr: number): void {
+    const key = which === 'all' ? null : this.selectedKey();
+    if (which === 'selected' && key === null) return;
+    if (!this.axles().length) return;
+    this.commit(this.axles().map((a) => (key === null || a.key === key ? normalizeAxle({ ...a, radius: a.radius + dr }) : a)));
   }
 
   /** Change an axle without an undo step of its own (e.g. its depth fitted after adding it). */

@@ -52,6 +52,12 @@ export class ReviewView extends CanvasView {
   private buckets: Map<number, number[]> | null = null;
   /** Close-ups: the y of the axle the buckets were taken around. */
   private bucketY = 0;
+  /**
+   * The grid and the points, drawn once for the current view and blitted on every frame: moving
+   * axles redraws only the circles, not tens of thousands of points.
+   */
+  private readonly layer = document.createElement('canvas');
+  private layerDirty = true;
 
   constructor() {
     super();
@@ -76,18 +82,26 @@ export class ReviewView extends CanvasView {
           return;
         }
         const f = this.focus();
-        if (f !== null && axles[f] && Math.abs(axles[f].y - this.bucketY) > REACH_M / 3) this.buckets = null;
+        if (f !== null && axles[f] && Math.abs(axles[f].y - this.bucketY) > REACH_M / 3) {
+          this.buckets = null;
+          this.layerDirty = true;
+        }
         this.requestDraw();
       });
     });
+    // the look of the points
     effect(() => {
-      this.guide();
-      this.proposals();
-      this.selected();
       this.dense();
       this.settings.palette();
       this.settings.lut();
       this.settings.view();
+      this.redrawPoints();
+    });
+    // the overlays only
+    effect(() => {
+      this.guide();
+      this.proposals();
+      this.selected();
       this.requestDraw();
     });
   }
@@ -98,7 +112,16 @@ export class ReviewView extends CanvasView {
 
   /** Fit again on every size change (a phone turned round). */
   protected override onResize(): void {
+    this.layer.width = this.canvas.width;
+    this.layer.height = this.canvas.height;
+    this.layerDirty = true;
     this.fit();
+  }
+
+  /** Draw the points again (another view, colours or points), on the next frame. */
+  private redrawPoints(): void {
+    this.layerDirty = true;
+    this.requestDraw();
   }
 
   fit(): void {
@@ -113,10 +136,11 @@ export class ReviewView extends CanvasView {
       this.vp.fit(b.yMin - 0.4, b.yMax + 0.4, Math.min(0, b.zMin) - 0.3, b.zMax + 0.2, this.width, this.height, 8);
     } else {
       this.fitScale = Infinity;
+      this.redrawPoints();
       return;
     }
     this.fitScale = this.vp.scale;
-    this.requestDraw();
+    this.redrawPoints();
   }
 
   zoomedIn(): boolean {
@@ -127,12 +151,12 @@ export class ReviewView extends CanvasView {
   zoomAt(clientX: number, clientY: number, factor: number): void {
     const [px, py] = this.local({ clientX, clientY });
     this.vp.zoomAt(px, py, factor);
-    this.requestDraw();
+    this.redrawPoints();
   }
 
   panBy(dx: number, dy: number): void {
     this.vp.pan(dx, dy);
-    this.requestDraw();
+    this.redrawPoints();
   }
 
   /** The world point (y, z) under the screen point (clientX, clientY). */
@@ -153,7 +177,9 @@ export class ReviewView extends CanvasView {
     return this.vp.scale;
   }
 
-  protected draw(ctx: CanvasRenderingContext2D): void {
+  /** Background, grid and points into the layer. */
+  private renderLayer(): void {
+    const ctx = this.layer.getContext('2d')!;
     const pal = this.settings.palette();
     this.begin(ctx, pal.background);
     drawSideGrid(ctx, this.vp, this.width, this.height, pal);
@@ -165,6 +191,15 @@ export class ReviewView extends CanvasView {
       const size = this.dense() ? view.framePointSize : view.pointSize;
       drawPoints(ctx, this.vp, p.data, groups, pointPx(this.vp.scale, size), this.width, this.height);
     }
+    this.layerDirty = false;
+  }
+
+  protected draw(ctx: CanvasRenderingContext2D): void {
+    const pal = this.settings.palette();
+    if (this.layerDirty) this.renderLayer();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.layer, 0, 0);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const axles = this.axles();
     const f = this.focus();
     if (f === null) {

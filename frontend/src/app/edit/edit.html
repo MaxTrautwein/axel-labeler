@@ -32,7 +32,7 @@
   } @else {
     @if (key(); as k) {
       <app-card-info [key]="k" [doc]="doc()" [axles]="axles()" [clouds]="clouds()" [stale]="session.current()?.stale ?? false"
-        [sf]="sfPrelabel()" [skipped]="skipInfo()" [edited]="draft.dirty()" />
+        [skipped]="skipInfo()" [edited]="draft.dirty()" />
     }
     @if (error(); as err) {
       <div class="msg">
@@ -50,7 +50,7 @@
           @let c = shown();
           <div class="overview">
             <app-review-view [points]="c.overview" [dense]="c.overviewDense" [colors]="overviewColors()" [axles]="axles()" [guide]="guide()"
-              [proposals]="proposals()" [selected]="selectedIndex()" [holdFit]="true" />
+              [selected]="selectedIndex()" [holdFit]="true" />
             <div class="seg src" role="group" aria-label="Points of the side view"
               title="The side view with the aggregate's points or with the denser points of selected_frames.pcd (S)">
               <button type="button" [attr.aria-pressed]="sideShown() === 'aggregate'" (click)="setSidePoints('aggregate')">Aggregate</button>
@@ -62,7 +62,7 @@
           <div #closeups class="closeups" [style.--cols]="cols()">
             @for (a of axles(); track a.key) {
               <app-review-view [points]="c.closeups" [dense]="c.closeupsDense" [colors]="closeupColors()" [axles]="axles()" [focus]="$index"
-                [proposals]="proposals()" [selected]="selectedIndex()" [holdFit]="true" [class.sel]="$index === selectedIndex()" />
+                [selected]="selectedIndex()" [holdFit]="true" [class.sel]="$index === selectedIndex()" />
             }
           </div>
         </div>
@@ -92,10 +92,11 @@
   <button type="button" class="btn btn-outline-secondary ib" [disabled]="!selected()" (click)="draft.toggleType()"
     [attr.aria-label]="isLift() ? 'Make regular axle' : 'Make lift axle'" [title]="(isLift() ? 'Make regular axle' : 'Make lift axle') + ' (T)'">
     <app-icon [name]="isLift() ? 'arrow-down-to-line' : 'arrow-up-from-line'" /></button>
-  <button type="button" class="btn btn-outline-secondary ib txt" [disabled]="!selected()" (click)="draft.resize(-0.01)"
-    aria-label="Radius 1 cm smaller" title="Radius 1 cm smaller ([)">r−</button>
-  <button type="button" class="btn btn-outline-secondary ib txt" [disabled]="!selected()" (click)="draft.resize(0.01)"
-    aria-label="Radius 1 cm larger" title="Radius 1 cm larger (])">r+</button>
+  @let which = mode() === 'all' ? 'all axles' : 'the selected axle';
+  <button type="button" class="btn btn-outline-secondary ib txt" [disabled]="!canResize()" (click)="resize(-0.01)"
+    [attr.aria-label]="'Radius of ' + which + ' 1 cm smaller'" [title]="'Radius of ' + which + ' 1 cm smaller ([)'">r−</button>
+  <button type="button" class="btn btn-outline-secondary ib txt" [disabled]="!canResize()" (click)="resize(0.01)"
+    [attr.aria-label]="'Radius of ' + which + ' 1 cm larger'" [title]="'Radius of ' + which + ' 1 cm larger (])'">r+</button>
   <button type="button" class="btn btn-outline-secondary ib undo-edit" [disabled]="!draft.canUndo()" (click)="undoEdit()"
     aria-label="Undo the last edit" title="Undo the last edit (Ctrl+Z)"><app-icon name="undo" /></button>
 </div>

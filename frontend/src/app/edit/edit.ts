@@ -6,7 +6,7 @@ import { AppState } from '../core/app-state';
 import { colorize } from '../core/colors';
 import { ConfirmService } from '../core/dialog';
 import {
-  Axis, EditDraft, EditScope, EditSession, MoveMode, editSignature, findEditScope, loadVibrate, lockAxis,
+  Axis, DEAD_PX, EditDraft, EditScope, EditSession, MoveMode, editSignature, findEditScope, loadEditPrefs, loadVibrate, lockAxis,
 } from '../core/edit';
 import { EditorStore } from '../core/editor';
 import { PointerTracker } from '../core/gestures';
@@ -30,7 +30,7 @@ const NUDGE_M = 0.01;
 
 /** What the pointers do: edit the axles, pan a view (one pointer), or pinch and pan it (two). */
 type Gesture =
-  | { kind: 'move'; view: ReviewView; which: 'all' | number; lock: Axis | null; scale: number }
+  | { kind: 'move'; view: ReviewView; which: 'all' | number; axis: Axis | null; dead: number; scale: number }
   | { kind: 'pan'; view: ReviewView }
   | { kind: 'pinch'; view: ReviewView }
   | { kind: 'none'; view: ReviewView | null };
@@ -74,6 +74,8 @@ export class Edit {
   /** The queue is set up. */
   readonly ready = signal(false);
   private readonly vibrate = loadVibrate();
+  /** A drag keeps to the direction it starts in (an option of the start page). */
+  private readonly axisLock = loadEditPrefs().axisLock;
 
   private readonly views = viewChildren(ReviewView);
   private readonly closeups = viewChild<ElementRef<HTMLElement>>('closeups');
@@ -106,8 +108,6 @@ export class Edit {
   );
   /** No GT guide where the GT is marked incorrect. */
   readonly guide = computed(() => (this.doc()?.ground_truth_incorrect ? null : gtGuideFront(this.axles(), this.gt().values)));
-  readonly sfPrelabel = computed(() => this.session.current()?.selected ?? null);
-  readonly proposals = computed(() => this.sfPrelabel()?.axles ?? []);
   private readonly aggregateColors = computed(() => {
     const s = this.settings.colorSpec();
     return colorize(this.clouds()?.aggregate ?? null, s.colorBy, s.scale).index;
@@ -254,6 +254,14 @@ export class Edit {
     this.mode.set(m);
   }
 
+  /** The radius of all axles (Move: All) or of the selected one changes by dr. */
+  resize(dr: number): void {
+    this.draft.resize(this.mode() === 'all' ? 'all' : 'selected', dr);
+  }
+
+  /** The radius buttons work: on all axles (Move: All), or on the selected one. */
+  readonly canResize = computed(() => (this.mode() === 'all' ? this.axles().length > 0 : this.selected() !== null));
+
   toggleAdd(): void {
     this.adding.update((a) => !a && this.doc() !== null);
   }
@@ -350,7 +358,8 @@ export class Edit {
         this.draft.begin();
         // moving one axle selects it, as in the labeling view
         if (which !== 'all') this.draft.select(which);
-        this.gesture = { kind: 'move', view, which, lock: null, scale: view.pxPerM() };
+        const dead = e.pointerType === 'mouse' ? DEAD_PX.mouse : DEAD_PX.touch;
+        this.gesture = { kind: 'move', view, which, axis: null, dead, scale: view.pxPerM() };
       }
     }
   }
@@ -365,8 +374,8 @@ export class Edit {
     } else if (g.kind === 'pan') {
       g.view.panBy(m.stepX, m.stepY);
     } else {
-      g.lock = lockAxis(m.dx, m.dy, g.lock);
-      if (g.lock) this.draft.moveFrom(g.which, g.lock === 'h' ? m.dx / g.scale : 0, g.lock === 'v' ? -m.dy / g.scale : 0);
+      g.axis = lockAxis(m.dx, m.dy, g.axis, this.axisLock, g.dead);
+      if (g.axis) this.draft.moveFrom(g.which, g.axis !== 'v' ? m.dx / g.scale : 0, g.axis !== 'h' ? -m.dy / g.scale : 0);
     }
   }
 
@@ -378,7 +387,7 @@ export class Edit {
     if (g.kind === 'move') {
       this.draft.end(true);
       // it moved the axles: the other close-ups follow them
-      if (g.lock) this.fitCloseups(g.view);
+      if (g.axis) this.fitCloseups(g.view);
     }
     if (!g.view || end.multi) return;
     if (end.doubleTap) {
@@ -470,7 +479,7 @@ export class Edit {
     } else if (k === 'Delete') {
       this.draft.deleteSelected();
     } else if (k === '[' || k === ']' || k === '{' || k === '}') {
-      this.draft.resize((k === '[' || k === '{' ? -1 : 1) * step);
+      this.resize((k === '[' || k === '{' ? -1 : 1) * step);
     } else if (/^[1-9]$/.test(k)) {
       const a = this.axles()[Number(k) - 1];
       if (a) this.draft.select(a.key);

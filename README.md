@@ -282,22 +282,24 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      - *Fix bad GT*: the GT spacing is wrong, so a prelabel that depends on it placed the axles by
        a wrong spacing. A drag moves **one** axle; add and delete axles as needed. By default it
        takes the **Not OK** and **Unreviewed** vehicles with **GT incorrect**.
-   - **The card** shows the side view and one close-up per axle (as in the review), the GT guide
-     (not where the GT is marked incorrect) and the selected-frames prelabel (dashed) to compare
-     with. The info line shows the GT check of the axles as they are now and **Edited** while there
-     are unsaved changes. Without axles the side view fills the card.
+   - **The card** shows the side view and one close-up per axle (as in the review) with the axles
+     you edit and the GT guide (not where the GT is marked incorrect); the selected-frames prelabel
+     is not drawn here. The info line shows the GT check of the axles as they are now and **Edited**
+     while there are unsaved changes. Without axles the side view fills the card.
    - **Move: All | One** (`M`) switches what a drag moves; the scope only sets the start.
    - **Gestures.** One finger edits, two fingers pan and zoom the view under them, and a double tap
      fits it again.
      - In a close-up, a drag anywhere moves its axle (or all of them). On the side view a drag
        moves all axles, or with *One* the axle next to the finger; elsewhere it pans.
-     - A drag keeps to the direction it starts in (along the vehicle, or up and down), so a
-       sideways drag never changes the height. When it ends, the other close-ups centre on their
-       axles again.
+     - A drag moves the axles freely, after a few pixels (so a tap never moves one). With **Keep a
+       drag to one direction** (start page, kept per browser) it keeps to the direction it starts
+       in, along the vehicle or up and down, so a sideways drag never changes the height. When a
+       drag ends, the other close-ups centre on their axles again.
      - A tap selects an axle (its close-up gets a frame). **Add** (`+`), then a tap, places a
        regular axle there, with the size of the others and its depth fitted on the points.
      - The tool buttons act on the selected axle: delete, lift axle / regular axle, radius −1 cm /
-       +1 cm. The undo button (`Ctrl+Z`) takes the edits of this vehicle back one by one.
+       +1 cm. With *All* the radius buttons change all axles. The undo button (`Ctrl+Z`) takes the
+       edits of this vehicle back one by one.
      - On a PC the mouse drags like a finger, the right button pans, and the wheel zooms (keys:
        see [Keyboard](#keyboard)).
    - **Saving.** **Save + OK** writes the axles and marks them OK; **Save** writes them without a
@@ -400,7 +402,7 @@ In the phone edit (**Edit**):
 | Key | Action |
 |---|---|
 | `←` `→`, `↑` `↓` | move the axles (*All*) or the selected one (*One*) by 1 cm (`Shift`: 10 cm) |
-| `[` `]` | radius of the selected axle −1 cm / +1 cm (`Shift`: 10 cm) |
+| `[` `]` | radius of all axles (*All*) or of the selected one (*One*) −1 cm / +1 cm (`Shift`: 10 cm) |
 | `1`–`9` | select an axle |
 | `M` | Move: All / One |
 | `A`, `Del`, `T` | add (then click where), delete, lift axle / regular axle |

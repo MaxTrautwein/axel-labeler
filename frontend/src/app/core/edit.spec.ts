@@ -1,7 +1,7 @@
 import {
   EDIT_SCOPES,
   EditDraft,
-  LOCK_PX,
+  DEAD_PX,
   findEditScope,
   lockAxis,
   moveAxles,
@@ -32,13 +32,15 @@ describe('edit scopes', () => {
   });
 
   it('keep the prefs of known scopes only', () => {
-    expect(parseEditPrefs(null)).toEqual({ scope: EDIT_SCOPES[0].id, filters: {} });
+    expect(parseEditPrefs(null)).toEqual({ scope: EDIT_SCOPES[0].id, filters: {}, axisLock: false });
+    expect(parseEditPrefs({ axisLock: 'yes' }).axisLock).toBe(false);
     const raw = { scope: 'gone', filters: { 'fix-bad-gt': { review: 'not_ok', gt: 'incorrect,bogus' }, gone: { review: 'ok' } } };
     const p = parseEditPrefs(raw);
     expect(p.scope).toBe('fix-not-ok');
     expect(Object.keys(p.filters)).toEqual(['fix-bad-gt']);
     expect(p.filters['fix-bad-gt']).toEqual({ ...EMPTY_FILTER, review: ['not_ok'], gt: ['incorrect'] });
-    expect(parseEditPrefs(JSON.parse(JSON.stringify(serializeEditPrefs({ ...p, scope: 'fix-bad-gt' }))))).toEqual({ ...p, scope: 'fix-bad-gt' });
+    const q = { ...p, scope: 'fix-bad-gt', axisLock: true };
+    expect(parseEditPrefs(JSON.parse(JSON.stringify(serializeEditPrefs(q))))).toEqual(q);
   });
 });
 
@@ -50,11 +52,15 @@ describe('axle moves', () => {
     expect(moveAxles(from, 'all', 0, -5).every((a) => a.z === 0.01)).toBe(true);
   });
 
-  it('keeps a drag to the axis it starts along', () => {
-    expect(lockAxis(LOCK_PX - 1, 0, null)).toBeNull();
-    expect(lockAxis(LOCK_PX, 3, null)).toBe('h');
-    expect(lockAxis(2, -LOCK_PX, null)).toBe('v');
-    expect(lockAxis(0, 50, 'h')).toBe('h');
+  it('moves nothing within the dead zone, then freely or (kept) along the axis it starts in', () => {
+    const touch = DEAD_PX.touch;
+    expect(lockAxis(touch - 1, 0, null, false, touch)).toBeNull();
+    expect(lockAxis(touch, 3, null, false, touch)).toBe('free');
+    expect(lockAxis(DEAD_PX.mouse, 0, null, false, DEAD_PX.mouse)).toBe('free');
+    expect(lockAxis(touch, 3, null, true, touch)).toBe('h');
+    expect(lockAxis(2, -touch, null, true, touch)).toBe('v');
+    expect(lockAxis(0, 50, 'h', true, touch)).toBe('h');
+    expect(lockAxis(0, 50, 'free', true, touch)).toBe('free');
   });
 
   it('gives a new axle the median size and depth of the others, else defaults', () => {
@@ -102,7 +108,7 @@ describe('EditDraft', () => {
     expect(d.selectedKey()).toBe(added.key);
     expect(d.sorted().map((a) => a.y)).toEqual([5, 3, 1]);
     d.patch(added.key, { x_min: 0, x_max: 0.2 });
-    d.resize(0.02);
+    d.resize('selected', 0.02);
     d.nudge('selected', -0.5, 0);
     expect(d.selected()).toMatchObject({ y: 2.5, radius: 0.52, x_min: 0, x_max: 0.2 });
     d.toggleType();
@@ -115,5 +121,18 @@ describe('EditDraft', () => {
     // undo goes back step by step (to before the nudge); the depth fit was no step of its own
     for (let i = 0; i < 4; i++) d.undo();
     expect(d.axles().find((a) => a.key === added.key)).toMatchObject({ type: 'axle', y: 3, radius: 0.52, x_min: 0, x_max: 0.2 });
+  });
+
+  it('changes the radius of all axles in one undo step, not below the minimum', () => {
+    const d = new EditDraft();
+    d.reset([axle(5, { radius: 0.06 }), axle(1, { radius: 0.5 })]);
+    d.resize('selected', 0.1); // nothing selected
+    expect(d.canUndo()).toBe(false);
+    d.resize('all', -0.02);
+    expect(d.sorted().map((a) => a.radius)).toEqual([0.05, 0.48]);
+    expect(d.sorted().map((a) => a.z)).toEqual([0.5, 0.5]);
+    d.undo();
+    expect(d.sorted().map((a) => a.radius)).toEqual([0.06, 0.5]);
+    expect(d.canUndo()).toBe(false);
   });
 });

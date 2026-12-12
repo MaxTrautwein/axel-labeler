@@ -59,7 +59,10 @@ import { PhoneTabs } from '../review/phone-tabs';
           imports its prelabel, as in the labeling view.</p>
       </section>
 
-      <section aria-label="Feedback">
+      <section aria-label="Options">
+        <label class="check"><input type="checkbox" [checked]="axisLock()" (change)="axisLock.set($any($event.target).checked)" />
+          <span>Keep a drag to one direction<br /><span class="muted small">Along the vehicle, or up and down: whichever the
+            drag starts in. Off: a drag moves the axles freely.</span></span></label>
         <label class="check"><input type="checkbox" [checked]="vibrate()" (change)="setVibrate($any($event.target).checked)" />
           Vibrate on each save</label>
       </section>
@@ -96,7 +99,9 @@ import { PhoneTabs } from '../review/phone-tabs';
     .opt input { margin-top: 4px; }
     .skips { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .skips p { margin: 0; }
-    .check { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+    .check { display: flex; align-items: center; gap: 12px; min-height: 40px; margin: 0; }
+    .check:has(br) { align-items: flex-start; }
+    .check:has(br) input { margin-top: 4px; }
     .foot {
       flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px;
       padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--bg-raised);
@@ -117,6 +122,7 @@ export class EditStart {
   /** Per scope id: the vehicles chosen for it, where they differ from its default. */
   private readonly tuned = signal<Record<string, VehicleFilter>>(this.prefs.filters);
   readonly vibrate = signal(loadVibrate());
+  readonly axisLock = signal(this.prefs.axisLock);
 
   readonly scope = computed<EditScope>(() => findEditScope(this.scopeId()) ?? EDIT_SCOPES[0]);
   readonly filter = computed(() => scopeFilter(this.scope(), this.tuned()));
@@ -143,7 +149,7 @@ export class EditStart {
   constructor() {
     // the counts should be current (others may have edited meanwhile)
     void this.vehicles.refresh();
-    effect(() => saveEditPrefs({ scope: this.scopeId(), filters: this.tuned() }));
+    effect(() => saveEditPrefs({ scope: this.scopeId(), filters: this.tuned(), axisLock: this.axisLock() }));
   }
 
   /** The vehicles of the chosen scope; back at its default, nothing is kept. */
