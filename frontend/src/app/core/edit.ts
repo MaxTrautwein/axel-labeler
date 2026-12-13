@@ -3,7 +3,7 @@ import { Injectable, computed, signal } from '@angular/core';
 
 import { newAxleAt, normalizeAxle, stripKey } from './editor';
 import { History } from './history';
-import { EditAxle, LabelAxle } from './models';
+import { EditAxle, LabelAxle, VehicleSummary } from './models';
 import { CardSession, loadReviewPrefs, parseFilter, sameAxles, saveReviewPrefs } from './review';
 import { EMPTY_FILTER, VehicleFilter, filterToParams } from './vehicles';
 
@@ -260,6 +260,32 @@ export class EditDraft {
   }
 }
 
+// --- bad data ----------------------------------------------------------------------------------
+
+/**
+ * The reasons offered for Bad data: the parts (between `;`) of the comments of the Bad data vehicles,
+ * the most used first (then A–Z), at most `limit`. The same text in another case counts as one, with
+ * its spelling seen first.
+ */
+export function badDataReasons(list: readonly VehicleSummary[], limit = 6): string[] {
+  const seen = new Map<string, { text: string; n: number }>();
+  for (const v of list) {
+    if (v.review_status !== 'bad_data') continue;
+    for (const part of v.review_comment.split(';')) {
+      const text = part.trim();
+      if (!text) continue;
+      const k = text.toLowerCase();
+      const e = seen.get(k);
+      if (e) e.n++;
+      else seen.set(k, { text, n: 1 });
+    }
+  }
+  return [...seen.values()]
+    .sort((a, b) => b.n - a.n || a.text.localeCompare(b.text))
+    .slice(0, limit)
+    .map((e) => e.text);
+}
+
 // --- the session -------------------------------------------------------------------------------
 
 /** The phone edit: the queue of a scope; a save writes the edited axles, with OK or without a verdict. */
@@ -272,5 +298,13 @@ export class EditSession extends CardSession<EditScope> {
   /** Save the axles of the open item and move on: marked OK, or (`ok` false) unreviewed. */
   save(axles: LabelAxle[], ok: boolean): void {
     this.decide({ status: ok ? 'ok' : 'unreviewed', comment: '' }, axles, ok ? 'Edit + OK' : 'Edit');
+  }
+
+  /**
+   * Mark the open item Bad data, its comment added to the one there is, and move on. `axles`: the
+   * edited axles, saved with it (null: the loaded ones stay).
+   */
+  markBad(axles: LabelAxle[] | null, comment: string): void {
+    this.decide({ status: 'bad_data', comment }, axles);
   }
 }

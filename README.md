@@ -291,7 +291,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    - **Gestures.** One finger edits, two fingers pan and zoom the view under them, and a double tap
      fits it again.
      - In a close-up, a drag anywhere moves its axle (or all of them). On the side view a drag
-       moves all axles, or with *One* the axle next to the finger; elsewhere it pans.
+       that starts at an axle moves all axles (*All*) or that axle (*One*); elsewhere it pans, so a
+       pinch never drags the axles.
      - A drag moves the axles freely, after a few pixels (so a tap never moves one). With **Keep a
        drag to one direction** (start page, kept per browser) it keeps to the direction it starts
        in, along the vehicle or up and down, so a sideways drag never changes the height. When a
@@ -307,7 +308,12 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      verdict (*Unreviewed*, to look at again later). Both go on to the next vehicle and are saved
      in the background, as the review's verdicts; **Undo save** takes the last save back (axles and
      review). A GT mark stays. **Skip** and **Back** go on without saving. With unsaved changes,
-     they ask first, and so does leaving the edit.
+     they ask first, and so does leaving the edit. A save counts only once the vehicle has been
+     shown for a moment, so the second tap of a double tap never saves the next one unseen.
+   - **Bad data** (the warning button at the top right, `B`) marks the vehicle *Bad data* with a
+     comment: tap one of the reasons used before on Bad data vehicles (the most used first), or
+     type one. It is added to the comment there is, the edited axles are saved with it, and it goes
+     on to the next vehicle, with **Undo save** as for the other saves.
    - **Skips** are remembered per scope and per browser, apart from the review's: the queue takes
      the vehicles skipped in the other scope first and those skipped in this one last.
 7. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, source,
@@ -409,6 +415,7 @@ In the phone edit (**Edit**):
 | `A`, `Del`, `T` | add (then click where), delete, lift axle / regular axle |
 | `Ctrl+Z`, `Ctrl+Shift+Z` | undo / redo an edit |
 | `Enter`, `Shift+Enter` | Save + OK, Save (no verdict) |
+| `B` | Bad data (with a comment) |
 | `PageDown`, `PageUp` | skip, back |
 | `Backspace` | undo the last save |
 | `S` | the side view with the aggregate's points or with the selected frames |

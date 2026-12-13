@@ -2,6 +2,7 @@ import {
   EDIT_SCOPES,
   EditDraft,
   DEAD_PX,
+  badDataReasons,
   findEditScope,
   lockAxis,
   moveAxles,
@@ -9,7 +10,7 @@ import {
   serializeEditPrefs,
 } from './edit';
 import { newAxleAt } from './editor';
-import { EditAxle, LabelAxle } from './models';
+import { EditAxle, LabelAxle, VehicleSummary } from './models';
 import { EMPTY_FILTER, matches } from './vehicles';
 
 const axle = (y: number, extra: Partial<LabelAxle> = {}): LabelAxle => ({
@@ -134,5 +135,28 @@ describe('EditDraft', () => {
     d.undo();
     expect(d.sorted().map((a) => a.radius)).toEqual([0.06, 0.5]);
     expect(d.canUndo()).toBe(false);
+  });
+});
+
+describe('badDataReasons', () => {
+  const v = (review_status: VehicleSummary['review_status'], review_comment: string) =>
+    ({ review_status, review_comment }) as VehicleSummary;
+
+  it('take the parts of the Bad data comments, the most used first, then A–Z', () => {
+    const list = [
+      v('bad_data', 'Smeared; two vehicles'),
+      v('bad_data', 'smeared'),
+      v('bad_data', ' Few points ;; '),
+      v('not_ok', 'Axles off'),
+      v('ok', 'smeared'),
+      v('bad_data', ''),
+    ];
+    expect(badDataReasons(list)).toEqual(['Smeared', 'Few points', 'two vehicles']);
+  });
+
+  it('give at most `limit`', () => {
+    const list = ['a', 'b', 'c', 'b'].map((c) => v('bad_data', c));
+    expect(badDataReasons(list, 2)).toEqual(['b', 'a']);
+    expect(badDataReasons([])).toEqual([]);
   });
 });

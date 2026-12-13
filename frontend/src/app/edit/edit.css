@@ -21,6 +21,9 @@
 .bar { height: 4px; border-radius: 2px; background: var(--bg-hover); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); }
 .head .task-status { flex: 0 1 auto; max-width: 40%; }
+/* Bad data: rare, so at the far end from Save + OK; the warning tone on icon and word only */
+.head .bad { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.head .bad:not(:disabled) { --bs-btn-color: var(--warn); --bs-btn-hover-color: var(--warn); --bs-btn-active-color: var(--warn); }
 
 .card {
   grid-area: card; position: relative; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px;
@@ -98,11 +101,13 @@
   .actions { flex-direction: column; margin-top: 0; width: clamp(104px, 12vw, 168px); }
   .nav { width: auto; }
   .nt { display: inline; }
+  .head .bad { width: auto; padding: 0 12px; }
   .save.ok { flex-direction: column; flex: 1; max-height: 240px; margin-top: auto; }
 }
 /* a phone on its side: little height */
 @media (orientation: landscape) and (max-height: 500px) {
   .head { padding-bottom: 4px; }
+  .head .btn { min-height: 36px; }
   .last { margin-top: 4px; min-height: 36px; }
   .last .btn { min-height: 36px; }
   .tools { gap: 2px; }

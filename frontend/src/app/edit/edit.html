@@ -13,6 +13,10 @@
   @if (app.status(); as st) {
     <span class="task-status" [title]="st.text"><span class="spinner" aria-hidden="true"></span><span class="task-text">{{ st.text }}</span></span>
   }
+  <button type="button" class="btn btn-outline-secondary ib bad" [disabled]="!session.current()" (click)="openBad()"
+    aria-label="Mark as bad data" title="Mark as bad data: the input data is bad, not the labels (B)">
+    <app-icon name="alert-triangle" /><span class="nt">Bad data…</span>
+  </button>
 </header>
 
 <section class="card" aria-label="Vehicle">
@@ -124,8 +128,12 @@
     aria-label="Back" title="Back to the previous vehicle (Page Up)"><app-icon name="chevron-left" /><span class="nt">Back</span></button>
   <button type="button" class="btn btn-outline-secondary nav" [disabled]="session.done()" (click)="leave('skip')"
     aria-label="Skip" title="Skip to the next vehicle without saving (Page Down)"><span class="nt">Skip</span><app-icon name="chevron-right" /></button>
-  <button type="button" class="btn btn-outline-secondary save" [disabled]="!session.current() || !draft.dirty()" (click)="save(false)"
+  <button type="button" class="btn btn-outline-secondary save" [disabled]="!session.current() || loading() || !draft.dirty()" (click)="save(false)"
     title="Save the axles without a verdict: the vehicle becomes Unreviewed (Shift+Enter)">Save</button>
-  <button type="button" class="btn btn-primary save ok" [disabled]="!session.current()" (click)="save(true)"
+  <button type="button" class="btn btn-primary save ok" [disabled]="!session.current() || loading()" (click)="save(true)"
     title="Save the axles and mark them OK (Enter)"><app-icon name="check" [stroke]="2.5" />Save + OK</button>
 </div>
+
+@if (badOpen() && key(); as k) {
+  <app-bad-data-dialog [vehicle]="shortId(k)" [reasons]="reasons()" [edited]="draft.dirty()" (save)="markBad($event)" (close)="badOpen.set(false)" />
+}

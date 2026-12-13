@@ -31,8 +31,8 @@ import { PhoneTabs } from '../review/phone-tabs';
           }
         </div>
         <p class="muted small">The scope sets how the axles move at first; the card can switch between moving all of them
-          and one. Each vehicle ends with <b>Save + OK</b>, <b>Save</b> (the edits without a verdict: Unreviewed) or
-          <b>Skip</b>.</p>
+          and one. Each vehicle ends with <b>Save + OK</b>, <b>Save</b> (the edits without a verdict: Unreviewed),
+          <b>Bad data</b> (with a comment) or <b>Skip</b>.</p>
       </section>
 
       <section aria-labelledby="es-vehicles">

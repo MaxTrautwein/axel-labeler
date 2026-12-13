@@ -6,7 +6,8 @@ import { AppState } from '../core/app-state';
 import { colorize } from '../core/colors';
 import { ConfirmService } from '../core/dialog';
 import {
-  Axis, DEAD_PX, EditDraft, EditScope, EditSession, MoveMode, editSignature, findEditScope, loadEditPrefs, loadVibrate, lockAxis,
+  Axis, DEAD_PX, EditDraft, EditScope, EditSession, MoveMode, badDataReasons, editSignature, findEditScope, loadEditPrefs, loadVibrate,
+  lockAxis,
 } from '../core/edit';
 import { EditorStore } from '../core/editor';
 import { PointerTracker } from '../core/gestures';
@@ -22,11 +23,14 @@ import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
 import { CardInfo } from '../review/card-info';
 import { ReviewView } from '../review/review-view';
+import { BadDataDialog } from './bad-data-dialog';
 
-/** On the side view (move One), a drag starting this close to an axle's rim (px) moves it. */
+/** On the side view a drag starting this close to an axle's rim (px) moves it (or all); elsewhere it pans. */
 const REACH_PX = 32;
 /** Nudges by key (m); with Shift ten times as much. */
 const NUDGE_M = 0.01;
+/** A save counts once the open vehicle has been shown this long (ms): a double tap never saves the next one unseen. */
+const SAVE_GUARD_MS = 600;
 
 /** What the pointers do: edit the axles, pan a view (one pointer), or pinch and pan it (two). */
 type Gesture =
@@ -40,13 +44,14 @@ type Gesture =
  * axle). One finger edits, two fingers pan and zoom the view under them, a double tap fits it.
  *
  * In a close-up any drag moves its axle (Move: One) or all axles (Move: All); on the side view a drag
- * moves all axles (All) or the axle next to it (One; elsewhere it pans). A drag keeps to the axis it
- * starts along. The edits are a draft with its own undo until **Save + OK** or **Save** writes them
- * (in the background, as the review's verdicts, with undo of the save).
+ * that starts at an axle moves all axles (All) or that axle (One), elsewhere it pans (so a pinch that
+ * starts with one finger does not drag the axles). A drag keeps to the axis it starts along. The
+ * edits are a draft with its own undo until **Save + OK**, **Save** or **Bad data** writes them (in
+ * the background, as the review's verdicts, with undo of the save).
  */
 @Component({
   selector: 'app-edit',
-  imports: [RouterLink, Icon, ReviewView, CardInfo],
+  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog],
   templateUrl: './edit.html',
   styleUrl: './edit.css',
   host: {
@@ -72,6 +77,8 @@ export class Edit {
   private defaultMode: MoveMode = 'all';
   /** Add is armed: the next tap on a view places a new axle there. */
   readonly adding = signal(false);
+  /** The Bad data dialog is open. */
+  readonly badOpen = signal(false);
   readonly sidePoints = signal<SidePoints>(loadReviewPrefs().sidePoints);
   /** The queue is set up. */
   readonly ready = signal(false);
@@ -138,11 +145,16 @@ export class Edit {
   readonly position = computed(() => Math.min(this.session.index() + 1, this.total()));
   readonly percent = computed(() => (this.total() ? (100 * this.session.index()) / this.total() : 0));
   readonly isLift = computed(() => this.selected()?.type === 'lift_axle');
+  /** The reasons the Bad data dialog offers: those used before. */
+  readonly reasons = computed(() => badDataReasons(this.vehicles.all()));
   readonly shortId = shortId;
 
   /** The vehicle and the label file the draft was taken from. */
   private draftKey: string | null = null;
   private draftDoc: AxelLabels | null = null;
+  /** The vehicle last shown whole (its label file and points), and since when (performance.now). */
+  private shownKey: string | null = null;
+  private shownAt = 0;
 
   constructor() {
     const q = this.route.snapshot.queryParamMap;
@@ -182,8 +194,20 @@ export class Edit {
         if (other || !this.draft.dirty()) this.draft.reset(doc?.axles ?? []);
         if (other) {
           this.adding.set(false);
+          this.badOpen.set(false);
           this.mode.set(this.defaultMode);
         }
+      });
+    });
+
+    // when the open vehicle is shown whole (see save)
+    effect(() => {
+      const key = this.key();
+      if (key === null || this.loading() || this.error()) return;
+      untracked(() => {
+        if (key === this.shownKey) return;
+        this.shownKey = key;
+        this.shownAt = performance.now();
       });
     });
 
@@ -213,10 +237,30 @@ export class Edit {
 
   // --- actions ---------------------------------------------------------------------------------
 
-  /** Save the draft: with OK, or (`ok` false) without a verdict; then the next vehicle. */
+  /**
+   * Save the draft: with OK, or (`ok` false) without a verdict; then the next vehicle. Only once the
+   * vehicle has been shown for SAVE_GUARD_MS, so the second tap of a double tap does not save the next.
+   */
   save(ok: boolean): void {
-    if (!this.session.current() || (!ok && !this.draft.dirty())) return;
+    if (!this.session.current() || (!ok && !this.draft.dirty()) || this.tooSoon()) return;
     this.session.save(this.draft.toSave(), ok);
+    if (this.vibrate) navigator.vibrate?.(15);
+  }
+
+  private tooSoon(): boolean {
+    return this.loading() || this.key() !== this.shownKey || performance.now() - this.shownAt < SAVE_GUARD_MS;
+  }
+
+  openBad(): void {
+    if (this.session.current()) this.badOpen.set(true);
+  }
+
+  /** Mark the open vehicle Bad data with this comment (edited axles are saved with it); then the next. */
+  markBad(comment: string): void {
+    const c = comment.trim();
+    this.badOpen.set(false);
+    if (!c || !this.session.current()) return;
+    this.session.markBad(this.draft.dirty() ? this.draft.toSave() : null, c);
     if (this.vibrate) navigator.vibrate?.(15);
   }
 
@@ -337,10 +381,11 @@ export class Edit {
   private gesture: Gesture = { kind: 'none', view: null };
 
   down(e: PointerEvent): void {
-    if ((e.target as Element).closest('button, a, input, select, textarea')) return;
+    const first = this.tracker.count === 0;
+    // a control takes a first pointer; a second one on it still makes a pinch
+    if (first && (e.target as Element).closest('button, a, input, select, textarea')) return;
     const view = this.viewAt(e.target);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const first = this.tracker.count === 0;
     this.tracker.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
     if (!first) {
       // a second finger: pinch the view (a drag of the axles goes back)
@@ -418,12 +463,16 @@ export class Edit {
     v.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
   }
 
-  /** What a drag starting here moves: all axles, the one with this key, or nothing (it pans). */
+  /**
+   * What a drag starting here moves: all axles, the one with this key, or nothing (it pans). In a
+   * close-up any drag moves; on the side view only one that starts at an axle.
+   */
   private moves(view: ReviewView, x: number, y: number): 'all' | number | null {
-    if (this.mode() === 'all') return 'all';
+    const all = this.mode() === 'all';
     const f = view.focus();
-    if (f !== null) return this.axles()[f]?.key ?? null;
-    return this.nearest(view, x, y);
+    if (f !== null) return all ? 'all' : (this.axles()[f]?.key ?? null);
+    const near = this.nearest(view, x, y);
+    return near === null ? null : all ? 'all' : near;
   }
 
   /** The axle a tap selects: a close-up's own, or on the side view the one next to it (or none). */
@@ -494,6 +543,9 @@ export class Edit {
       this.setMode(this.mode() === 'all' ? 'one' : 'all');
     } else if (k === 'a' || k === 'A') {
       this.toggleAdd();
+    } else if (k === 'b' || k === 'B') {
+      e.preventDefault();
+      this.openBad();
     } else if (k === 't' || k === 'T') {
       this.draft.toggleType();
     } else if (k === 'f' || k === 'F') {
