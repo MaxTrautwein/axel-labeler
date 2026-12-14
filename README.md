@@ -378,7 +378,7 @@ or overwrite it with your version.
 
 | Key | Action |
 |---|---|
-| double-click / `A` | add an axle at the cursor (its depth is fitted automatically) |
+| double-click / `A` | add an axle at the cursor (radius: the median of the other axles, else a typical one for the vehicle class; its depth is fitted automatically) |
 | drag circle / rim handle | move it (`Shift`: keep its height, `Ctrl`: move all axles along the vehicle) / change its radius |
 | `1`–`9`, `Esc` | select an axle / clear the selection |
 | arrows, `Shift`+arrows | nudge the selected axle by 1 cm / 10 cm; with no axle selected: `←` `→` previous / next item of the open vehicle (aggregate, frames), `↑` `↓` previous / next vehicle in the filtered list |

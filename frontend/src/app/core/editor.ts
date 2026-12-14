@@ -27,7 +27,11 @@ import { SettingsStore } from './settings';
 import { shortId } from './keys';
 import { VehicleStore } from './vehicles';
 
-const DEFAULT_RADIUS = 0.5;
+/** Typical wheel radius per vehicle class (m), for a new axle on a vehicle with no axles. */
+const CLASS_RADIUS: Readonly<Record<string, number>> = {
+  Phantom: 0.46, Pkw: 0.32, PkwAnh: 0.33, Lieferwagen: 0.34,
+  Lkw: 0.49, LkwAnh: 0.47, Sattelkraftfahrzeuge: 0.49, Bus: 0.48,
+};
 const DEFAULT_DEPTH = 0.35;
 const MIN_RADIUS = 0.05;
 const MIN_Z = 0.01;
@@ -82,10 +86,15 @@ export function snapToGt(
   });
 }
 
+/** The radius of a new axle without others to go by: by vehicle class, else Phantom's. */
+export function defaultRadius(vehicleClass: string | null | undefined): number {
+  return vehicleClass && Object.hasOwn(CLASS_RADIUS, vehicleClass) ? CLASS_RADIUS[vehicleClass] : CLASS_RADIUS['Phantom'];
+}
+
 /**
- * A new axle at y. Without `radius`: the median of the other axles (else 0.5 m); without `z`: on the
- * ground (z = radius). Its depth is the median of the others, else 0.35 m below the top `xTop` of the
- * points (unknown: from 0 to 0.35 m).
+ * A new axle at y. Without `radius`: the median of the other axles (else by vehicle class, see
+ * defaultRadius); without `z`: on the ground (z = radius). Its depth is the median of the others,
+ * else 0.35 m below the top `xTop` of the points (unknown: from 0 to 0.35 m).
  */
 export function newAxleAt(
   axles: readonly LabelAxle[],
@@ -94,8 +103,9 @@ export function newAxleAt(
   radius: number | null,
   type: AxleType,
   xTop: number | null,
+  vehicleClass: string | null,
 ): LabelAxle {
-  const r = radius ?? median(axles.map((a) => a.radius)) ?? DEFAULT_RADIUS;
+  const r = radius ?? median(axles.map((a) => a.radius)) ?? defaultRadius(vehicleClass);
   const xMin = median(axles.map((a) => a.x_min));
   const xMax = median(axles.map((a) => a.x_max));
   const top = xTop ?? DEFAULT_DEPTH;
@@ -501,7 +511,8 @@ export class EditorStore {
   }
 
   private newAxle(y: number, z: number | null, radius: number | null, type: AxleType = 'axle'): EditAxle {
-    return { key: this.nextKey++, ...newAxleAt(this.axles(), y, z, radius, type, this.points()?.bounds.xMax ?? null) };
+    const xTop = this.points()?.bounds.xMax ?? null;
+    return { key: this.nextKey++, ...newAxleAt(this.axles(), y, z, radius, type, xTop, this.summary()?.vehicle_class ?? null) };
   }
 
   addAxle(y: number, z: number | null = null): void {
@@ -570,7 +581,7 @@ export class EditorStore {
     const regular = this.sortedAxles().filter((a) => a.type === 'axle');
     const anchor = this.gtAnchor();
     const front = this.points()?.bounds.yMax ?? 0;
-    const r = anchor?.axle.radius ?? DEFAULT_RADIUS;
+    const r = anchor?.axle.radius ?? defaultRadius(this.summary()?.vehicle_class);
     const z = anchor?.axle.z ?? r;
     const positions = anchor ? gtPositions(anchor.axle.y, values, anchor.rank) : gtPositions(front - 1.0, values);
     const moved = new Map<number, number>();

@@ -192,8 +192,8 @@ export class EditDraft {
   }
 
   /** A new regular axle at y (see newAxleAt), selected. */
-  add(y: number, xTop: number | null): EditAxle {
-    const a: EditAxle = { key: this.nextKey++, ...newAxleAt(this.axles(), y, null, null, 'axle', xTop) };
+  add(y: number, xTop: number | null, vehicleClass: string | null): EditAxle {
+    const a: EditAxle = { key: this.nextKey++, ...newAxleAt(this.axles(), y, null, null, 'axle', xTop, vehicleClass) };
     this.commit([...this.axles(), a]);
     this.selectedKey.set(a.key);
     return a;

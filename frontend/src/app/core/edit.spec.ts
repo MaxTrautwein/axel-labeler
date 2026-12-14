@@ -64,11 +64,15 @@ describe('axle moves', () => {
     expect(lockAxis(0, 50, 'free', true, touch)).toBe('free');
   });
 
-  it('gives a new axle the median size and depth of the others, else defaults', () => {
-    expect(newAxleAt([], 3, null, null, 'axle', 1)).toEqual({ type: 'axle', y: 3, z: 0.5, radius: 0.5, x_min: 0.65, x_max: 1, prelabel_index: null });
-    expect(newAxleAt([], 3, null, null, 'axle', null)).toMatchObject({ x_min: 0, x_max: 0.35 });
+  it('gives a new axle the median size and depth of the others, else defaults by vehicle class', () => {
+    expect(newAxleAt([], 3, null, null, 'axle', 1, null)).toEqual({ type: 'axle', y: 3, z: 0.46, radius: 0.46, x_min: 0.65, x_max: 1, prelabel_index: null });
+    expect(newAxleAt([], 3, null, null, 'axle', null, null)).toMatchObject({ x_min: 0, x_max: 0.35 });
+    expect(newAxleAt([], 3, null, null, 'axle', 1, 'Pkw')).toMatchObject({ z: 0.32, radius: 0.32 });
+    expect(newAxleAt([], 3, null, null, 'axle', 1, 'Sattelkraftfahrzeuge')).toMatchObject({ radius: 0.49 });
+    expect(newAxleAt([], 3, null, null, 'axle', 1, 'Sonstige')).toMatchObject({ radius: 0.46 });
+    expect(newAxleAt([], 3, null, null, 'axle', 1, 'toString')).toMatchObject({ radius: 0.46 });
     const others = [axle(1, { radius: 0.4, x_min: 0.2, x_max: 0.5 }), axle(2, { radius: 0.6, x_min: 0.4, x_max: 0.7 })];
-    expect(newAxleAt(others, 3, null, null, 'lift_axle', 9)).toEqual({
+    expect(newAxleAt(others, 3, null, null, 'lift_axle', 9, 'Pkw')).toEqual({
       type: 'lift_axle', y: 3, z: 0.5, radius: 0.5, x_min: 0.3, x_max: 0.6, prelabel_index: null,
     });
   });
@@ -105,7 +109,7 @@ describe('EditDraft', () => {
     d.moveFrom(rear, 0, 0.05);
     d.end();
     expect(d.sorted().map((a) => a.z)).toEqual([0.5, 0.55]);
-    const added = d.add(3, 1);
+    const added = d.add(3, 1, 'Bus');
     expect(d.selectedKey()).toBe(added.key);
     expect(d.sorted().map((a) => a.y)).toEqual([5, 3, 1]);
     d.patch(added.key, { x_min: 0, x_max: 0.2 });

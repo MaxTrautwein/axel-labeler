@@ -356,7 +356,7 @@ export class Edit {
     const key = this.key();
     const c = this.clouds();
     if (key === null || !this.doc()) return;
-    const a = this.draft.add(y, c?.aggregate.bounds.xMax ?? null);
+    const a = this.draft.add(y, c?.aggregate.bounds.xMax ?? null, this.session.current()?.summary?.vehicle_class ?? null);
     this.adding.set(false);
     void this.fitDepth(key, a);
   }
