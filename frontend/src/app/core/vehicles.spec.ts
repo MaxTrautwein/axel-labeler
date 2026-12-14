@@ -55,21 +55,26 @@ describe('vehicle filter', () => {
     expect(matches(vehicle('y', { lift_axle_count: 1 }), f({ flag: ['no_pcd', 'lift'] }))).toBe(true);
   });
 
-  it('filters by vehicle class; no class and unknown classes count as none', () => {
+  it('filters by vehicle class; no class, unknown classes, Phantom and Sonstige count as none', () => {
     const truck = vehicle('a', { vehicle_class: 'LkwAnh' });
     const car = vehicle('b', { vehicle_class: 'Pkw' });
     const unknown = vehicle('c', { vehicle_class: 'Moped' });
     const none = vehicle('d');
-    const all = [truck, car, unknown, none];
-    expect(all.map(classOf)).toEqual(['LkwAnh', 'Pkw', 'none', 'none']);
+    const phantom = vehicle('e', { vehicle_class: 'Phantom' });
+    const other = vehicle('f', { vehicle_class: 'Sonstige' });
+    const all = [truck, car, unknown, none, phantom, other];
+    expect(all.map(classOf)).toEqual(['LkwAnh', 'Pkw', 'none', 'none', 'none', 'none']);
     expect(all.filter((v) => matches(v, f({ class: ['LkwAnh', 'Pkw'] }))).map((v) => v.id)).toEqual(['a', 'b']);
-    expect(all.filter((v) => matches(v, f({ class: ['none'] }))).map((v) => v.id)).toEqual(['c', 'd']);
+    expect(all.filter((v) => matches(v, f({ class: ['none'] }))).map((v) => v.id)).toEqual(['c', 'd', 'e', 'f']);
     const both = f({ class: ['Pkw'], review: ['ok'] });
     expect(matches(car, both)).toBe(false);
     expect(matches({ ...car, review_status: 'ok' }, both)).toBe(true);
     const params = filterToParams(f({ class: ['Sattelkraftfahrzeuge', 'none'] }));
     expect(params['class']).toBe('Sattelkraftfahrzeuge,none');
     expect(filterFromParams((k) => (k === 'class' ? 'Lkw,Moped,Lkw' : null)).class).toEqual(['Lkw']);
+    // saved filters and old URLs with the merged classes
+    expect(filterFromParams((k) => (k === 'class' ? 'Phantom,Sonstige,Lkw' : null)).class).toEqual(['none', 'Lkw']);
+    expect(filterFromParams((k) => (k === 'review' ? 'Phantom' : null)).review).toEqual([]);
   });
 
   it('round-trips through URL parameters and drops unknown values', () => {

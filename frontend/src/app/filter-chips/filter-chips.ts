@@ -18,7 +18,7 @@ export const CATEGORY_LABEL: Record<FilterCategory, string> = {
 /** Filter chips, with the same words as the badges in the vehicle list. */
 export const CHIPS: Record<string, Chip> = {
   ...Object.fromEntries(VEHICLE_CLASSES.map((c) => [`class:${c}`, { text: c, title: `Vehicle class ${c}` }])),
-  'class:none': { text: 'Unknown', title: 'No vehicle class (unknown, or none in transform.json)' },
+  'class:none': { text: 'Unknown', title: 'Phantom, Sonstige, or no vehicle class (unknown, or none in transform.json)' },
   'review:unreviewed': { text: 'Unreviewed', title: 'Not reviewed yet' },
   'review:ok': { text: 'OK', title: 'Reviewed: the labels are correct' },
   'review:not_ok': { text: 'Not OK', title: 'Reviewed: the labels are wrong' },

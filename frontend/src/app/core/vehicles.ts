@@ -42,17 +42,21 @@ export const REVIEW_TEXT: Record<ReviewStatus, string> = {
 };
 export type Flag = 'lift' | 'frames' | 'stale' | 'prelabel_updated' | 'error' | 'no_pcd';
 
-/** The weighing station's vehicle classes (`vehicle_class` of transform.json), in display order. */
-export const VEHICLE_CLASSES = [
-  'Pkw', 'PkwAnh', 'Lieferwagen', 'Lkw', 'LkwAnh', 'Sattelkraftfahrzeuge', 'Bus', 'Phantom', 'Sonstige',
-] as const;
-/** `none`: no class, or one not in VEHICLE_CLASSES. */
+/**
+ * The weighing station's vehicle classes (`vehicle_class` of transform.json), in display order;
+ * its Phantom and Sonstige are not among them (they count as `none`).
+ */
+export const VEHICLE_CLASSES = ['Pkw', 'PkwAnh', 'Lieferwagen', 'Lkw', 'LkwAnh', 'Sattelkraftfahrzeuge', 'Bus'] as const;
+/** `none` ("Unknown"): no class, or one not in VEHICLE_CLASSES (Phantom, Sonstige, anything else). */
 export type VehicleClass = (typeof VEHICLE_CLASSES)[number] | 'none';
+
+/** Filter values of the classes that became `none` (in saved filters and old URLs). */
+const MERGED_CLASSES = ['Phantom', 'Sonstige'];
 
 /** Short form for the list and the chips. */
 export const CLASS_SHORT: Record<VehicleClass, string> = {
   Pkw: 'Pkw', PkwAnh: 'Pkw+A', Lieferwagen: 'Liefer', Lkw: 'Lkw', LkwAnh: 'Lkw+A',
-  Sattelkraftfahrzeuge: 'Sattel', Bus: 'Bus', Phantom: 'Phantom', Sonstige: 'Sonst.', none: '–',
+  Sattelkraftfahrzeuge: 'Sattel', Bus: 'Bus', none: '–',
 };
 
 export function classOf(v: VehicleSummary): VehicleClass {
@@ -120,12 +124,16 @@ export function matches(v: VehicleSummary, f: VehicleFilter): boolean {
   return true;
 }
 
-/** Filter from URL query parameters (comma-separated values; unknown values are dropped). */
+/**
+ * Filter from URL query parameters (comma-separated values; unknown values are dropped, the classes
+ * Phantom and Sonstige become `none`).
+ */
 export function filterFromParams(get: (key: string) => string | null): VehicleFilter {
   const pick = <C extends FilterCategory>(c: C): VehicleFilter[C] => {
     const fixed = c === 'days' ? null : (FILTER_OPTIONS[c as FixedCategory] as readonly string[]);
     const ok = (x: string) => (fixed ? fixed.includes(x) : DAY_RE.test(x));
-    const values = (get(c) ?? '').split(',').filter(ok);
+    const merged = (x: string) => (c === 'class' && MERGED_CLASSES.includes(x) ? 'none' : x);
+    const values = (get(c) ?? '').split(',').map(merged).filter(ok);
     return [...new Set(values)] as VehicleFilter[C];
   };
   return {

@@ -191,7 +191,7 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
 
    **Filters** in the vehicle list unfolds chips for the day (when there is more than one day
    folder; the rows then show their day too), the review status, label state, ground-truth
-   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = none or unknown)
+   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown)
    and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
    them). Each chip shows how many vehicles it would match. Chips in one group combine with *or*,
    groups with *and*, and the filter is kept in the URL. Folded, the chosen chips stay visible and
