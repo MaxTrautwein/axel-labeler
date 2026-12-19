@@ -386,6 +386,8 @@ interface UndoEntry {
   /** The verdict marks the GT incorrect; `markAdded`: there was no mark before (undo removes it). */
   gtMark: boolean;
   markAdded: boolean;
+  /** The label file was checked for uncertain axles before (else undo removes the stamp the decision set). */
+  checkedBefore: boolean;
   /**
    * The verdict imports the selected-frames prelabel: the axles and the source of the prelabel
    * before it, which its undo puts back. Null: a review-only verdict.
@@ -401,13 +403,13 @@ function reviewOf(doc: AxelLabels): ReviewEdit {
   return { status: doc.review.status, comment: doc.review.comment };
 }
 
-/** The same axles, in any order (the server sorts them front to back). */
+/** The same axles (with their uncertainty marks), in any order (the server sorts them front to back). */
 export function sameAxles(a: readonly LabelAxle[], b: readonly LabelAxle[]): boolean {
   const key = (list: readonly LabelAxle[]) =>
     JSON.stringify(
       [...list]
         .sort((p, q) => q.y - p.y)
-        .map((x) => [x.type, x.y, x.z, x.radius, x.x_min, x.x_max, x.prelabel_index ?? null]),
+        .map((x) => [x.type, x.y, x.z, x.radius, x.x_min, x.x_max, x.prelabel_index ?? null, !!x.uncertain_axle, !!x.uncertain_lift]),
     );
   return key(a) === key(b);
 }
@@ -602,8 +604,9 @@ export abstract class CardSession<S extends SessionScope> {
     const edit = axles ? { before: cur.doc.axles, after: axles } : null;
     const gtMark = action.status === 'gt_incorrect';
     const markAdded = gtMark && !cur.doc.ground_truth_incorrect;
-    const entry: UndoEntry = { key, text, before, after, gtMark, markAdded, swap, axles: edit, failed: false };
-    this.show(key, after, markAdded ? 'add' : null, edit?.after ?? null);
+    const checkedBefore = !!cur.doc.uncertain_checked_at;
+    const entry: UndoEntry = { key, text, before, after, gtMark, markAdded, checkedBefore, swap, axles: edit, failed: false };
+    this.show(key, after, markAdded ? 'add' : null, edit?.after ?? null, true);
     this.undos.update((u) => [...u, entry]);
     // decided in this scope: no longer a skip here
     this.setSkip(scope.id, key, 0);
@@ -617,7 +620,7 @@ export abstract class CardSession<S extends SessionScope> {
     const entry = this.undos().at(-1);
     if (!entry) return;
     this.undos.update((u) => u.slice(0, -1));
-    this.show(entry.key, entry.before, entry.markAdded ? 'remove' : null, entry.axles?.before ?? null);
+    this.show(entry.key, entry.before, entry.markAdded ? 'remove' : null, entry.axles?.before ?? null, entry.checkedBefore);
     this.last.set({ key: entry.key, text: entry.text, undo: true, state: 'saving' });
     const i = this.queue().indexOf(entry.key);
     if (i >= 0) this.go(i);
@@ -716,14 +719,19 @@ export abstract class CardSession<S extends SessionScope> {
     if (this.isNear(key)) void this.ensure(key);
   }
 
-  /** Show a review (a GT mark added or removed, edited axles) on the item before it is written. */
-  private show(key: string, review: ReviewEdit, mark: 'add' | 'remove' | null, axles: LabelAxle[] | null): void {
+  /**
+   * Show a review (a GT mark added or removed, edited axles, checked for uncertain axles or not) on
+   * the item before it is written.
+   */
+  private show(key: string, review: ReviewEdit, mark: 'add' | 'remove' | null, axles: LabelAxle[] | null, checked: boolean): void {
     const st = this.items().get(key);
     if (st?.kind !== 'ready') return;
+    const now = new Date().toISOString();
     const doc = { ...st.doc, review: { ...st.doc.review, ...review } };
-    if (mark === 'add') doc.ground_truth_incorrect = { by: 'user', reason: '', at: new Date().toISOString() };
+    if (mark === 'add') doc.ground_truth_incorrect = { by: 'user', reason: '', at: now };
     if (mark === 'remove') doc.ground_truth_incorrect = null;
     if (axles) doc.axles = axles;
+    doc.uncertain_checked_at = checked ? (doc.uncertain_checked_at ?? now) : null;
     this.setItem(key, { ...st, doc });
   }
 
@@ -759,6 +767,9 @@ export abstract class CardSession<S extends SessionScope> {
         if (entry.axles) axles = undo ? entry.axles.before : entry.axles.after;
         // the verdict marks the GT; its undo removes the mark if the verdict added it
         const mark = entry.gtMark ? (undo ? (entry.markAdded ? false : null) : true) : null;
+        // a decision is given with the axles in view: they were checked for uncertain axles (its
+        // undo removes the stamp unless there was one before)
+        const checked = undo ? entry.checkedBefore : true;
         // the server resets OK / Not OK when the axles change and the status stays: write the
         // axles first, then the review
         const status = review.status;
@@ -767,12 +778,14 @@ export abstract class CardSession<S extends SessionScope> {
           etag = first.etag;
           this.onDisk.set(key, first.body.doc);
         }
-        const r = await this.api.save(key, null, { axles, review, ground_truth_incorrect: mark }, etag);
+        const r = await this.api.save(key, null, { axles, review, ground_truth_incorrect: mark, uncertain_checked: checked }, etag);
         this.onDisk.set(key, r.body.doc);
         // a later write of this key is queued: keep showing its review and axles
         const shown = this.items().get(key);
         const later = (this.queued.get(key) ?? 0) > 1 && shown?.kind === 'ready';
-        const doc = later ? { ...r.body.doc, review: shown.doc.review, axles: shown.doc.axles } : r.body.doc;
+        const doc = later
+          ? { ...r.body.doc, review: shown.doc.review, axles: shown.doc.axles, uncertain_checked_at: shown.doc.uncertain_checked_at }
+          : r.body.doc;
         this.setItem(key, { kind: 'ready', doc, etag: r.etag, stale: cur.stale, summary: r.body.summary, selected: cur.selected });
         this.vehicles.publish(r.body);
         this.wrote.add(key);
@@ -829,5 +842,10 @@ export class ReviewSession extends CardSession<Scope> {
   verdict(side: Side): void {
     const action = this.scope()?.[side];
     if (action) this.decide(action);
+  }
+
+  /** Mark the open item Bad data, its comment added to the one there is (any scope); then the next. */
+  markBad(comment: string): void {
+    this.decide({ status: 'bad_data', comment });
   }
 }

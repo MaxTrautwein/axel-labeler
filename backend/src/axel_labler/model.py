@@ -235,6 +235,16 @@ class LabelAxle(Strict):
         description="Index into prelabel.document.axles this axle was derived from; "
         "null if added manually.",
     )
+    uncertain_axle: bool = Field(
+        default=False,
+        description="The labeler is not sure that this is an axle at all (a spare wheel, noise, "
+        "a part of the body?).",
+    )
+    uncertain_lift: bool = Field(
+        default=False,
+        description="The labeler is not sure whether this is a raised lift axle or not (whatever "
+        "`type` says).",
+    )
 
     @model_validator(mode="after")
     def _depth(self) -> "LabelAxle":
@@ -284,6 +294,11 @@ class LabelDoc(Strict):
         default_factory=list, description="Ordered front to back (descending y)."
     )
     review: Review = Field(default_factory=Review)
+    uncertain_checked_at: datetime | None = Field(
+        default=None,
+        description="When a person last gave a review with the axles in view, and so checked "
+        "them for uncertain axles (`uncertain_axle`, `uncertain_lift`); null if nobody did.",
+    )
     created_at: datetime
     updated_at: datetime
     labeler_version: str
@@ -312,6 +327,11 @@ class LabelEdit(Strict):
         description="Aggregates only. true: mark the ground truth incorrect; false: remove the "
         "mark; null: keep it.",
     )
+    uncertain_checked: bool | None = Field(
+        default=None,
+        description="true: the axles were checked for uncertain axles (sets "
+        "`uncertain_checked_at` unless it is set); false: remove the stamp; null: keep it.",
+    )
 
 
 class VehicleSummary(BaseModel):
@@ -325,6 +345,11 @@ class VehicleSummary(BaseModel):
     has_prelabel: bool
     axle_count: int = 0
     lift_axle_count: int = 0
+    # axles marked `uncertain_axle` / `uncertain_lift` (label files only)
+    uncertain_axle_count: int = 0
+    uncertain_lift_count: int = 0
+    # the label file has an `uncertain_checked_at`
+    uncertain_checked: bool = False
     label_state: LabelState = "none"
     prelabel_updated: bool = False
     review_status: ReviewStatus = "unreviewed"

@@ -18,11 +18,14 @@ import {
   PrelabelAxle,
   PrelabelSource,
   ReviewStatus,
+  UNCERTAIN_FIELD,
+  Uncertainty,
   VehicleResponse,
   VehicleSummary,
   prelabelSourceOf,
 } from './models';
 import { Notify } from './notify';
+import { sameAxles } from './review';
 import { SettingsStore } from './settings';
 import { shortId } from './keys';
 import { VehicleStore } from './vehicles';
@@ -110,7 +113,9 @@ export function newAxleAt(
   const xMax = median(axles.map((a) => a.x_max));
   const top = xTop ?? DEFAULT_DEPTH;
   const [x0, x1] = xMin !== null && xMax !== null ? [xMin, xMax] : [top - DEFAULT_DEPTH, top];
-  return normalizeAxle({ type, y, z: z ?? r, radius: r, x_min: x0, x_max: x1, prelabel_index: null });
+  return normalizeAxle({
+    type, y, z: z ?? r, radius: r, x_min: x0, x_max: x1, prelabel_index: null, uncertain_axle: false, uncertain_lift: false,
+  });
 }
 
 /** All axles moved along the vehicle by dy (a rigid shift, e.g. into an unselected frame). */
@@ -122,6 +127,7 @@ function snapshotOf(axles: LabelAxle[], review: { status: ReviewStatus; comment:
   const sorted = axles.map((a) => ({
     type: a.type, y: a.y, z: a.z, radius: a.radius,
     x_min: a.x_min, x_max: a.x_max, prelabel_index: a.prelabel_index,
+    uncertain_axle: !!a.uncertain_axle, uncertain_lift: !!a.uncertain_lift,
   })).sort((a, b) => b.y - a.y);
   return JSON.stringify({ axles: sorted, review: { status: review.status, comment: review.comment } });
 }
@@ -181,11 +187,18 @@ export class EditorStore {
   readonly gtMark = signal<boolean | null>(null);
   /** The review status before a pending mark changed it (put back if the mark is taken back). */
   private statusBeforeMark: ReviewStatus | null = null;
+  /**
+   * A review was given (OK, Not OK, Bad data) with the axles in view, not saved yet: the save stamps
+   * the label file as checked for uncertain axles (only if it is not stamped yet).
+   */
+  readonly checkPending = signal(false);
+  /** A verdict was given since the last save: an OK / Not OK it keeps holds for the axles as edited. */
+  private verdictPending = false;
 
   readonly dirty = computed(
     () =>
       this.doc() !== null &&
-      (this.gtMark() !== null || snapshotOf(this.axles(), this.review()) !== this.savedSnapshot()),
+      (this.gtMark() !== null || this.checkPending() || snapshotOf(this.axles(), this.review()) !== this.savedSnapshot()),
   );
   /**
    * The vehicle's GT mark as shown, with a pending change (`pending`); a single frame shows its
@@ -330,6 +343,8 @@ export class EditorStore {
     this.review.set({ status: doc.review.status, comment: doc.review.comment });
     this.savedSnapshot.set(snapshotOf(doc.axles, doc.review));
     this.gtMark.set(null);
+    this.checkPending.set(false);
+    this.verdictPending = false;
     this.stale.set(v.body.stale);
     this.prelabelUpdated.set(v.body.prelabel_updated);
     this.warnings.set(v.body.warnings);
@@ -348,8 +363,22 @@ export class EditorStore {
     this.saving.set(true);
     try {
       const mark = this.gtMark();
-      const edit = { axles: this.axles().map(stripKey), review: this.review(), ground_truth_incorrect: mark };
-      const r = await this.api.save(id, this.frame(), edit, this.etag());
+      const checked = this.checkPending();
+      const edit = {
+        axles: this.axles().map(stripKey), review: this.review(), ground_truth_incorrect: mark, uncertain_checked: checked || null,
+      };
+      let etag = this.etag();
+      // the server resets an OK / Not OK that stays while the axles change; a verdict given with
+      // the edit is a review of the new axles: write the axles first, then the review
+      const disk = this.doc()!;
+      const status = edit.review.status;
+      if (this.verdictPending && (status === 'ok' || status === 'not_ok') && disk.review.status === status && !sameAxles(edit.axles, disk.axles)) {
+        const first = await this.api.save(id, this.frame(), { axles: edit.axles, review: { status: 'unreviewed', comment: disk.review.comment } }, etag);
+        etag = first.etag;
+        this.doc.set(first.body.doc);
+        this.etag.set(etag);
+      }
+      const r = await this.api.save(id, this.frame(), edit, etag);
       const doc = r.body.doc;
       this.doc.set(doc);
       this.etag.set(r.etag);
@@ -357,6 +386,8 @@ export class EditorStore {
       this.savedSnapshot.set(snapshotOf(doc.axles, doc.review));
       // a change of the mark made while saving stays pending
       if (this.gtMark() === mark) this.gtMark.set(null);
+      if (doc.uncertain_checked_at) this.checkPending.set(false);
+      this.verdictPending = false;
       this.summary.set(r.body.summary);
       this.vehicles.publish(r.body);
       return true;
@@ -541,6 +572,13 @@ export class EditorStore {
     if (a) this.updateAxle(a.key, { type: a.type === 'axle' ? 'lift_axle' : 'axle' });
   }
 
+  /** Set or take off an uncertainty mark of the selected axle (or of the axle `key`). */
+  toggleUncertain(which: Uncertainty, key: number | null = this.selectedKey()): void {
+    const a = this.axles().find((x) => x.key === key);
+    const field = UNCERTAIN_FIELD[which];
+    if (a) this.updateAxle(a.key, { [field]: !a[field] });
+  }
+
   nudge(dy: number, dz: number): void {
     const a = this.selected();
     if (a) this.updateAxle(a.key, { y: a.y + dy, z: a.z + dz });
@@ -645,7 +683,17 @@ export class EditorStore {
 
   // --- review ---------------------------------------------------------------------------------
 
+  /**
+   * A person reviews the open item: a verdict (not Unreviewed) also checks its axles for uncertain
+   * ones (stamped with the next save, if not yet).
+   */
   setReviewStatus(status: ReviewStatus): void {
+    this.setStatus(status);
+    this.verdictPending = status !== 'unreviewed';
+    this.checkPending.set(status !== 'unreviewed' && !this.doc()?.uncertain_checked_at);
+  }
+
+  private setStatus(status: ReviewStatus): void {
     this.review.update((r) => ({ ...r, status }));
   }
 
@@ -667,9 +715,9 @@ export class EditorStore {
     if (mark && !saved && pending !== true) {
       const status = this.review().status;
       this.statusBeforeMark = status;
-      this.setReviewStatus(statusAfterGtMark(status, prelabelDependsOnGt(doc)));
+      this.setStatus(statusAfterGtMark(status, prelabelDependsOnGt(doc)));
     } else if (!mark && pending === true && this.statusBeforeMark !== null) {
-      this.setReviewStatus(this.statusBeforeMark);
+      this.setStatus(this.statusBeforeMark);
       this.statusBeforeMark = null;
     }
   }

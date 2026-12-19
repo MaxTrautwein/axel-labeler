@@ -187,6 +187,8 @@ export class Workspace {
     else if (k === 'a') this.ed.addAtCursor();
     else if (k === 'Delete' || k === 'Backspace') this.ed.deleteSelected();
     else if (k === 't') this.ed.toggleType();
+    // by Shift, not by case: Caps Lock does not turn one mark into the other
+    else if (k === 'u' || k === 'U') this.ed.toggleUncertain(e.shiftKey ? 'lift' : 'axle');
     else if (k === 'g') this.ed.snapGt();
     else if (k === 'd') void this.ed.autodepth();
     else if (k === 'p') this.settings.patchView({ showPrelabel: !this.view().showPrelabel });

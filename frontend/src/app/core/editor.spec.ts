@@ -2,11 +2,11 @@ import { TestBed } from '@angular/core/testing';
 
 import { Api, computeBounds } from './api';
 import { EditorStore, normalizeAxle, round4, shiftAxles, snapToGt } from './editor';
-import { AxelLabels, EditAxle, FrameSet, Points } from './models';
+import { AxelLabels, EditAxle, FrameSet, LabelEdit, Points } from './models';
 import { STORAGE_KEY, SettingsStore } from './settings';
 
 describe('normalizeAxle', () => {
-  const base = { type: 'axle' as const, y: 1, z: 0.5, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null };
+  const base = { type: 'axle' as const, y: 1, z: 0.5, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null, uncertain_axle: false, uncertain_lift: false };
 
   it('rounds like the server', () => {
     expect(round4(1.234567)).toBe(1.2346);
@@ -23,7 +23,7 @@ describe('normalizeAxle', () => {
 
 describe('snapToGt', () => {
   const axle = (key: number, y: number, type: EditAxle['type'] = 'axle'): EditAxle => ({
-    key, type, y, z: 0.5 + key / 100, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null,
+    key, type, y, z: 0.5 + key / 100, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null, uncertain_axle: false, uncertain_lift: false,
   });
   const gt = [0, 400, 130];
   const ys = (axles: EditAxle[]) => Object.fromEntries(axles.map((a) => [a.key, a.y]));
@@ -54,8 +54,8 @@ describe('snapToGt', () => {
 describe('shiftAxles', () => {
   it('moves every axle along y only, keeping the rest', () => {
     const axles: EditAxle[] = [
-      { key: 1, type: 'axle', y: 9.12, z: 0.5, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null },
-      { key: 2, type: 'lift_axle', y: 5.0, z: 0.7, radius: 0.45, x_min: 1.6, x_max: 2.0, prelabel_index: null },
+      { key: 1, type: 'axle', y: 9.12, z: 0.5, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null, uncertain_axle: false, uncertain_lift: false },
+      { key: 2, type: 'lift_axle', y: 5.0, z: 0.7, radius: 0.45, x_min: 1.6, x_max: 2.0, prelabel_index: null, uncertain_axle: false, uncertain_lift: false },
     ];
     const out = shiftAxles(axles, -3.00004);
     expect(out.map((a) => a.y)).toEqual([6.12, 2]);
@@ -126,5 +126,81 @@ describe('EditorStore point source of the aggregate', () => {
     await ed.load('veh-0001', null);
     expect(ed.points()).toBe(aggregate);
     expect(ed.pointSize()).toBe(settings.view().pointSize);
+  });
+});
+
+describe('EditorStore uncertain axles', () => {
+  const axle = { type: 'axle' as const, y: 5, z: 0.5, radius: 0.5, x_min: 1.6, x_max: 2.0, prelabel_index: null, uncertain_axle: false, uncertain_lift: false };
+  let saved: LabelEdit[];
+  let checkedAt: string | null;
+
+  beforeEach(() => {
+    localStorage.removeItem(STORAGE_KEY);
+    saved = [];
+    checkedAt = null;
+    const docOf = (edit?: LabelEdit) =>
+      ({
+        axles: edit?.axles ?? [axle], review: edit?.review ?? { status: 'ok', comment: '' }, uncertain_checked_at: checkedAt,
+      }) as unknown as AxelLabels;
+    const response = (doc: AxelLabels) => ({ etag: 'e', body: { doc, summary: null, vehicle: null } });
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{
+        provide: Api,
+        useValue: {
+          frames: () => Promise.resolve([]),
+          vehicle: () => Promise.resolve({
+            etag: 'e',
+            body: { doc: docOf(), summary: null, vehicle: null, stale: false, prelabel_updated: false, warnings: [], selected_prelabel: null },
+          }),
+          points: () => Promise.resolve({ data: new Float32Array(0), count: 0, bounds: computeBounds(new Float32Array(0)) }),
+          save: (_id: string, _frame: number | null, edit: LabelEdit) => {
+            saved.push(edit);
+            if (edit.uncertain_checked) checkedAt ??= '2000-01-01T00:00:00Z';
+            return Promise.resolve(response(docOf(edit)));
+          },
+        },
+      }],
+    });
+  });
+
+  it('marks an axle (an edit to save) and stamps a review as checked, once', async () => {
+    const ed = TestBed.inject(EditorStore);
+    await ed.load('veh-0001', null);
+    ed.selectByIndex(0);
+    ed.toggleUncertain('lift');
+    expect(ed.dirty()).toBe(true);
+    expect(ed.selected()).toMatchObject({ uncertain_lift: true, uncertain_axle: false });
+    await ed.save();
+    expect(saved[0]).toMatchObject({ uncertain_checked: null, axles: [{ uncertain_lift: true }] });
+    expect(ed.dirty()).toBe(false);
+
+    // OK again, nothing else changed: saved for the stamp
+    ed.setReviewStatus('ok');
+    expect(ed.dirty()).toBe(true);
+    await ed.save();
+    expect(saved[1].uncertain_checked).toBe(true);
+    expect(ed.dirty()).toBe(false);
+    // stamped: a review needs no save of its own any more
+    ed.setReviewStatus('ok');
+    expect(ed.dirty()).toBe(false);
+    // Unreviewed is no review
+    ed.setReviewStatus('unreviewed');
+    expect(ed.checkPending()).toBe(false);
+  });
+
+  it('keeps an OK given with a mark: the axles first, then the review (the server resets a kept OK)', async () => {
+    const ed = TestBed.inject(EditorStore);
+    await ed.load('veh-0001', null);
+    ed.selectByIndex(0);
+    ed.toggleUncertain('axle');
+    ed.setReviewStatus('ok');
+    await ed.save();
+    expect(saved.map((e) => e.review.status)).toEqual(['unreviewed', 'ok']);
+    expect(saved[1]).toMatchObject({ uncertain_checked: true, axles: [{ uncertain_axle: true }] });
+    // an edit without a verdict is saved once, as it is
+    ed.toggleUncertain('axle');
+    await ed.save();
+    expect(saved.map((e) => e.review.status)).toEqual(['unreviewed', 'ok', 'ok']);
   });
 });

@@ -3,7 +3,7 @@ import { Injectable, computed, signal } from '@angular/core';
 
 import { newAxleAt, normalizeAxle, stripKey } from './editor';
 import { History } from './history';
-import { EditAxle, LabelAxle, VehicleSummary } from './models';
+import { EditAxle, LabelAxle, UNCERTAIN_FIELD, Uncertainty, VehicleSummary } from './models';
 import { CardSession, loadReviewPrefs, parseFilter, sameAxles, saveReviewPrefs } from './review';
 import { EMPTY_FILTER, VehicleFilter, filterToParams } from './vehicles';
 
@@ -31,6 +31,18 @@ export const EDIT_SCOPES: readonly EditScope[] = [
     id: 'fix-bad-gt', name: 'Fix bad GT', move: 'one',
     hint: 'The GT spacing is wrong: add, delete and move the axles one by one.',
     filter: { ...EMPTY_FILTER, review: ['not_ok', 'unreviewed'], gt: ['incorrect'] },
+  },
+  {
+    // the OK vehicles reviewed before the uncertainty marks existed: mark the doubtful axles
+    id: 'check-uncertain', name: 'Check for uncertain axles', move: 'one',
+    hint: 'Mark the axles you are unsure of, then Save + OK (also when none needs a mark).',
+    filter: { ...EMPTY_FILTER, review: ['ok'], flag: ['uncertain_unchecked'] },
+  },
+  {
+    // the vehicles with marked axles, to look at them again
+    id: 'review-uncertain', name: 'Review uncertain axles', move: 'one',
+    hint: 'Confirm with Save + OK, take a mark off, or fix the axle.',
+    filter: { ...EMPTY_FILTER, flag: ['uncertain_axle', 'uncertain_lift'] },
   },
 ];
 
@@ -209,6 +221,13 @@ export class EditDraft {
   toggleType(): void {
     const a = this.selected();
     if (a) this.patchSelected({ type: a.type === 'axle' ? 'lift_axle' : 'axle' });
+  }
+
+  /** Set or take off an uncertainty mark of the selected axle (one undo step). */
+  toggleUncertain(which: Uncertainty): void {
+    const a = this.selected();
+    const field = UNCERTAIN_FIELD[which];
+    if (a) this.patchSelected({ [field]: !a[field] });
   }
 
   /** Change the radius of all axles, or of the selected one, by dr. */

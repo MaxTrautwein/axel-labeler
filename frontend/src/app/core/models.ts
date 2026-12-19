@@ -58,6 +58,11 @@ export interface VehicleSummary {
   has_prelabel: boolean;
   axle_count: number;
   lift_axle_count: number;
+  /** Axles marked `uncertain_axle` / `uncertain_lift` (label files only). */
+  uncertain_axle_count: number;
+  uncertain_lift_count: number;
+  /** The label file has an `uncertain_checked_at`: someone checked its axles for uncertain ones. */
+  uncertain_checked: boolean;
   label_state: LabelState;
   prelabel_updated: boolean;
   review_status: ReviewStatus;
@@ -112,6 +117,24 @@ export interface LabelEdit {
   review: { status: ReviewStatus; comment: string };
   /** Aggregates only. true: mark the GT incorrect; false: remove the mark; absent/null: keep it. */
   ground_truth_incorrect?: boolean | null;
+  /** true: the axles were checked for uncertain ones (stamped once); false: remove the stamp; absent/null: keep it. */
+  uncertain_checked?: boolean | null;
+}
+
+/** The two uncertainty marks of an axle. */
+export type Uncertainty = 'axle' | 'lift';
+export const UNCERTAIN_FIELD = { axle: 'uncertain_axle', lift: 'uncertain_lift' } as const;
+export const UNCERTAIN_TEXT: Record<Uncertainty, string> = { axle: 'Uncertain axle', lift: 'Uncertain lift' };
+
+/** An axle's label as drawn and listed: `2`, `3 lift`, with `?` for its marks (`2?`, `3 lift?`, `2? lift?`). */
+export function axleLabel(a: { type: string; uncertain_axle?: boolean; uncertain_lift?: boolean }, n: number): string {
+  const lift = a.type === 'lift_axle' || a.uncertain_lift ? ` lift${a.uncertain_lift ? '?' : ''}` : '';
+  return `${n}${a.uncertain_axle ? '?' : ''}${lift}`;
+}
+
+/** The axle has a mark. */
+export function isUncertain(a: { uncertain_axle?: boolean; uncertain_lift?: boolean }): boolean {
+  return !!(a.uncertain_axle || a.uncertain_lift);
 }
 
 /** Changes for several vehicles: comment, then review status, then GT mark (null/absent: keep). */

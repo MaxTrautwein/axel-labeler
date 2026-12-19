@@ -62,11 +62,38 @@
                 [title]="noFrames() ? 'This vehicle has no selected_frames.pcd' : ''"
                 (click)="setSidePoints('selected_frames')">Selected frames</button>
             </div>
+            <!-- over the side view, so the selected close-up stays in sight; it takes no part in the gestures -->
+            @if (uncOpen() && selected(); as s) {
+              <div class="unc-pop" id="unc-pop" role="group" [attr.aria-label]="'Uncertainty marks of axle ' + (selectedIndex() + 1)"
+                (pointerdown)="$event.stopPropagation()" (keydown.escape)="uncOpen.set(false)">
+                <span class="unc-cap">Axle {{ selectedIndex() + 1 }}</span>
+                <label class="unc-opt" title="Uncertain whether this is an axle at all (U)">
+                  <input type="checkbox" [checked]="s.uncertain_axle" (change)="toggleUncertain('axle', $event)" />
+                  <span><b>{{ uncText.axle }}</b><br /><span class="muted">Spare wheel, noise or body part?</span></span>
+                </label>
+                <label class="unc-opt" title="Uncertain whether this is a raised lift axle or a regular one (Shift+U)">
+                  <input type="checkbox" [checked]="s.uncertain_lift" (change)="toggleUncertain('lift', $event)" />
+                  <span><b>{{ uncText.lift }}</b><br /><span class="muted">Raised or regular?</span></span>
+                </label>
+              </div>
+            }
           </div>
           <div #closeups class="closeups" [style.--cols]="cols()">
             @for (a of axles(); track a.key) {
-              <app-review-view [points]="c.closeups" [dense]="c.closeupsDense" [colors]="closeupColors()" [axles]="axles()" [focus]="$index"
-                [selected]="selectedIndex()" [holdFit]="true" [class.sel]="$index === selectedIndex()" />
+              @let sel = $index === selectedIndex();
+              <div class="cell">
+                <app-review-view [points]="c.closeups" [dense]="c.closeupsDense" [colors]="closeupColors()" [axles]="axles()" [focus]="$index"
+                  [selected]="selectedIndex()" [holdFit]="true" [class.sel]="sel" />
+                @if (sel) {
+                  @let m = isUncertain(a);
+                  <button type="button" class="btn btn-outline-secondary ib unc-btn" [class.on]="m" (click)="toggleUncOpen()"
+                    [attr.aria-expanded]="uncOpen()" aria-controls="unc-pop"
+                    [attr.aria-label]="'Uncertainty marks of axle ' + ($index + 1) + (m ? ': ' + uncMarks(a) : ': none')"
+                    [title]="(m ? uncMarks(a) : 'Mark this axle uncertain') + ' (U, Shift+U)'">
+                    <app-icon name="help-circle" [size]="20" />
+                  </button>
+                }
+              </div>
             }
           </div>
         </div>

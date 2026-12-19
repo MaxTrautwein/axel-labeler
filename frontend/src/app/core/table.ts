@@ -140,6 +140,9 @@ export interface ExportRow {
   label_state: string;
   axle_count: number;
   lift_axle_count: number;
+  uncertain_axle_count: number;
+  uncertain_lift_count: number;
+  uncertain_checked: boolean;
   gt_axle_space: string | null;
   gt_state: string;
   gt_incorrect: string | null;
@@ -164,6 +167,8 @@ export function exportRow(v: VehicleSummary): ExportRow {
     day, vehicle_id: id, vehicle_class: v.vehicle_class, total_weight: v.total_weight, speed: v.speed,
     data_source_identifier: v.data_source_identifier, label_state: v.label_state,
     axle_count: v.axle_count, lift_axle_count: v.lift_axle_count,
+    uncertain_axle_count: v.uncertain_axle_count, uncertain_lift_count: v.uncertain_lift_count,
+    uncertain_checked: v.uncertain_checked,
     gt_axle_space: v.gt_axle_space, gt_state: v.gt_state, gt_incorrect: v.gt_incorrect,
     gt_incorrect_reason: v.gt_incorrect_reason, prelabel_depends_on_gt: v.prelabel_depends_on_gt,
     review_status: v.review_status, review_comment: v.review_comment, reviewed_at: v.reviewed_at,
@@ -199,7 +204,8 @@ export function exportFileName(ext: 'csv' | 'json', now = new Date()): string {
 /** Only for the column order of the CSV. */
 const EXAMPLE_SUMMARY: VehicleSummary = {
   id: '/', day: '', frame_index: null, selected: null, has_pcd: false, has_prelabel: false, axle_count: 0,
-  lift_axle_count: 0, label_state: 'none', prelabel_updated: false, review_status: 'unreviewed', gt_state: 'missing',
+  lift_axle_count: 0, uncertain_axle_count: 0, uncertain_lift_count: 0, uncertain_checked: false,
+  label_state: 'none', prelabel_updated: false, review_status: 'unreviewed', gt_state: 'missing',
   stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, vehicle_class: null,
   total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null, review_comment: '',
   reviewed_at: null,

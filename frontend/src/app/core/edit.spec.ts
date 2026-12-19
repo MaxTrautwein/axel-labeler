@@ -14,7 +14,7 @@ import { EditAxle, LabelAxle, VehicleSummary } from './models';
 import { EMPTY_FILTER, matches } from './vehicles';
 
 const axle = (y: number, extra: Partial<LabelAxle> = {}): LabelAxle => ({
-  type: 'axle', y, z: 0.5, radius: 0.5, x_min: 0.1, x_max: 0.4, prelabel_index: null, ...extra,
+  type: 'axle', y, z: 0.5, radius: 0.5, x_min: 0.1, x_max: 0.4, prelabel_index: null, uncertain_axle: false, uncertain_lift: false, ...extra,
 });
 const keyed = (key: number, y: number): EditAxle => ({ ...axle(y), key });
 
@@ -30,6 +30,19 @@ describe('edit scopes', () => {
     expect(matches(v('incorrect', 'not_ok'), badGt.filter)).toBe(true);
     expect(matches(v('incorrect', 'unreviewed'), badGt.filter)).toBe(true);
     expect(matches(v('match', 'unreviewed'), badGt.filter)).toBe(false);
+  });
+
+  it('check the reviewed vehicles not checked yet, and review the marked ones', () => {
+    const check = findEditScope('check-uncertain')!;
+    const marked = findEditScope('review-uncertain')!;
+    expect([check.move, marked.move]).toEqual(['one', 'one']);
+    const v = (p: Partial<VehicleSummary>) =>
+      ({ has_pcd: true, review_status: 'ok', uncertain_axle_count: 0, uncertain_lift_count: 0, uncertain_checked: false, ...p }) as VehicleSummary;
+    expect(matches(v({}), check.filter)).toBe(true);
+    expect(matches(v({ uncertain_checked: true }), check.filter)).toBe(false);
+    expect(matches(v({ review_status: 'not_ok' }), check.filter)).toBe(false);
+    expect(matches(v({}), marked.filter)).toBe(false);
+    expect(matches(v({ uncertain_lift_count: 1, review_status: 'unreviewed' }), marked.filter)).toBe(true);
   });
 
   it('keep the prefs of known scopes only', () => {
@@ -65,7 +78,7 @@ describe('axle moves', () => {
   });
 
   it('gives a new axle the median size and depth of the others, else defaults by vehicle class', () => {
-    expect(newAxleAt([], 3, null, null, 'axle', 1, null)).toEqual({ type: 'axle', y: 3, z: 0.46, radius: 0.46, x_min: 0.65, x_max: 1, prelabel_index: null });
+    expect(newAxleAt([], 3, null, null, 'axle', 1, null)).toEqual({ type: 'axle', y: 3, z: 0.46, radius: 0.46, x_min: 0.65, x_max: 1, prelabel_index: null, uncertain_axle: false, uncertain_lift: false });
     expect(newAxleAt([], 3, null, null, 'axle', null, null)).toMatchObject({ x_min: 0, x_max: 0.35 });
     expect(newAxleAt([], 3, null, null, 'axle', 1, 'Pkw')).toMatchObject({ z: 0.32, radius: 0.32 });
     expect(newAxleAt([], 3, null, null, 'axle', 1, 'Sattelkraftfahrzeuge')).toMatchObject({ radius: 0.49 });
@@ -73,7 +86,7 @@ describe('axle moves', () => {
     expect(newAxleAt([], 3, null, null, 'axle', 1, 'toString')).toMatchObject({ radius: 0.46 });
     const others = [axle(1, { radius: 0.4, x_min: 0.2, x_max: 0.5 }), axle(2, { radius: 0.6, x_min: 0.4, x_max: 0.7 })];
     expect(newAxleAt(others, 3, null, null, 'lift_axle', 9, 'Pkw')).toEqual({
-      type: 'lift_axle', y: 3, z: 0.5, radius: 0.5, x_min: 0.3, x_max: 0.6, prelabel_index: null,
+      type: 'lift_axle', y: 3, z: 0.5, radius: 0.5, x_min: 0.3, x_max: 0.6, prelabel_index: null, uncertain_axle: false, uncertain_lift: false,
     });
   });
 });
@@ -126,6 +139,23 @@ describe('EditDraft', () => {
     // undo goes back step by step (to before the nudge); the depth fit was no step of its own
     for (let i = 0; i < 4; i++) d.undo();
     expect(d.axles().find((a) => a.key === added.key)).toMatchObject({ type: 'axle', y: 3, radius: 0.52, x_min: 0, x_max: 0.2 });
+  });
+
+  it('marks the selected axle uncertain and takes the mark off, one undo step each', () => {
+    const d = new EditDraft();
+    d.reset([axle(5), axle(1)]);
+    d.toggleUncertain('axle'); // nothing selected
+    expect(d.dirty()).toBe(false);
+    d.select(d.sorted()[1].key);
+    d.toggleUncertain('axle');
+    d.toggleUncertain('lift');
+    d.toggleType(); // the marks stay with the type
+    expect(d.selected()).toMatchObject({ type: 'lift_axle', uncertain_axle: true, uncertain_lift: true });
+    expect(d.dirty()).toBe(true);
+    d.toggleUncertain('axle');
+    expect(d.toSave()[1]).toMatchObject({ uncertain_axle: false, uncertain_lift: true });
+    for (let i = 0; i < 4; i++) d.undo();
+    expect(d.dirty()).toBe(false);
   });
 
   it('changes the radius of all axles in one undo step, not below the minimum', () => {

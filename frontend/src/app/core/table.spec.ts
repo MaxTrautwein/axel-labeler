@@ -31,7 +31,8 @@ const DAY = '2000-01-01';
 function vehicle(n: number, p: Partial<VehicleSummary> = {}): VehicleSummary {
   return {
     id: `${DAY}/veh-${String(n).padStart(4, '0')}`, day: DAY, frame_index: null, selected: null, has_pcd: true,
-    has_prelabel: true, axle_count: 3, lift_axle_count: 0, label_state: 'prelabeled', prelabel_updated: false,
+    has_prelabel: true, axle_count: 3, lift_axle_count: 0, uncertain_axle_count: 0, uncertain_lift_count: 0,
+    uncertain_checked: false, label_state: 'prelabeled', prelabel_updated: false,
     review_status: 'unreviewed', gt_state: 'match', stale: null, updated_at: null, error: null, frames_labeled: 0,
     frames_reviewed: 0, vehicle_class: 'Lkw', total_weight: 18250, speed: 80.5, data_source_identifier: 'site-a',
     gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true,
@@ -107,7 +108,7 @@ describe('table export', () => {
     expect(header.split(',').slice(0, 6)).toEqual(['day', 'vehicle_id', 'vehicle_class', 'total_weight', 'speed', 'data_source_identifier']);
     expect(header).toContain('gt_incorrect,gt_incorrect_reason,prelabel_depends_on_gt');
     expect(end).toBe('');
-    expect(row.startsWith(`${DAY},veh-0001,Lkw,18250,80.5,site-a,prelabeled,3,0,0;411;133,match,prelabeler,,true,unreviewed,"Rain, ""heavy""`)).toBe(true);
+    expect(row.startsWith(`${DAY},veh-0001,Lkw,18250,80.5,site-a,prelabeled,3,0,0,0,false,0;411;133,match,prelabeler,,true,unreviewed,"Rain, ""heavy""`)).toBe(true);
     expect(csv).toContain('late",,'); // the quoted comment, then an empty reviewed_at
     expect(header.split(',').length).toBe(Object.keys(exportRow(v)).length);
   });

@@ -52,6 +52,7 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
         <p class="muted">Two verdicts at a time, one on each side. A scope with ↑ has a third verdict on swipe up instead of skip.
           “SF prelabel + OK” uses the selected-frames prelabel and accepts it. Scopes with it or with “Not OK” draw the
           selected-frames prelabel on the card, to compare with.</p>
+        <p class="muted small">A verdict also counts as checked for uncertain axles: skip a vehicle if an axle is uncertain.</p>
         <div class="opts" role="radiogroup" aria-labelledby="rs-scope">
           @for (s of scopes(); track s.id) {
             <div class="opt" [class.on]="s.id === scopeId()">

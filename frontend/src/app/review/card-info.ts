@@ -35,6 +35,9 @@ const GT_ICON: Record<GtState, IconName> = {
         <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
       }
       <span class="c-badge c-badge--icon c-badge--{{ i.status.tone }}"><app-icon [name]="i.status.icon" [size]="14" [stroke]="2.5" />{{ i.status.text }}</span>
+      @if (uncertain(); as u) {
+        <span class="c-badge c-badge--icon c-badge--warning" [title]="u.title"><app-icon name="help-circle" [size]="14" [stroke]="2.5" />{{ u.text }}</span>
+      }
       @if (edited()) { <span class="c-badge c-badge--info" title="The axles were changed and are not saved yet">Edited</span> }
       @if (skipped(); as sk) {
         <span class="c-badge c-badge--icon c-badge--neutral" [title]="sk.title"><app-icon name="chevron-up" [size]="14" [stroke]="2.5" />{{ sk.text }}</span>
@@ -98,6 +101,17 @@ export class CardInfo {
       comment: doc?.review.comment ?? '',
       stale: this.stale(),
     };
+  });
+
+  /** `2 uncertain`, with the marked axles (numbered front first, as drawn) in the tooltip; null: none. */
+  readonly uncertain = computed<{ text: string; title: string } | null>(() => {
+    const marked = this.axles()
+      .map((a, i) => {
+        const why = [...(a.uncertain_axle ? ['maybe not an axle'] : []), ...(a.uncertain_lift ? ['lift or not'] : [])];
+        return why.length ? `${i + 1} (${why.join('; ')})` : null;
+      })
+      .filter((s): s is string => s !== null);
+    return marked.length ? { text: `${marked.length} uncertain`, title: `Uncertain: ${marked.join(', ')}` } : null;
   });
 
   /** The selected-frames prelabel against the GT, and whether it is the prelabel in use. */

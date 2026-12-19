@@ -5,7 +5,7 @@ const pre = (y: number, type: PrelabelAxle['type'] = 'axle'): PrelabelAxle => ({
   type, y, z: 0.5, radius: 0.5, x_min: null, x_max: null, score: null,
 });
 const label = (y: number, z = 0.5, radius = 0.5): LabelAxle => ({
-  type: 'axle', y, z, radius, x_min: -0.4, x_max: 0, prelabel_index: null,
+  type: 'axle', y, z, radius, x_min: -0.4, x_max: 0, prelabel_index: null, uncertain_axle: false, uncertain_lift: false,
 });
 
 describe('compareAxles', () => {

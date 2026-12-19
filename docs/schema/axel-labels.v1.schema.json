@@ -172,6 +172,18 @@
           "default": null,
           "description": "Index into prelabel.document.axles this axle was derived from; null if added manually.",
           "title": "Prelabel Index"
+        },
+        "uncertain_axle": {
+          "default": false,
+          "description": "The labeler is not sure that this is an axle at all (a spare wheel, noise, a part of the body?).",
+          "title": "Uncertain Axle",
+          "type": "boolean"
+        },
+        "uncertain_lift": {
+          "default": false,
+          "description": "The labeler is not sure whether this is a raised lift axle or not (whatever `type` says).",
+          "title": "Uncertain Lift",
+          "type": "boolean"
         }
       },
       "required": [
@@ -181,7 +193,9 @@
         "radius",
         "x_min",
         "x_max",
-        "prelabel_index"
+        "prelabel_index",
+        "uncertain_axle",
+        "uncertain_lift"
       ],
       "title": "LabelAxle",
       "type": "object"
@@ -406,6 +420,20 @@
     "review": {
       "$ref": "#/$defs/Review"
     },
+    "uncertain_checked_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "When a person last gave a review with the axles in view, and so checked them for uncertain axles (`uncertain_axle`, `uncertain_lift`); null if nobody did.",
+      "title": "Uncertain Checked At"
+    },
     "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -433,6 +461,7 @@
     "prelabel",
     "axles",
     "review",
+    "uncertain_checked_at",
     "created_at",
     "updated_at",
     "labeler_version"

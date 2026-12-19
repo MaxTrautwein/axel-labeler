@@ -528,6 +528,96 @@ def test_accept_pcd_resets_bad_data(store, prelabel, dirs):
     assert store.accept_pcd(KEY).doc.review.status == "unreviewed"
 
 
+# --- uncertain axles ------------------------------------------------------------------------------
+
+
+def mark_first(doc, **marks):
+    """An edit of `doc` with its first axle marked."""
+    e = edit(doc)
+    e.axles[0] = e.axles[0].model_copy(update=marks)
+    return e
+
+
+def test_uncertain_marks_are_saved_and_counted(store, prelabel, dirs):
+    doc = store.open(KEY).doc
+    assert not doc.axles[0].uncertain_axle and not doc.axles[0].uncertain_lift
+    doc = store.save(KEY, mark_first(doc, uncertain_axle=True, uncertain_lift=True), etag(doc))
+    assert doc.axles[0].uncertain_axle and doc.axles[0].uncertain_lift
+    on_disk = json.loads((dirs["labels"] / f"{VID}.axles.json").read_bytes())
+    assert on_disk["axles"][0]["uncertain_axle"] is True
+    assert on_disk["axles"][1]["uncertain_lift"] is False
+    s = store.summary(KEY)
+    assert (s.uncertain_axle_count, s.uncertain_lift_count) == (1, 1)
+    # a mark is not the prelabel's: edited, and no longer untouched
+    assert s.label_state == "edited" and not store_module.untouched(doc)
+    assert s.gt_state == "match"  # the GT comparison ignores the marks
+
+
+def test_uncertain_mark_resets_ok_like_any_axle_edit(store, prelabel):
+    doc = store.open(KEY).doc
+    doc = store.save(KEY, edit(doc, status="ok"), etag(doc))
+    doc = store.save(KEY, mark_first(doc, uncertain_axle=True), etag(doc))
+    assert doc.review.status == "unreviewed"
+    # with a verdict in the same save, it stays
+    e = mark_first(doc, uncertain_lift=True)
+    e.review = ReviewEdit(status="ok")
+    doc = store.save(KEY, e, etag(doc))
+    assert doc.review.status == "ok" and doc.axles[0].uncertain_lift
+
+
+def test_uncertain_checked_stamp(store, prelabel):
+    doc = store.open(KEY).doc
+    assert doc.uncertain_checked_at is None and not store.summary(KEY).uncertain_checked
+    doc = store.save(KEY, edit(doc, status="ok"), etag(doc))
+    # a verdict without changes that checks the axles writes the stamp
+    e = edit(doc)
+    e.uncertain_checked = True
+    checked = store.save(KEY, e, etag(doc))
+    assert checked.uncertain_checked_at is not None and checked.updated_at > doc.updated_at
+    assert store.summary(KEY).uncertain_checked
+    # checking again keeps the first stamp and writes nothing
+    e = edit(checked)
+    e.uncertain_checked = True
+    again = store.save(KEY, e, etag(checked))
+    assert again.uncertain_checked_at == checked.uncertain_checked_at
+    assert again.updated_at == checked.updated_at
+    # null keeps it, false removes it
+    kept = store.save(KEY, edit(again, comment="x"), etag(again))
+    assert kept.uncertain_checked_at == checked.uncertain_checked_at
+    e = edit(kept, comment="x")
+    e.uncertain_checked = False
+    removed = store.save(KEY, e, etag(kept))
+    assert removed.uncertain_checked_at is None and not store.summary(KEY).uncertain_checked
+
+
+def test_new_axles_or_pcd_clear_the_check(store, prelabel, dirs):
+    doc = store.open(KEY).doc
+    e = mark_first(doc, uncertain_axle=True)
+    e.uncertain_checked = True
+    doc = store.save(KEY, e, etag(doc))
+    assert doc.uncertain_checked_at is not None
+    # re-importing the prelabel replaces the axles (and their marks): not checked any more
+    doc = store.reimport_prelabel(KEY, keep_axles=False).doc
+    assert doc.uncertain_checked_at is None and not any(a.uncertain_axle for a in doc.axles)
+    e = edit(doc)
+    e.uncertain_checked = True
+    doc = store.save(KEY, e, etag(doc))
+    write_pcd(dirs["pcd"] / f"{VID}.pcd", make_points(seed=1))
+    assert store.accept_pcd(KEY).doc.uncertain_checked_at is None
+
+
+def test_label_file_without_marks_is_still_valid(store, prelabel, dirs):
+    store.open(KEY)
+    path = dirs["labels"] / f"{VID}.axles.json"
+    data = json.loads(path.read_bytes())
+    for a in data["axles"]:
+        del a["uncertain_axle"], a["uncertain_lift"]
+    del data["uncertain_checked_at"]
+    doc = LabelDoc.model_validate(data)
+    assert not any(a.uncertain_axle or a.uncertain_lift for a in doc.axles)
+    assert doc.uncertain_checked_at is None
+
+
 # --- vehicle class --------------------------------------------------------------------------------
 
 

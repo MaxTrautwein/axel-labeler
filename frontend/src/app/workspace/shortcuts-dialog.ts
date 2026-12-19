@@ -33,6 +33,8 @@ const GROUPS: { name: string; rows: Row[] }[] = [
       { what: 'Nudge the selected axle 1 cm (Shift: 10 cm)', keys: '← → ↑ ↓' },
       { what: 'Radius 1 cm smaller / larger (Shift: 10 cm)', keys: '[ / ]' },
       { what: 'Axle or lift axle', keys: 'T' },
+      { what: 'Mark “Uncertain axle” on or off', keys: 'U' },
+      { what: 'Mark “Uncertain lift” on or off', keys: 'Shift U' },
       { what: 'Snap the other axles to the GT guide', keys: 'G' },
       { what: 'Fit the depth from the points', keys: 'D' },
       { what: 'Delete the selected axle', keys: 'Del / Backspace' },
@@ -82,6 +84,7 @@ const GROUPS: { name: string; rows: Row[] }[] = [
     rows: [
       { what: 'Left / right verdict of the scope', keys: '← / →' },
       { what: 'Skip (or the ↑ verdict of the scope) / back', keys: '↑ / ↓' },
+      { what: 'Bad data, with a comment', keys: 'B' },
       { what: 'Undo the last verdict', keys: 'Ctrl Z / Backspace' },
       { what: 'Side view: aggregate / selected frames', keys: 'S' },
       { what: 'Fit the views', keys: 'F' },

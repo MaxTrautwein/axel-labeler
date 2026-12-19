@@ -40,7 +40,9 @@ export const REVIEW_ICON: Record<ReviewStatus, IconName> = {
 export const REVIEW_TEXT: Record<ReviewStatus, string> = {
   ok: 'Reviewed: OK', not_ok: 'Reviewed: not OK', bad_data: 'Reviewed: bad data', unreviewed: 'Not reviewed',
 };
-export type Flag = 'lift' | 'frames' | 'stale' | 'prelabel_updated' | 'error' | 'no_pcd';
+export type Flag =
+  | 'lift' | 'uncertain_axle' | 'uncertain_lift' | 'uncertain_unchecked' | 'frames' | 'stale' | 'prelabel_updated' | 'error'
+  | 'no_pcd';
 
 /**
  * The weighing station's vehicle classes (`vehicle_class` of transform.json), in display order;
@@ -88,7 +90,7 @@ export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][n
   review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
   gt: ['match', 'mismatch', 'incorrect', 'missing', 'invalid'],
-  flag: ['lift', 'frames', 'stale', 'prelabel_updated', 'error', 'no_pcd'],
+  flag: ['lift', 'uncertain_axle', 'uncertain_lift', 'uncertain_unchecked', 'frames', 'stale', 'prelabel_updated', 'error', 'no_pcd'],
 };
 
 export const FILTER_CATEGORIES: FilterCategory[] = ['days', ...(Object.keys(FILTER_OPTIONS) as FixedCategory[])];
@@ -103,12 +105,30 @@ function gtMatches(v: VehicleSummary, g: GtFilter): boolean {
 function flagMatches(v: VehicleSummary, f: Flag): boolean {
   switch (f) {
     case 'lift': return v.lift_axle_count > 0;
+    case 'uncertain_axle': return v.uncertain_axle_count > 0;
+    case 'uncertain_lift': return v.uncertain_lift_count > 0;
+    // reviewed, but nobody checked the axles for uncertain ones yet (reviewed before the marks existed)
+    case 'uncertain_unchecked': return v.review_status !== 'unreviewed' && !v.uncertain_checked;
     case 'frames': return v.frames_labeled > 0;
     case 'stale': return v.stale === true;
     case 'prelabel_updated': return v.prelabel_updated;
     case 'error': return v.error !== null;
     case 'no_pcd': return !v.has_pcd;
   }
+}
+
+/** `2 uncertain` (axles with a mark, either one); null: none. */
+export function uncertainText(v: VehicleSummary): string | null {
+  const n = Math.max(v.uncertain_axle_count, v.uncertain_lift_count);
+  return n > 0 ? `${n} uncertain` : null;
+}
+
+/** `1 uncertain axle, 1 uncertain lift`, for a tooltip. */
+export function uncertainTitle(v: VehicleSummary): string {
+  const parts: string[] = [];
+  if (v.uncertain_axle_count) parts.push(`${v.uncertain_axle_count} maybe not an axle`);
+  if (v.uncertain_lift_count) parts.push(`${v.uncertain_lift_count} maybe ${v.uncertain_lift_count === 1 ? 'a lift axle or not' : 'lift axles or not'}`);
+  return `Uncertain axles: ${parts.join(', ')}`;
 }
 
 /** Vehicles without a PCD (label file left over) are hidden unless the `no_pcd` flag is chosen. */

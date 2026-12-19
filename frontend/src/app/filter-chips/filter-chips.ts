@@ -33,6 +33,11 @@ export const CHIPS: Record<string, Chip> = {
   'gt:missing': { text: 'No GT', title: 'No ground truth' },
   'gt:invalid': { text: 'GT unreadable', title: 'The ground truth (axle_space) cannot be read' },
   'flag:lift': { text: 'Lift axle', title: 'Has a lift axle' },
+  'flag:uncertain_axle': { text: 'Uncertain axle', title: 'Has an axle marked: maybe not an axle' },
+  'flag:uncertain_lift': { text: 'Uncertain lift', title: 'Has an axle marked: maybe a lift axle, or maybe not' },
+  'flag:uncertain_unchecked': {
+    text: 'Not checked for uncertain', title: 'Reviewed, but nobody checked the axles for uncertain ones yet (reviewed before the marks existed)',
+  },
   'flag:frames': { text: 'Labeled frames', title: 'Has labeled single frames' },
   'flag:stale': { text: 'PCD changed', title: 'The PCD changed since it was labeled' },
   'flag:prelabel_updated': { text: 'New prelabel', title: 'The prelabel file changed since it was imported' },

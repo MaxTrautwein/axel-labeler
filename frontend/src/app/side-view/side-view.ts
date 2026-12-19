@@ -6,7 +6,7 @@ import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
 import { Icon } from '../core/icon';
 import { SettingsStore } from '../core/settings';
-import { EditAxle, PrelabelAxle, STRIDE } from '../core/models';
+import { EditAxle, PrelabelAxle, STRIDE, isUncertain } from '../core/models';
 import { Viewport } from '../core/viewport';
 
 const OUT = 255; // bucket of points outside the lateral filter
@@ -128,6 +128,9 @@ interface Drag {
       }
       <span><svg width="20" height="10" aria-hidden="true"><path d="M0 5h20" [attr.stroke]="pal().axle" stroke-width="2" /></svg>Axle</span>
       <span><svg width="20" height="10" aria-hidden="true"><path d="M0 5h20" [attr.stroke]="pal().liftAxle" stroke-width="2" stroke-dasharray="6 3" /></svg>Lift axle</span>
+      @if (anyUncertain()) {
+        <span><b class="q" [style.color]="pal().axle">2?</b>Uncertain</span>
+      }
       @if (ed.gtGuide()) {
         <span><svg width="20" height="10" aria-hidden="true"><path d="M0 5h20" [attr.stroke]="pal().gt" stroke-width="2" stroke-dasharray="2 3" /></svg>GT guide{{ ed.followGt() ? ' (follow)' : '' }}</span>
       }
@@ -172,6 +175,8 @@ interface Drag {
     }
     .legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
     .bar { display: inline-block; width: 64px; height: 8px; border-radius: 2px; }
+    /* the sample label, as drawn on the canvas */
+    .q { font: 700 12px/16px var(--mono); }
     @container (max-width: 1240px) { .tools kbd { display: none; } }
     @container (max-width: 1040px) { .tools .t { display: none; } .tools .btn { width: 32px; padding: 0; } }
     @container (max-width: 640px) { .colour .t { display: none; } }
@@ -197,6 +202,8 @@ export class SideView extends CanvasView {
     };
   });
   readonly isLift = computed(() => this.ed.selected()?.type === 'lift_axle');
+  /** An axle of the open item has an uncertainty mark (the legend explains the `?`). */
+  readonly anyUncertain = computed(() => this.ed.axles().some(isUncertain));
   readonly typeText = computed(() => (this.isLift() ? 'Make regular axle' : 'Make lift axle'));
   readonly deleteText = computed(() => {
     const i = this.ed.sortedAxles().findIndex((a) => a.key === this.ed.selectedKey());

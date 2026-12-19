@@ -2,7 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 
 import { EditorStore } from '../core/editor';
 import { Icon } from '../core/icon';
-import { EditAxle } from '../core/models';
+import { EditAxle, UNCERTAIN_FIELD, UNCERTAIN_TEXT, Uncertainty } from '../core/models';
 
 type Field = 'y' | 'z' | 'radius' | 'x_min' | 'x_max';
 
@@ -46,10 +46,12 @@ const FIELD_LABEL: Record<Field, string> = { y: 'y', z: 'z', radius: 'r', x_min:
             @for (a of ed.sortedAxles(); track a.key; let i = $index) {
               @let sel = a.key === ed.selectedKey();
               @let d = delta(a);
+              @let m = marks(a);
               <tr [class.sel]="sel" (click)="ed.select(a.key)">
                 <th scope="row">
-                  <button type="button" class="pick" [attr.aria-pressed]="sel" [attr.aria-label]="'Select axle ' + (i + 1)"
-                    (click)="ed.select(a.key); $event.stopPropagation()">{{ i + 1 }}</button>
+                  <button type="button" class="pick" [attr.aria-pressed]="sel" [attr.aria-label]="'Select axle ' + (i + 1) + (m ? ' (' + m + ')' : '')"
+                    [title]="m ? 'Axle ' + (i + 1) + ': ' + m : ''"
+                    (click)="ed.select(a.key); $event.stopPropagation()">{{ i + 1 }}@if (m) {<span class="q" aria-hidden="true">?</span>}</button>
                 </th>
                 <td>
                   <select class="form-select type" [class.lift]="a.type === 'lift_axle'" [value]="a.type" (change)="setType(a, $event)"
@@ -75,6 +77,19 @@ const FIELD_LABEL: Record<Field, string> = { y: 'y', z: 'z', radius: 'r', x_min:
             }
           </tbody>
         </table>
+        @if (selectedRow(); as s) {
+          <div class="unc" role="group" [attr.aria-label]="'Uncertainty marks of axle ' + s.n">
+            <span class="unc-n">Axle {{ s.n }}</span>
+            <label title="Not sure this is an axle at all: spare wheel, noise or body part? (U)">
+              <input type="checkbox" [checked]="s.a.uncertain_axle" (change)="toggle('axle', s.a, $event)" />{{ text.axle }}<kbd aria-hidden="true">U</kbd>
+            </label>
+            <label title="Not sure whether it is a raised lift axle or a regular one (Shift+U)">
+              <input type="checkbox" [checked]="s.a.uncertain_lift" (change)="toggle('lift', s.a, $event)" />{{ text.lift }}<kbd aria-hidden="true">⇧U</kbd>
+            </label>
+          </div>
+        } @else {
+          <p class="small muted">Select an axle to mark it uncertain (<kbd>U</kbd>, <kbd>Shift</kbd>+<kbd>U</kbd>).</p>
+        }
         <p class="small muted">Delete the selected axle with <kbd>Del</kbd> or “Delete axle” on the side view.</p>
       }
     </section>
@@ -92,6 +107,11 @@ const FIELD_LABEL: Record<Field, string> = { y: 'y', z: 'z', radius: 'r', x_min:
     tr.sel > th { box-shadow: inset 3px 0 0 var(--accent); }
     .pick { width: 26px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--fg); font-weight: 700; }
     .pick:hover { background: var(--bg-hover); }
+    .q { color: var(--warn); }
+    /* the marks of the selected axle: one line in the 440 px column, wrapping only if it must */
+    .unc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 28px; }
+    .unc-n { font-weight: 700; }
+    .unc label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
     .val {
       width: 100%; height: 28px; padding: 0 3px; text-align: right; font: 13px/20px var(--mono); color: var(--fg);
       background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 4px;
@@ -116,6 +136,24 @@ export class AxleTable {
     const lift = axles.filter((a) => a.type === 'lift_axle').length;
     return { regular: axles.length - lift, lift };
   });
+  readonly text = UNCERTAIN_TEXT;
+  /** The selected axle and its number (front first); null: none selected. */
+  readonly selectedRow = computed(() => {
+    const sorted = this.ed.sortedAxles();
+    const i = sorted.findIndex((a) => a.key === this.ed.selectedKey());
+    return i < 0 ? null : { a: sorted[i], n: i + 1 };
+  });
+
+  /** `Uncertain axle, Uncertain lift`: the marks of the axle ('' if none). */
+  marks(a: EditAxle): string {
+    return (['axle', 'lift'] as const).filter((w) => a[UNCERTAIN_FIELD[w]]).map((w) => UNCERTAIN_TEXT[w]).join(', ');
+  }
+
+  /** Blur after a click: a focused checkbox would swallow the keyboard shortcuts. */
+  toggle(which: Uncertainty, a: EditAxle, e: Event): void {
+    this.ed.toggleUncertain(which, a.key);
+    (e.target as HTMLInputElement).blur();
+  }
 
   set(a: EditAxle, f: Field, e: Event): void {
     const v = parseFloat((e.target as HTMLInputElement).value);

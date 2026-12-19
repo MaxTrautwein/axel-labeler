@@ -11,7 +11,8 @@ downstream use.
 
 - Each axle is a **"circle with depth"**: a wheel centre `(y, z)`, a radius, and the lateral extent
   `x_min..x_max` of the visible wheel set. There are two types, `axle` and `lift_axle` (a lift axle
-  is only labeled as such when it is raised).
+  is only labeled as such when it is raised). An axle can be marked **uncertain**: maybe not an
+  axle at all, or maybe a lift axle or not.
 - The PCDs are expected with x along the vehicle (front towards +x), y across it (sensor side at
   the smaller y) and z up (ground at 0). The labeler turns them into its side-view frame
   (x lateral, y along the vehicle, z up), so the side view shows PCD x against z. See
@@ -132,6 +133,12 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    - The original prelabel stays in the label file as a reference. **P** shows it as an overlay,
      and the axle table shows the change against it. The revert button next to it reverts one
      axle; **Reset to the prelabel** (prelabel panel) reverts all of them.
+   - **Uncertain axles.** When you are not sure, keep your best guess and mark the selected axle:
+     **Uncertain axle** (`U`: maybe not an axle at all, e.g. a spare wheel, noise or a part of the
+     body) and/or **Uncertain lift** (`Shift+U`: maybe a raised lift axle, maybe not), with the
+     checkboxes under the axle table. The label gets a `?` (`2?`, `3 lift?`). The marks are saved in
+     the label file and so are in the export; they do not change the GT check. A mark is an edit of
+     the axle like any other (an OK becomes *unreviewed* unless you review again).
    - **Aggregate | Selected frames** (view tools on the side view, `S`) shows the aggregate with the
      points of `<uuid>/selected_frames.pcd` instead of its own: the selected frames in one cloud,
      about nine times denser. You still edit the aggregate's labels, and **Fit depth** fits on the
@@ -179,6 +186,10 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    **Bad data** (`B`: the input point cloud is bad, whatever the labels are). Add a comment for the
    last two. A later edit of the axles resets OK / Not OK to *unreviewed*; Bad data stays. Each frame
    is reviewed independently of its aggregate, so a good frame of a bad aggregate can still be OK.
+   A review also records that the axles were **checked for uncertain ones** (`uncertain_checked_at`,
+   once per label file), also when none needed a mark. Files reviewed before the marks existed have
+   no such stamp: the chip **Not checked for uncertain** finds them, and the phone edit scope
+   *Check for uncertain axles* goes through them (see 6).
 
    **GT incorrect.** If the weighing-station axle spacing does not fit the vehicle, **Mark GT
    incorrect** (GT panel, aggregate only) marks it; the mark is saved with the labels and holds for
@@ -193,7 +204,9 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    folder; the rows then show their day too), the review status, label state, ground-truth
    match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown)
    and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
-   them). Each chip shows how many vehicles it would match. Chips in one group combine with *or*,
+   them. **Uncertain axle**, **Uncertain lift**: vehicles with a marked axle, badge **N uncertain**;
+   with *Unreviewed* they find the OKs a new mark reset. **Not checked for uncertain**: reviewed,
+   but not checked for uncertain axles yet). Each chip shows how many vehicles it would match. Chips in one group combine with *or*,
    groups with *and*, and the filter is kept in the URL. Folded, the chosen chips stay visible and
    a click removes one. `↑`/`↓` walk through the filtered list.
 
@@ -247,6 +260,11 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    - **A verdict** sets the review status (or marks the GT) and leaves the axles as they are. A
      verdict with a comment (such as "smeared") adds it to the comment already there, after `; `,
      unless the comment holds it already.
+     - A verdict also counts as **checked for uncertain axles** (see 4). The review card shows the
+       marks (`2?`, badge **N uncertain**) but cannot set them: skip a vehicle with an uncertain
+       axle, and mark it in the edit.
+   - **Bad data…** (the warning button at the top right, `B`) marks the vehicle *Bad data* in any
+     scope, with a comment, as in the phone edit (see 6).
    - **Undo** (the button under the card, or `Ctrl+Z`) takes the verdicts back one after another and
      returns to each vehicle. The status and comment come back exactly, and a GT mark the verdict
      added is removed again. The review time becomes the
@@ -282,6 +300,12 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      - *Fix bad GT*: the GT spacing is wrong, so a prelabel that depends on it placed the axles by
        a wrong spacing. A drag moves **one** axle; add and delete axles as needed. By default it
        takes the **Not OK** and **Unreviewed** vehicles with **GT incorrect**.
+     - *Check for uncertain axles*: goes through the **OK** vehicles reviewed before the uncertainty
+       marks existed (**Not checked for uncertain**). Mark the doubtful axles, then **Save + OK**;
+       also when none needs a mark, which records the check, so the vehicle leaves the queue on
+       every device.
+     - *Review uncertain axles*: the vehicles with a marked axle (**Uncertain axle**, **Uncertain
+       lift**), any review. Confirm with **Save + OK**, take a mark off, or fix the axle.
    - **The card** shows the side view and one close-up per axle (as in the review) with the axles
      you edit and the GT guide (not where the GT is marked incorrect); the selected-frames prelabel
      is not drawn here. The info line shows the GT check of the axles as they are now and **Edited**
@@ -302,6 +326,10 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      - The tool buttons act on the selected axle: delete, lift axle / regular axle, radius −1 cm /
        +1 cm. With *All* the radius buttons change all axles. The undo button (`Ctrl+Z`) takes the
        edits of this vehicle back one by one.
+     - **Uncertain** (the `?` button on the selected close-up, `U` / `Shift+U`) marks the selected
+       axle: **Uncertain axle** (maybe not an axle) and **Uncertain lift** (maybe a raised lift axle,
+       maybe not). Each save (also **Save + OK** without changes) records the check for uncertain
+       axles.
      - On a PC the mouse drags like a finger, the right button pans, and the wheel zooms (keys:
        see [Keyboard](#keyboard)).
    - **Saving.** **Save + OK** writes the axles and marks them OK; **Save** writes them without a
@@ -341,7 +369,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
 
    Only label files with one of the chosen review statuses (default OK) are exported; the
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
-   the manifest lists them.
+   the manifest lists them. The uncertainty marks are in the copied label files
+   (`axles[].uncertain_axle`, `axles[].uncertain_lift`, `uncertain_checked_at`).
 9. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
    new PCD, prelabel and label folders, and carry the old results over with an export:
    1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
@@ -384,6 +413,7 @@ or overwrite it with your version.
 | arrows, `Shift`+arrows | nudge the selected axle by 1 cm / 10 cm; with no axle selected: `←` `→` previous / next item of the open vehicle (aggregate, frames), `↑` `↓` previous / next vehicle in the filtered list |
 | `[` `]` | change the radius by 1 cm (`Shift`: 10 cm) |
 | `T`, `D`, `Del` | toggle lift axle, fit depth, delete |
+| `U`, `Shift+U` | mark the selected axle Uncertain axle / Uncertain lift (again: take the mark off) |
 | `G` | move the other regular axles onto the GT guide |
 | `P`, `Shift+P` | prelabel overlay, selected-frames prelabel overlay |
 | `S` | aggregate: show its own points / the points of `selected_frames.pcd` |
@@ -401,6 +431,7 @@ In the scoped review (**Review**):
 | `←` `→` | the left / right verdict of the scope |
 | `↑` `↓` | skip (or the third verdict of the scope) / back |
 | `Ctrl+Z`, `Backspace` | undo the last verdict |
+| `B` | Bad data (with a comment) |
 | `S` | the side view with the aggregate's points or with the selected frames |
 | `F`, `Esc` | fit the views, end the review |
 
@@ -413,6 +444,7 @@ In the phone edit (**Edit**):
 | `1`–`9` | select an axle |
 | `M` | Move: All / One |
 | `A`, `Del`, `T` | add (then click where), delete, lift axle / regular axle |
+| `U`, `Shift+U` | Uncertain axle / Uncertain lift on the selected axle |
 | `Ctrl+Z`, `Ctrl+Shift+Z` | undo / redo an edit |
 | `Enter`, `Shift+Enter` | Save + OK, Save (no verdict) |
 | `B` | Bad data (with a comment) |

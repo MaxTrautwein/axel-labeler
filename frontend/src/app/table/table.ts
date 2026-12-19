@@ -17,7 +17,9 @@ import {
   bulkEditOf,
   bulkPreview,
 } from '../core/table';
-import { Badge, CLASS_SHORT, FILTER_CATEGORIES, GT_BADGE, LABEL_BADGE, REVIEW_ICON, classOf } from '../core/vehicles';
+import {
+  Badge, CLASS_SHORT, FILTER_CATEGORIES, GT_BADGE, LABEL_BADGE, REVIEW_ICON, classOf, uncertainText, uncertainTitle,
+} from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -61,6 +63,8 @@ function rowOf(v: VehicleSummary): Row {
   if (v.prelabel_updated) flags.push({ text: 'New prelabel', tone: 'warning', title: 'The prelabel file changed since it was imported' });
   if (v.error) flags.push({ text: 'File error', tone: 'danger', title: v.error });
   if (!v.has_pcd) flags.push({ text: 'PCD missing', tone: 'danger', title: 'The PCD file is gone, only the label file is left' });
+  const unsure = uncertainText(v);
+  if (unsure) flags.push({ text: unsure, tone: 'warning', title: uncertainTitle(v) });
   if (v.frames_labeled > 0) {
     const all = v.frames_reviewed === v.frames_labeled;
     flags.push({

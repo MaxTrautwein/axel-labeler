@@ -14,7 +14,7 @@ import { PointerTracker } from '../core/gestures';
 import { compareGt, gtGuideFront } from '../core/gt';
 import { Icon } from '../core/icon';
 import { shortId } from '../core/keys';
-import { AxelLabels, EditAxle } from '../core/models';
+import { AxelLabels, EditAxle, UNCERTAIN_FIELD, UNCERTAIN_TEXT, Uncertainty, isUncertain } from '../core/models';
 import { Notify } from '../core/notify';
 import {
   LastAction, SidePoints, cardPoints, closeUpColumns, loadReviewPrefs, orderQueue, saveReviewPrefs, skipsOf,
@@ -56,6 +56,7 @@ type Gesture =
   styleUrl: './edit.css',
   host: {
     '(window:keydown)': 'keydown($event)',
+    '(document:pointerdown)': 'outside($event)',
     '(contextmenu)': '$event.preventDefault()',
   },
 })
@@ -79,6 +80,10 @@ export class Edit {
   readonly adding = signal(false);
   /** The Bad data dialog is open. */
   readonly badOpen = signal(false);
+  /** The popover with the uncertainty marks of the selected axle is open. */
+  readonly uncOpen = signal(false);
+  readonly uncText = UNCERTAIN_TEXT;
+  readonly isUncertain = isUncertain;
   readonly sidePoints = signal<SidePoints>(loadReviewPrefs().sidePoints);
   /** The queue is set up. */
   readonly ready = signal(false);
@@ -195,9 +200,15 @@ export class Edit {
         if (other) {
           this.adding.set(false);
           this.badOpen.set(false);
+          this.uncOpen.set(false);
           this.mode.set(this.defaultMode);
         }
       });
+    });
+
+    // the marks popover belongs to the selected axle: none selected, none open
+    effect(() => {
+      if (this.draft.selectedKey() === null) untracked(() => this.uncOpen.set(false));
     });
 
     // when the open vehicle is shown whole (see save)
@@ -315,6 +326,28 @@ export class Edit {
 
   toggleAdd(): void {
     this.adding.update((a) => !a && this.doc() !== null);
+  }
+
+  /** Open or close the popover with the uncertainty marks of the selected axle. */
+  toggleUncOpen(): void {
+    this.uncOpen.update((o) => !o && this.selected() !== null);
+    if (this.uncOpen()) this.adding.set(false);
+  }
+
+  /** Set or take off a mark from the popover; the checkbox lets go of the focus, so the keys work on. */
+  toggleUncertain(which: Uncertainty, e: Event): void {
+    this.draft.toggleUncertain(which);
+    (e.target as HTMLElement).blur();
+  }
+
+  /** `Uncertain axle, Uncertain lift`: the marks of the axle. */
+  uncMarks(a: EditAxle): string {
+    return (['axle', 'lift'] as const).filter((w) => a[UNCERTAIN_FIELD[w]]).map((w) => UNCERTAIN_TEXT[w]).join(', ');
+  }
+
+  /** Close the marks popover on a tap elsewhere (its own taps do not get here, see the template). */
+  outside(e: Event): void {
+    if (this.uncOpen() && !(e.target as Element | null)?.closest?.('.unc-btn, .unc-pop')) this.uncOpen.set(false);
   }
 
   undoEdit(): void {
@@ -548,12 +581,16 @@ export class Edit {
       this.openBad();
     } else if (k === 't' || k === 'T') {
       this.draft.toggleType();
+    } else if (k === 'u' || k === 'U') {
+      // by Shift, not by case: Caps Lock does not turn one mark into the other
+      this.draft.toggleUncertain(e.shiftKey ? 'lift' : 'axle');
     } else if (k === 'f' || k === 'F') {
       this.fitAll();
     } else if ((k === 's' || k === 'S') && this.frames()) {
       this.setSidePoints(this.sidePoints() === 'aggregate' ? 'selected_frames' : 'aggregate');
     } else if (k === 'Escape') {
-      if (this.adding()) this.adding.set(false);
+      if (this.uncOpen()) this.uncOpen.set(false);
+      else if (this.adding()) this.adding.set(false);
       else this.end();
     }
   }

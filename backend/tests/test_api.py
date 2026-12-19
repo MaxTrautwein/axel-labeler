@@ -115,10 +115,19 @@ def test_export(client, dirs):
     for vid in (VID, "veh-0002"):
         r = client.get(f"/api/vehicles/{DAY}/{vid}")
         doc = r.json()["doc"]
-        edit = {"axles": doc["axles"], "review": {"status": "ok", "comment": ""}}
-        assert client.put(
+        marks = int(vid == VID)  # veh-0002 has no prelabel, so no axles
+        if marks:
+            doc["axles"][0]["uncertain_lift"] = True
+        edit = {
+            "axles": doc["axles"],
+            "review": {"status": "ok", "comment": ""},
+            "uncertain_checked": True,
+        }
+        r = client.put(
             f"/api/vehicles/{DAY}/{vid}", json=edit, headers={"If-Match": r.headers["etag"]}
         )
+        assert r.status_code == 200 and r.json()["summary"]["uncertain_lift_count"] == marks
+        assert r.json()["summary"]["uncertain_checked"] is True
     write_pcd(dirs["pcd"] / "veh-0002.pcd", make_points(seed=3))  # now stale
 
     r = client.post("/api/export", json={"review_status": ["ok"]})
@@ -139,6 +148,10 @@ def test_export(client, dirs):
     assert on_disk == manifest
     copied = folder / "labels" / DAY / f"{VID}.axles.json"
     assert copied.read_bytes() == (dirs["labels"] / f"{VID}.axles.json").read_bytes()
+    # the uncertainty marks travel inside the label file
+    exported = json.loads(copied.read_bytes())
+    assert exported["axles"][0]["uncertain_lift"] is True
+    assert exported["uncertain_checked_at"] is not None
 
 
 def test_frames_roundtrip(client, frames):

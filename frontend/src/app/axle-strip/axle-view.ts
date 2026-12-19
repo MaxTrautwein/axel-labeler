@@ -5,7 +5,7 @@ import { closeUpWindow } from '../core/close-up';
 import { FRAME_COLORS } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
-import { EditAxle, FrameSet, PrelabelAxle, STRIDE } from '../core/models';
+import { EditAxle, FrameSet, PrelabelAxle, STRIDE, UNCERTAIN_FIELD, UNCERTAIN_TEXT, axleLabel } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { Viewport } from '../core/viewport';
 
@@ -68,12 +68,14 @@ export class AxleView extends CanvasView {
     const pal = this.settings.palette();
     return this.axle().type === 'axle' ? pal.axle : pal.liftAxle;
   });
-  /** `2`, `3 lift`: as the label in the side view. */
-  readonly name = computed(() => `${this.index() + 1}${this.axle().type === 'lift_axle' ? ' lift' : ''}`);
+  /** `2`, `3 lift`, `2?`, `3 lift?`: as the label in the side view. */
+  readonly name = computed(() => axleLabel(this.axle(), this.index() + 1));
   readonly title = computed(() => {
     const a = this.axle();
     const kind = a.type === 'lift_axle' ? 'Lift axle' : 'Axle';
-    return `${kind} ${this.index() + 1}: y ${a.y.toFixed(3)} · z ${a.z.toFixed(3)} · r ${a.radius.toFixed(3)}`;
+    const marks = (['axle', 'lift'] as const).filter((w) => a[UNCERTAIN_FIELD[w]]).map((w) => UNCERTAIN_TEXT[w].toLowerCase());
+    const unsure = marks.length ? ` (${marks.join(', ')})` : '';
+    return `${kind} ${this.index() + 1}${unsure}: y ${a.y.toFixed(3)} · z ${a.z.toFixed(3)} · r ${a.radius.toFixed(3)}`;
   });
   readonly minWidth = CELL_MIN_PX;
   private readonly y = computed(() => this.axle().y);

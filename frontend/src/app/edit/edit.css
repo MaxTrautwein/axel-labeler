@@ -54,6 +54,30 @@
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr);
 }
 .closeups > * { direction: ltr; }
+.cell { position: relative; display: grid; min-width: 0; min-height: 0; }
+/* the uncertainty marks of the selected axle: a button over its close-up, a popover over the side view */
+.unc-btn {
+  position: absolute; top: 4px; right: 4px; z-index: 1; width: 40px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; box-shadow: var(--shadow-raised);
+}
+/* marked: the warning tone with its soft fill (and the ? in the labels says it without colour) */
+.unc-btn.on {
+  --bs-btn-color: var(--warn); --bs-btn-bg: var(--warn-soft); --bs-btn-border-color: var(--warn);
+  --bs-btn-hover-color: var(--warn); --bs-btn-hover-bg: var(--warn-soft); --bs-btn-hover-border-color: var(--warn);
+  --bs-btn-active-color: var(--warn); --bs-btn-active-bg: var(--warn-soft); --bs-btn-active-border-color: var(--warn);
+}
+.unc-pop {
+  position: absolute; top: 6px; right: 6px; z-index: 3; width: min(300px, calc(100% - 12px));
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  background: var(--bg-raised); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-raised);
+  font-size: 14px; line-height: 20px;
+}
+.unc-cap { padding: 0 8px; color: var(--muted); font-size: 12px; line-height: 16px; }
+.unc-opt {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 4px 8px; border-radius: 4px; cursor: pointer;
+}
+.unc-opt:hover { background: var(--bg-hover); }
+.unc-opt input { width: 20px; height: 20px; }
 .add-hint {
   position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2;
   display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; white-space: nowrap;
@@ -112,4 +136,6 @@
   .last .btn { min-height: 36px; }
   .tools { gap: 2px; }
   .tools .ib, .mode > button { min-height: 36px; }
+  .unc-btn { width: 36px; min-height: 36px; }
+  .unc-opt { min-height: 40px; padding: 2px 8px; }
 }

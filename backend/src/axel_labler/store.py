@@ -96,7 +96,7 @@ ETA_MIN_S = 3  # a step's time left is told once it has run this long
 IMPORT_STEP = "importing prelabels"
 BULK_STEP = "editing vehicles"
 # version of the cached label and prelabel infos: a cached info of another version is read again
-INFO_VERSION = 2
+INFO_VERSION = 3
 # the same for the cached transform infos
 TRANSFORM_INFO_VERSION = 1
 VEHICLES_STEP = "building the vehicle list"
@@ -250,8 +250,9 @@ def _sort_key(key: Key) -> tuple[str, bool, int]:
 
 
 def unchanged_from_prelabel(doc: LabelDoc) -> bool:
-    """True if the axles equal the imported prelabel axles (depth only if the prelabel had it)."""
-    if doc.prelabel is None:
+    """True if the axles equal the imported prelabel axles (depth only if the prelabel had it) and
+    none is marked uncertain."""
+    if doc.prelabel is None or any(a.uncertain_axle or a.uncertain_lift for a in doc.axles):
         return False
     pre = doc.prelabel.document.get("axles", [])
     if len(pre) != len(doc.axles):
@@ -474,6 +475,11 @@ def _label_info(doc: LabelDoc) -> dict[str, Any]:
         "v": INFO_VERSION,
         "valid": True,
         "axles": [[a.type, a.y] for a in doc.axles],
+        "uncertain": [
+            sum(1 for a in doc.axles if a.uncertain_axle),
+            sum(1 for a in doc.axles if a.uncertain_lift),
+        ],
+        "checked": doc.uncertain_checked_at is not None,
         "gt": doc.ground_truth.axle_space if doc.ground_truth else None,
         "gt_incorrect": [mark.by, mark.reason] if mark else None,
         "depends": prelabel_depends_on_gt(doc.prelabel.document if doc.prelabel else None),
@@ -905,6 +911,8 @@ class Store:
         if valid_label:
             s.review_status = li["review"]
             s.review_comment = li["comment"]
+            s.uncertain_axle_count, s.uncertain_lift_count = li["uncertain"]
+            s.uncertain_checked = li["checked"]
             if li["reviewed_at"]:
                 s.reviewed_at = datetime.fromisoformat(li["reviewed_at"])
             s.updated_at = datetime.fromisoformat(li["updated_at"])
@@ -1256,7 +1264,8 @@ class Store:
     def save(
         self, vid: str, edit: LabelEdit, if_match: str | None, frame: int | None = None
     ) -> LabelDoc:
-        """Write the axles and the review (and set or remove the GT mark, aggregates only).
+        """Write the axles and the review (and set or remove the GT mark, aggregates only, and
+        the stamp of the check for uncertain axles).
 
         Marking the GT applies the Not-OK rule of `apply_gt_mark` unless the edit also changes
         the review status (an explicit status wins)."""
@@ -1298,7 +1307,16 @@ class Store:
                     apply_gt_mark(doc, edit.ground_truth_incorrect, now, not_ok_rule=rule)
                 except ValueError as exc:
                     raise InvalidError(str(exc)) from exc
-            unchanged = doc.review == old_review and doc.ground_truth_incorrect == old_mark
+            old_checked = doc.uncertain_checked_at
+            if edit.uncertain_checked is False:
+                doc.uncertain_checked_at = None
+            elif edit.uncertain_checked and old_checked is None:
+                doc.uncertain_checked_at = now
+            unchanged = (
+                doc.review == old_review
+                and doc.ground_truth_incorrect == old_mark
+                and doc.uncertain_checked_at == old_checked
+            )
             if not axles_changed and unchanged and not new:
                 return doc
             doc.axles = axles
@@ -1341,13 +1359,16 @@ class Store:
             before = _dump_axles(doc.axles)
             self._apply_prelabel(key, doc, *pre, keep_axles=keep_axles, points=points)
             if _dump_axles(doc.axles) != before:
+                # new axles: neither reviewed nor checked for uncertain axles
                 doc.review = Review(comment=doc.review.comment)
+                doc.uncertain_checked_at = None
             doc.updated_at = utc_now()
             self._write_doc(key, doc)
             return self.open(vid, frame)
 
     def accept_pcd(self, vid: str, frame: int | None = None) -> OpenResult:
-        """Accept a regenerated PCD: refresh the PCD info and reset the review (also bad data)."""
+        """Accept a regenerated PCD: refresh the PCD info and reset the review (also bad data) and
+        the uncertainty check."""
         self.check_key(vid, frame)
         key = (vid, frame)
         with self.lock:
@@ -1359,6 +1380,7 @@ class Store:
             doc.frame = Frame(transform=_read_json(self.transform_path(vid, frame)))
             doc.single_frame = self._single_frame(key)
             doc.review = Review(comment=doc.review.comment)
+            doc.uncertain_checked_at = None
             doc.updated_at = utc_now()
             self._write_doc(key, doc)
             return self.open(vid, frame)

@@ -21,6 +21,9 @@
 .bar { height: 4px; border-radius: 2px; background: var(--bg-hover); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); }
 .head .task-status { flex: 0 1 auto; max-width: 40%; }
+/* Bad data: in every scope, away from the verdicts; the warning tone on icon and word only (as on the edit card) */
+.head .bad { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.head .bad:not(:disabled) { --bs-btn-color: var(--warn); --bs-btn-hover-color: var(--warn); --bs-btn-active-color: var(--warn); }
 
 .card {
   grid-area: card; position: relative; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px;
@@ -129,6 +132,7 @@
   .three .side-r { flex-direction: column; }
   .three .nav { flex: 1; }
   .nt { display: inline; }
+  .head .bad { width: auto; padding: 0 12px; }
   .pad { height: 64px; }
 }
 /* a phone on its side: little height */

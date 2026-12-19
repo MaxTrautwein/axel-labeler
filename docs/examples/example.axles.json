@@ -90,7 +90,9 @@
       "radius": 0.505,
       "x_min": 1.6201,
       "x_max": 2.0098,
-      "prelabel_index": 1
+      "prelabel_index": 1,
+      "uncertain_axle": false,
+      "uncertain_lift": false
     },
     {
       "type": "lift_axle",
@@ -99,7 +101,9 @@
       "radius": 0.49,
       "x_min": 1.64,
       "x_max": 2.0,
-      "prelabel_index": null
+      "prelabel_index": null,
+      "uncertain_axle": false,
+      "uncertain_lift": true
     },
     {
       "type": "axle",
@@ -108,7 +112,9 @@
       "radius": 0.49,
       "x_min": 1.6201,
       "x_max": 2.0097,
-      "prelabel_index": 0
+      "prelabel_index": 0,
+      "uncertain_axle": false,
+      "uncertain_lift": false
     },
     {
       "type": "axle",
@@ -117,7 +123,9 @@
       "radius": 0.49,
       "x_min": 1.6202,
       "x_max": 2.0096,
-      "prelabel_index": 2
+      "prelabel_index": 2,
+      "uncertain_axle": false,
+      "uncertain_lift": false
     }
   ],
   "review": {
@@ -125,6 +133,7 @@
     "comment": "",
     "reviewed_at": "2000-01-01T12:00:00.679280Z"
   },
+  "uncertain_checked_at": "2000-01-01T12:00:00.679280Z",
   "created_at": "2000-01-01T12:00:00.675626Z",
   "updated_at": "2000-01-01T12:00:00.679340Z",
   "labeler_version": "0.1.0"

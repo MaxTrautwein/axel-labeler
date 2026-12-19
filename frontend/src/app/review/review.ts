@@ -35,6 +35,8 @@ import {
 } from '../core/review';
 import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
+import { badDataReasons } from '../core/edit';
+import { BadDataDialog } from '../edit/bad-data-dialog';
 import { CardInfo, STATUS_TONE, Tone } from './card-info';
 import { ReviewView } from './review-view';
 
@@ -52,7 +54,7 @@ const MOTION_MS = 150;
  */
 @Component({
   selector: 'app-review',
-  imports: [RouterLink, Icon, ReviewView, CardInfo],
+  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog],
   templateUrl: './review.html',
   styleUrl: './review.css',
   host: {
@@ -157,6 +159,10 @@ export class Review {
     return !!s && usesSelectedPrelabel(s);
   });
   readonly shortId = shortId;
+  /** The Bad data dialog is open (any scope can mark Bad data, besides its verdicts). */
+  readonly badOpen = signal(false);
+  /** The reasons the Bad data dialog offers: those used before. */
+  readonly reasons = computed(() => badDataReasons(this.vehicles.all()));
 
   readonly total = computed(() => this.session.queue().length);
   readonly position = computed(() => Math.min(this.session.index() + 1, this.total()));
@@ -308,6 +314,19 @@ export class Review {
     }
   }
 
+  openBad(): void {
+    if (this.session.current() && !this.flying) this.badOpen.set(true);
+  }
+
+  /** Mark the open vehicle Bad data with this comment; then the next. */
+  markBad(comment: string): void {
+    const c = comment.trim();
+    this.badOpen.set(false);
+    if (!c || !this.session.current()) return;
+    this.session.markBad(c);
+    this.buzz(15);
+  }
+
   undo(): void {
     if (!this.session.canUndo()) return;
     this.session.undo();
@@ -455,6 +474,9 @@ export class Review {
       this.undo();
     } else if (k === 'f' || k === 'F') {
       this.fitAll();
+    } else if (k === 'b' || k === 'B') {
+      e.preventDefault();
+      this.openBad();
     } else if ((k === 's' || k === 'S') && this.frames()) {
       this.setSidePoints(this.sidePoints() === 'aggregate' ? 'selected_frames' : 'aggregate');
     } else if (k === 'Escape') {

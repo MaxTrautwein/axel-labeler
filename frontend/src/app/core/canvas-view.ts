@@ -3,7 +3,7 @@ import { AfterViewInit, Directive, ElementRef, OnDestroy, inject } from '@angula
 import { ownSegment } from './close-up';
 import { Palette } from './colors';
 import { GtGuide } from './gt';
-import { STRIDE } from './models';
+import { STRIDE, axleLabel } from './models';
 import { Viewport } from './viewport';
 
 /** Base for the 2D canvas views: HiDPI sizing that follows the host element, draw scheduling. */
@@ -165,6 +165,8 @@ interface Wheel {
   y: number;
   z: number;
   radius: number;
+  uncertain_axle?: boolean;
+  uncertain_lift?: boolean;
 }
 
 /** Begin the path of a circle at world (y, z) with radius r; its screen centre and radius. */
@@ -225,8 +227,9 @@ export function drawGtGuide(ctx: CanvasRenderingContext2D, vp: Viewport, guide: 
 }
 
 /**
- * The label axles of the side view (sorted front to back, numbered 1… below each circle), with a
- * centre cross; lift axles dashed (not by colour alone). `selected`: the index of the one highlighted.
+ * The label axles of the side view (sorted front to back, numbered 1… below each circle, `?` for
+ * the uncertainty marks, see axleLabel), with a centre cross; lift axles dashed (not by colour alone).
+ * `selected`: the index of the one highlighted.
  */
 export function drawAxles(ctx: CanvasRenderingContext2D, vp: Viewport, sorted: readonly Wheel[], pal: Palette, selected = -1): void {
   ctx.font = 'bold 12px ui-monospace, monospace';
@@ -252,7 +255,7 @@ export function drawAxles(ctx: CanvasRenderingContext2D, vp: Viewport, sorted: r
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = color;
-    ctx.fillText(`${i + 1}${a.type === 'lift_axle' ? ' lift' : ''}`, sx - 4, sy + sr + 15);
+    ctx.fillText(axleLabel(a, i + 1), sx - 4, sy + sr + 15);
   });
 }
 
@@ -320,7 +323,7 @@ export function drawCloseUpAxles(
       ctx.lineTo(sx, sy + 5);
       ctx.stroke();
     }
-    const text = `${i + 1}${lift ? ' lift' : ''}`;
+    const text = axleLabel(a, i + 1);
     ctx.lineWidth = 3;
     ctx.strokeStyle = pal.background;
     ctx.strokeText(text, sx - 4, sy - sr - 6);

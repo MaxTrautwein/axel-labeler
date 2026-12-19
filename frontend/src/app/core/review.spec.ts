@@ -187,7 +187,8 @@ describe('review prefs', () => {
 function summary(key: string, status: ReviewStatus): VehicleSummary {
   return {
     id: key, day: DAY, frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
-    lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: status, gt_state: 'missing',
+    lift_axle_count: 0, uncertain_axle_count: 0, uncertain_lift_count: 0, uncertain_checked: false,
+    label_state: 'edited', prelabel_updated: false, review_status: status, gt_state: 'missing',
     stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, vehicle_class: null,
     total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true, gt_axle_space: '0;411', review_comment: '',
     reviewed_at: null,
@@ -196,7 +197,9 @@ function summary(key: string, status: ReviewStatus): VehicleSummary {
 
 const pts = (count: number): Points => ({ data: new Float32Array(4 * count), count, bounds: {} as Points['bounds'] });
 
-const axle = (y: number): LabelAxle => ({ type: 'axle', y, z: 0.5, radius: 0.5, x_min: 0, x_max: 0.3, prelabel_index: null });
+const axle = (y: number): LabelAxle => ({
+  type: 'axle', y, z: 0.5, radius: 0.5, x_min: 0, x_max: 0.3, prelabel_index: null, uncertain_axle: false, uncertain_lift: false,
+});
 const AXLES = [axle(9)];
 /** The axles the selected-frames prelabel gives. */
 const SF_AXLES = [axle(9.1), axle(5)];
@@ -214,6 +217,8 @@ class FakeApi {
       status: ReviewStatus; comment: string; etag: number; axles: LabelAxle[]; source: PrelabelFile;
       /** The GT mark (null: none); `depends`: `depends_on_ground_truth` of the prelabel (absent: dependent). */
       mark: 'prelabeler' | 'user' | null; depends?: object;
+      /** Checked for uncertain axles (`uncertain_checked_at` set). */
+      checked?: boolean;
     }
   >();
   /** Keys whose PUT fails with 409. */
@@ -240,6 +245,7 @@ class FakeApi {
       ground_truth: { axle_space: '0;411' },
       ground_truth_incorrect: f.mark ? { by: f.mark, reason: '', at: '2000-01-01T00:00:00Z' } : null,
       review: { status: f.status, comment: f.comment, reviewed_at: null },
+      uncertain_checked_at: f.checked ? '2000-01-01T00:00:00Z' : null,
     } as unknown as AxelLabels;
   }
 
@@ -295,6 +301,7 @@ class FakeApi {
     Object.assign(f, edit.review, { status, axles: edit.axles, etag: f.etag + 1 });
     if (edit.ground_truth_incorrect === true && !f.mark) f.mark = 'user';
     if (edit.ground_truth_incorrect === false) f.mark = null;
+    if (edit.uncertain_checked != null) f.checked = edit.uncertain_checked;
     const s = summary(key, f.status);
     return Promise.resolve({ body: { doc: this.doc(key), summary: s, vehicle: s }, etag: `e${f.etag}` });
   }
@@ -363,7 +370,8 @@ describe('ReviewSession', () => {
     expect(session.last()).toMatchObject({ key: k(1), text: 'OK', state: 'saving' });
     await settle();
     expect(api.calls).toContain(`PUT ${k(1)} ok e1`);
-    expect(api.edits[0]).toEqual({ axles: AXLES, review: { status: 'ok', comment: '' }, ground_truth_incorrect: null });
+    expect(api.edits[0]).toEqual({ axles: AXLES, review: { status: 'ok', comment: '' }, ground_truth_incorrect: null, uncertain_checked: true });
+    expect(api.file(k(1)).checked).toBe(true);
     expect(session.last()?.state).toBe('saved');
     expect(session.pending()).toBe(0);
     expect(vehicles.all().find((v) => v.id === k(1))?.review_status).toBe('ok');
@@ -403,6 +411,32 @@ describe('ReviewSession', () => {
     ]);
     expect(api.edits.map((e) => e.ground_truth_incorrect)).toEqual([true, null, null, false]);
     expect(api.files.get(k(1))).toMatchObject({ status: 'unreviewed', comment: '', mark: null });
+  });
+
+  it('counts a verdict as checked for uncertain axles; its undo removes only a stamp it set', async () => {
+    api.file(k(2)).checked = true;
+    session.begin('s', scope, [k(1), k(2)], null);
+    await settle();
+    session.verdict('right');
+    expect(session.items().get(k(1))).toMatchObject({ doc: { uncertain_checked_at: expect.any(String) } });
+    session.verdict('right');
+    session.undo();
+    session.undo();
+    expect(session.current()?.doc.uncertain_checked_at).toBeNull();
+    await settle();
+    expect(api.edits.map((e) => e.uncertain_checked)).toEqual([true, true, true, false]);
+    expect(api.file(k(1)).checked).toBe(false);
+    expect(api.file(k(2)).checked).toBe(true);
+  });
+
+  it('marks Bad data with a comment in any scope', async () => {
+    session.begin('s', scope, [k(1), k(2)], null);
+    await settle();
+    session.markBad('smeared');
+    expect(session.index()).toBe(1);
+    await settle();
+    expect(api.file(k(1))).toMatchObject({ status: 'bad_data', comment: 'smeared', checked: true });
+    expect(session.last()).toMatchObject({ text: 'Bad data: smeared', state: 'saved' });
   });
 
   it("keeps the status of a GT-independent prelabel, and a prelabeler's mark on undo", async () => {
@@ -621,8 +655,18 @@ describe('EditSession', () => {
     session.save(moved, false);
     await settle();
     expect(puts()).toEqual([`PUT ${k(1)} unreviewed e1`]);
-    expect(api.file(k(1))).toMatchObject({ status: 'unreviewed', axles: moved });
+    expect(api.file(k(1))).toMatchObject({ status: 'unreviewed', axles: moved, checked: true });
     expect(session.done()).toBe(true);
+  });
+
+  it('saves OK without changes: writes the uncertainty check, axles and review as they were', async () => {
+    api.file(k(1)).status = 'ok';
+    session.begin('s', scope, [k(1)], null);
+    await settle();
+    session.save(AXLES, true);
+    await settle();
+    expect(puts()).toEqual([`PUT ${k(1)} ok e1`]);
+    expect(api.file(k(1))).toMatchObject({ status: 'ok', axles: AXLES, checked: true });
   });
 
   it('keeps its skips apart from the review', async () => {

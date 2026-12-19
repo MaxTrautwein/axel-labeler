@@ -71,10 +71,13 @@ position along y. Their `frame.transform` is a verbatim copy of
   "ground_truth_incorrect": null,
   "prelabel": {"imported_at": "…", "file_sha256": "…", "document": {…verbatim prelabel file…}},
   "axles": [
-    {"type": "axle", "y": 9.12, "z": 0.505, "radius": 0.505, "x_min": 1.6201, "x_max": 2.0098, "prelabel_index": 1},
-    {"type": "lift_axle", "y": 7.412, "z": 0.684, "radius": 0.49, "x_min": 1.64, "x_max": 2.0, "prelabel_index": null}
+    {"type": "axle", "y": 9.12, "z": 0.505, "radius": 0.505, "x_min": 1.6201, "x_max": 2.0098, "prelabel_index": 1,
+     "uncertain_axle": false, "uncertain_lift": false},
+    {"type": "lift_axle", "y": 7.412, "z": 0.684, "radius": 0.49, "x_min": 1.64, "x_max": 2.0, "prelabel_index": null,
+     "uncertain_axle": false, "uncertain_lift": true}
   ],
   "review": {"status": "ok", "comment": "", "reviewed_at": "2000-01-01T12:00:00.679280Z"},
+  "uncertain_checked_at": "2000-01-01T12:00:00.679280Z",
   "created_at": "…",
   "updated_at": "…",
   "labeler_version": "0.1.0"
@@ -96,6 +99,7 @@ position along y. Their `frame.transform` is a verbatim copy of
 | `prelabel` | object \| null | Unchanged reference copy of the imported prelabel (section 5); null if labeled fully manually. |
 | `axles` | array | The labels (section 3), ordered **front to back** (descending y). |
 | `review` | object | Review result (section 6). |
+| `uncertain_checked_at` | timestamp \| null | When a person last gave a review with the axles in view and so checked them for uncertain axles (section 3.1); null if nobody did. |
 | `created_at`, `updated_at` | timestamp | File creation / last change. |
 | `labeler_version` | string | axel-labler version that wrote the file. |
 
@@ -146,6 +150,8 @@ parallel to x:
 | `radius` | number | Wheel (tire) radius, `> 0`. |
 | `x_min`, `x_max` | number | Lateral extent of the visible wheel set, from its inner edge to the outer tire face; for twin tires both tires are included. `x_min < x_max`. |
 | `prelabel_index` | int \| null | Index into `prelabel.document.axles` of the prelabel axle this axle was derived from; null if the axle was added manually. |
+| `uncertain_axle` | bool | The labeler is not sure that this is an axle at all (a spare wheel, noise, a part of the body?). |
+| `uncertain_lift` | bool | The labeler is not sure whether this is a raised lift axle or not; `type` is the best guess. |
 
 Geometry is rounded to 0.1 mm. The cylinder is centred at `((x_min + x_max) / 2, y, z)` with length
 `x_max - x_min`; in the PCD that is `(y, −(x_min + x_max) / 2, z)` with the axis parallel to
@@ -153,6 +159,19 @@ PCD y. Only the sensor side is labeled; the far-side wheels are not represented.
 
 Whether an axle was **edited** is not stored; compare it with its prelabel axle
 (`prelabel.document.axles[prelabel_index]`) instead.
+
+### 3.1 Uncertain axles
+
+`uncertain_axle` and `uncertain_lift` record the labeler's doubt about one axle; the axle itself is
+the best guess. They are independent of the review: a label file can be `ok` with marked axles (the
+labels are as good as they can be told). Consumers that need certain labels should leave out marked
+axles, or the whole file. The marks are part of the axle: changing one is an axle change (section 6).
+The ground-truth comparison of the labeler ignores them (it uses `type`).
+
+`uncertain_checked_at` says that a person has looked at the axles for doubt: it is set (once) by a
+review given with the axles in view, also when no axle needed a mark. Files reviewed before the marks
+existed have null; a regular axle with both marks `false` there means "not checked", not "certain".
+Re-importing a prelabel that replaces the axles, and accepting a regenerated PCD, set it back to null.
 
 ## 4. Ground truth
 
@@ -308,8 +327,9 @@ Any incompatible change increments `format_version` (and the schema file name). 
 check `format` and `format_version` and reject unknown versions.
 
 Version 1 was extended compatibly with single frames (`single_frame`, the export's `frame_index` /
-`selected`), the review status `bad_data` and `ground_truth_incorrect`. Files written before stay
-valid; a consumer that only uses `status: "ok"` is not affected.
+`selected`), the review status `bad_data`, `ground_truth_incorrect`, and the uncertain axles
+(`axles[].uncertain_axle`, `axles[].uncertain_lift`, `uncertain_checked_at`; missing = `false` /
+null). Files written before stay valid; a consumer that only uses `status: "ok"` is not affected.
 
 The export manifest is at version 2 (label files stay at version 1): an export can take several
 review statuses and spans several days. Version 1 manifests have a single string

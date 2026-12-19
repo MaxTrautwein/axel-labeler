@@ -18,6 +18,8 @@ import {
   VehicleFilter,
   VehicleStore,
   classOf,
+  uncertainText,
+  uncertainTitle,
 } from '../core/vehicles';
 
 const num = (n: number) => n.toLocaleString('en-US');
@@ -25,6 +27,8 @@ const num = (n: number) => n.toLocaleString('en-US');
 function badgesOf(v: VehicleSummary): Badge[] {
   const out = [LABEL_BADGE[v.label_state], GT_BADGE[v.gt_state]];
   if (v.lift_axle_count > 0) out.push({ text: 'Lift', tone: 'neutral' });
+  const unsure = uncertainText(v);
+  if (unsure) out.push({ text: unsure, tone: 'warning' });
   if (v.frames_labeled > 0) {
     const n = `${v.frames_labeled} frame${v.frames_labeled === 1 ? '' : 's'}`;
     out.push(v.frames_reviewed === v.frames_labeled ? { text: `${n} reviewed`, tone: 'success' } : { text: n, tone: 'neutral' });
@@ -292,6 +296,7 @@ export class VehicleList {
       `Labels: ${v.label_state} (${v.axle_count} axles, ${v.lift_axle_count} lift)`,
       `Ground truth: ${v.gt_state}`,
     ];
+    if (uncertainText(v)) lines.push(uncertainTitle(v));
     if (v.gt_incorrect) {
       const reason = v.gt_incorrect_reason ? `: ${v.gt_incorrect_reason}` : '';
       lines.push(`GT marked incorrect by the ${v.gt_incorrect === 'user' ? 'reviewer' : 'prelabeler'}${reason}`);

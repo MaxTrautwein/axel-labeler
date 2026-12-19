@@ -4,13 +4,14 @@ import { TestBed } from '@angular/core/testing';
 import { VehicleSummary } from './models';
 import {
   EMPTY_FILTER, FILTER_OPTIONS, VehicleFilter, VehicleStore, classOf, facetCounts, filterFromParams, filterToParams, groupFrames,
-  matches, sameFilter, stepOrder,
+  matches, sameFilter, stepOrder, uncertainText,
 } from './vehicles';
 
 function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
   return {
     id, day: '2000-01-01', frame_index: null, selected: null, has_pcd: true, has_prelabel: false, axle_count: 2,
-    lift_axle_count: 0, label_state: 'edited', prelabel_updated: false, review_status: 'unreviewed',
+    lift_axle_count: 0, uncertain_axle_count: 0, uncertain_lift_count: 0, uncertain_checked: false,
+    label_state: 'edited', prelabel_updated: false, review_status: 'unreviewed',
     gt_state: 'missing', stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0,
     vehicle_class: null, total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null,
     gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null,
@@ -44,6 +45,21 @@ describe('vehicle filter', () => {
     expect([bad, framed].filter((v) => matches(v, f({ review: ['bad_data'] }))).map((v) => v.id)).toEqual(['a']);
     expect([bad, framed].filter((v) => matches(v, f({ flag: ['frames'] }))).map((v) => v.id)).toEqual(['b']);
     expect(filterFromParams((k) => (k === 'review' ? 'bad_data,nope' : null)).review).toEqual(['bad_data']);
+  });
+
+  it('filters uncertain axles and the reviewed vehicles not checked for them', () => {
+    const axle = vehicle('a', { uncertain_axle_count: 1, review_status: 'ok', uncertain_checked: true });
+    const lift = vehicle('b', { uncertain_lift_count: 2, review_status: 'unreviewed' });
+    const old = vehicle('c', { review_status: 'ok' });
+    const fresh = vehicle('d');
+    const all = [axle, lift, old, fresh];
+    const ids = (flag: VehicleFilter['flag']) => all.filter((v) => matches(v, f({ flag }))).map((v) => v.id);
+    expect(ids(['uncertain_axle'])).toEqual(['a']);
+    expect(ids(['uncertain_lift'])).toEqual(['b']);
+    expect(ids(['uncertain_axle', 'uncertain_lift'])).toEqual(['a', 'b']);
+    expect(ids(['uncertain_unchecked'])).toEqual(['c']);
+    expect(uncertainText(lift)).toBe('2 uncertain');
+    expect(uncertainText(old)).toBeNull();
   });
 
   it('hides vehicles without a PCD unless the no_pcd flag is chosen', () => {
