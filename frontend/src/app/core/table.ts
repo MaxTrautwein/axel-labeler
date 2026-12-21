@@ -4,6 +4,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { Api, errorMessage } from './api';
 import { AppState } from './app-state';
+import { downloadBlob } from './download';
 import { EditorStore } from './editor';
 import { statusAfterGtMark } from './gt';
 import { splitKey } from './keys';
@@ -253,12 +254,7 @@ export function bulkPreview(plan: BulkPlan, rows: readonly VehicleSummary[]): { 
 
 /** Let the browser save `text` as a file. */
 function download(text: string, name: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  downloadBlob(new Blob([text], { type }), name);
 }
 
 // --- the page state ---------------------------------------------------------------------------------

@@ -112,7 +112,8 @@
             <app-axle-strip class="bview" />
           } @else if (bottomTab() === '3d') {
             @defer {
-              <app-view-3d class="bview" />
+              <app-view-3d class="bview" [points]="ed.points()" [colors]="ed.pointColors().index" [table]="settings.lut().css"
+                [pointSize]="ed.pointSize()" [axles]="ed.axles()" [selected]="selectedIndex()" [fitKey]="ed.loadedPoints()" />
             } @loading {
               <div class="bview loading">Loading 3D…</div>
             }

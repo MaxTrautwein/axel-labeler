@@ -1,9 +1,10 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 
-import { FRAME_COLORS } from '../core/colors';
+import { frameColors } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
 import { SettingsStore } from '../core/settings';
+import { FrameChips } from '../frame-chips/frame-chips';
 import { AxleView, CELL_MIN_PX } from './axle-view';
 
 /** Gap between the cells and around them (CSS px). */
@@ -17,19 +18,13 @@ const GAP_PX = 4;
  */
 @Component({
   selector: 'app-axle-strip',
-  imports: [AxleView],
+  imports: [AxleView, FrameChips],
   template: `
     <div class="bar">
       @if (fp.set(); as set) {
         @if (set.frames.length > 0) {
-          <span class="muted">Frames</span>
-          @for (n of set.frames; track n; let k = $index) {
-            <button type="button" class="btn btn-sm btn-outline-secondary chip" [class.off]="fp.hidden().has(n)" [attr.aria-pressed]="!fp.hidden().has(n)" (click)="chip(n, $event)"
-              title="Show / hide frame {{ n }} (Shift+click: only this frame)">
-              @if (colorFrames()) { <span class="dot" [style.background]="frameColor(k)"></span> }{{ n }}
-            </button>
-          }
-          <button type="button" class="btn btn-sm btn-outline-secondary chip" [disabled]="fp.hidden().size === 0" (click)="fp.showAll()">Show all</button>
+          <app-frame-chips [frames]="set.frames" [hidden]="fp.hidden()" [colors]="colorFrames() ? frameCss() : null"
+            (toggle)="fp.toggle($event)" (solo)="fp.solo($event)" (showAll)="fp.showAll()" />
           <label class="check">
             <input type="checkbox" [checked]="colorFrames()"
               (change)="settings.patchView({ colorFrames: $any($event.target).checked }); $any($event.target).blur()" />
@@ -64,8 +59,6 @@ const GAP_PX = 4;
     .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 12px; min-height: 36px; }
     .chip { --bs-btn-padding-y: 3px; --bs-btn-padding-x: 8px; font-family: var(--mono); font-weight: 400; }
     .bar label { margin-left: 8px; }
-    .chip.off { opacity: 0.35; text-decoration: line-through; }
-    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
     /* row-reverse: rear left, front right as in the side view; the scroll starts at the front */
     .strip {
       flex: 1; min-height: 0; display: flex; flex-direction: row-reverse; gap: ${GAP_PX}px; padding: ${GAP_PX}px;
@@ -79,6 +72,7 @@ export class AxleStrip {
   readonly fp = inject(FramePointsStore);
   readonly settings = inject(SettingsStore);
   readonly colorFrames = computed(() => this.settings.view().colorFrames);
+  readonly frameCss = computed(() => frameColors(this.settings.theme()));
   private readonly strip = viewChild.required<ElementRef<HTMLElement>>('strip');
   /** Inner width of the strip (CSS px). */
   private readonly stripWidth = signal(0);
@@ -110,13 +104,4 @@ export class AxleStrip {
     if (id) void this.fp.load(id);
   }
 
-  frameColor(k: number): string {
-    return FRAME_COLORS[k % FRAME_COLORS.length];
-  }
-
-  chip(n: number, e: MouseEvent): void {
-    if (e.shiftKey) this.fp.solo(n);
-    else this.fp.toggle(n);
-    (e.currentTarget as HTMLElement).blur(); // keep the keyboard shortcuts working
-  }
 }

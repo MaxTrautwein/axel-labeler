@@ -135,6 +135,16 @@ export const FRAME_COLORS = [
   '#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
   '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac',
 ];
+/** The same hues, dark enough for a light canvas (at least 3.5:1 on its background). */
+export const FRAME_COLORS_LIGHT = [
+  '#4e79a7', '#b35c00', '#c43c3e', '#2c7a74', '#3d7d34',
+  '#866b00', '#8a4f7d', '#c2486a', '#9c755f', '#6f6763',
+];
+
+/** The frame colours for a canvas of this theme. */
+export function frameColors(theme: Theme): readonly string[] {
+  return theme === 'light' ? FRAME_COLORS_LIGHT : FRAME_COLORS;
+}
 
 /** Canvas colours (the HTML around the canvases uses the CSS variables in styles.css). */
 export interface Palette {

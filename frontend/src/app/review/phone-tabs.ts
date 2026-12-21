@@ -3,7 +3,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
 
 import { Icon } from '../core/icon';
 
-/** Head of the phone start pages: Review | Edit, and the way back to the labeling view. */
+/** Head of the phone start pages: Review | Edit | View, and the way back to the labeling view. */
 @Component({
   selector: 'app-phone-tabs',
   imports: [RouterLink, RouterLinkActive, Icon],
@@ -13,6 +13,7 @@ import { Icon } from '../core/icon';
         title="Give verdicts, two or three at a time">Review</a>
       <a routerLink="/edit" routerLinkActive #e="routerLinkActive" [attr.aria-current]="e.isActive ? 'page' : null"
         title="Fix the axles of Not OK vehicles and of those with a wrong GT">Edit</a>
+      <a routerLink="/view" title="Look at vehicles in 2D or 3D and save the view as an image; changes nothing">View</a>
     </nav>
     <a routerLink="/" class="btn btn-outline-secondary"><app-icon name="chevron-left" />Labeling</a>
   `,

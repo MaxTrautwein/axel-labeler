@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, untracked } from '@angular/
 
 import { CanvasView, drawCloseUpAxles, drawPoints, drawProposals, drawSideGrid, drawVeil, pointPx } from '../core/canvas-view';
 import { closeUpWindow } from '../core/close-up';
-import { FRAME_COLORS } from '../core/colors';
+import { frameColors } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
 import { EditAxle, FrameSet, PrelabelAxle, STRIDE, UNCERTAIN_FIELD, UNCERTAIN_TEXT, axleLabel } from '../core/models';
@@ -197,6 +197,7 @@ export class AxleView extends CanvasView {
     const filter = this.ed.xFilter();
     const { index } = this.fp.colors();
     const lut = this.settings.lut().css;
+    const frameCss = frameColors(this.settings.theme());
     const data = set.points.data;
     // points grouped by colour (filtered-out ones first, underneath); frames stay in their order
     const buckets = new Map<string, number[]>([[pal.filteredOut, []]]);
@@ -205,7 +206,7 @@ export class AxleView extends CanvasView {
       if (hidden.size > 0 && hidden.has(set.frames[f])) continue;
       const x = data[i * STRIDE];
       const color = filter && (x < filter[0] || x > filter[1]) ? pal.filteredOut
-        : view.colorFrames ? FRAME_COLORS[f % FRAME_COLORS.length]
+        : view.colorFrames ? frameCss[f % frameCss.length]
         : index ? lut[index[i]] : pal.plain;
       let list = buckets.get(color);
       if (!list) buckets.set(color, (list = []));

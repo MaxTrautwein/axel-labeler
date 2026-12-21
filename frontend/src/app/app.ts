@@ -11,9 +11,11 @@ import { ConfirmDialog, ConfirmService, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
 import { ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
 import { ImportDialog } from './import-dialog/import-dialog';
+import { PHONE_QUERY, mediaSignal } from './core/media';
 import { Notify } from './core/notify';
 import { SettingsStore } from './core/settings';
 import { VehicleStore, filterToParams, prelabelReplaceable } from './core/vehicles';
+import { viewCommands } from './core/viewer';
 import { ShortcutsDialog } from './workspace/shortcuts-dialog';
 
 @Component({
@@ -59,8 +61,10 @@ export class App {
   );
   readonly onSettings = computed(() => this.url().startsWith('/settings'));
   readonly onTable = computed(() => this.url().startsWith('/table'));
-  /** The phone screens (review, edit): they have their own header instead of the top bar. */
-  readonly onPhone = computed(() => /^\/(review|edit)(\/|\?|$)/.test(this.url()));
+  readonly onViewer = computed(() => /^\/view(\/|\?|$)/.test(this.url()));
+  private readonly phoneScreen = mediaSignal(PHONE_QUERY);
+  /** The phone screens (review, edit; the viewer on a phone): they have their own header instead of the top bar. */
+  readonly onPhone = computed(() => /^\/(review|edit)(\/|\?|$)/.test(this.url()) || (this.onViewer() && this.phoneScreen()));
   /** Back to the open vehicle with the current list filter (the workspace reads the filter from the URL). */
   readonly labelingLink = computed(() => {
     const id = this.ed.id();
@@ -69,6 +73,13 @@ export class App {
     for (const [k, v] of Object.entries(filterToParams(this.vehicles.filter()))) if (v) queryParams[k] = v;
     const commands = id ? itemCommands(id, frame) : ['/'];
     return { commands, queryParams };
+  });
+  /** The viewer with the vehicle open in the labeling view and the list filter. */
+  readonly viewerLink = computed(() => {
+    const id = this.ed.id();
+    const queryParams: Record<string, string> = {};
+    for (const [k, v] of Object.entries(filterToParams(this.vehicles.filter()))) if (v) queryParams[k] = v;
+    return { commands: id ? viewCommands(id, this.ed.frame()) : ['/view'], queryParams };
   });
 
   readonly problems = computed(() => {

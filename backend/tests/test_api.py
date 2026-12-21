@@ -92,6 +92,16 @@ def test_vehicle_roundtrip(client):
     assert r.status_code == 422
 
 
+def test_vehicle_read_only(client, dirs):
+    r = client.get(f"/api/vehicles/{KEY}", params={"readonly": "true"})
+    body = r.json()
+    assert r.status_code == 200 and not body["labels_on_disk"]
+    assert body["doc"]["prelabel"] is not None
+    assert body["summary"]["label_state"] == "prelabel_available"
+    assert not list(dirs["labels"].rglob("*.axles.json"))
+    assert client.get(f"/api/vehicles/{KEY}").json()["labels_on_disk"]
+
+
 def test_points(client):
     r = client.get(f"/api/vehicles/{KEY}/points")
     n = len(make_points())

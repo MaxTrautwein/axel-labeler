@@ -4,7 +4,9 @@
   <span class="muted small">{{ app.config().version ? 'v' + app.config().version : '' }}</span>
   <nav class="nav-main" aria-label="Main">
     <a [routerLink]="labelingLink().commands" [queryParams]="labelingLink().queryParams"
-      [attr.aria-current]="onSettings() || onTable() ? null : 'page'">Labeling</a>
+      [attr.aria-current]="onSettings() || onTable() || onViewer() ? null : 'page'">Labeling</a>
+    <a [routerLink]="viewerLink().commands" [queryParams]="viewerLink().queryParams" [attr.aria-current]="onViewer() ? 'page' : null"
+      title="Look at vehicles without changing them, in 2D or 3D, and export the view as an image">Viewer</a>
     <a routerLink="/review" title="Review vehicles with two verdicts at a time, or fix their axles (Edit); made for a phone">Review</a>
     <a routerLink="/table" [attr.aria-current]="onTable() ? 'page' : null"
       title="All vehicles as a table: find them in steps, select, edit together, export as CSV or JSON">Table</a>

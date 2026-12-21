@@ -57,6 +57,21 @@ Open points from the redesign (Clear design system, compact variant) for later U
 - **Canvases.** The views are not readable by screen readers; the line above them says the state in
   words.
 
+## Viewer
+
+- **No legend in the image.** The exported PNG is the view only (by choice); the file name says the
+  base and the view. Drawing the legend into it would be the next step if images need it.
+- **Frame colours** repeat after 10 frames (`FRAME_COLORS`), so more selected frames share colours.
+  Light canvases (light theme, print colours) use a darker set of the same hues (`FRAME_COLORS_LIGHT`).
+- **Size limit.** On touch screens 4× is offered only up to about 16.7 megapixels (iOS canvas
+  limit); other browsers allow far more. Not measured on real phones.
+- **No share or copy.** Sharing a file and copying an image need a secure context (HTTPS); the app
+  serves plain HTTP, so the image is downloaded.
+- **Full screen** is not offered where the browser has no Fullscreen API (iPhone Safari).
+- **Camera** is not in the address: a shared 3D link opens at its preset, not at a hand-turned view.
+- **3D colours** now go through three.js colour management, so they match the 2D views (before, the
+  3D points were drawn somewhat lighter than the colormap).
+
 ## Other
 
 - **Font.** The design uses Atkinson Hyperlegible. The app keeps the system font (closed network,

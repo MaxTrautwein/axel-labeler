@@ -80,6 +80,22 @@ const GROUPS: { name: string; rows: Row[] }[] = [
     ],
   },
   {
+    name: 'Viewer (Viewer in the top bar)',
+    rows: [
+      { what: 'Next / previous vehicle', keys: '↓ / ↑' },
+      { what: 'Next / previous frame', keys: '→ / ←' },
+      { what: 'Aggregate or selected frames', keys: 'S' },
+      { what: '2D or 3D', keys: 'V' },
+      { what: 'Labels / prelabel overlay', keys: 'H / P' },
+      { what: 'Selected-frames prelabel / GT guide overlay', keys: 'Shift P / Shift G' },
+      { what: 'Next colouring', keys: 'C' },
+      { what: 'Fit the view (3D: the camera preset)', keys: 'F' },
+      { what: 'Export the view as an image', keys: 'E' },
+      { what: 'Show or hide the vehicle list', keys: 'L' },
+      { what: '2D: zoom / pan / fit', keys: 'Wheel / Drag / Double-click' },
+    ],
+  },
+  {
     name: 'Review view (Review in the top bar)',
     rows: [
       { what: 'Left / right verdict of the scope', keys: '← / →' },

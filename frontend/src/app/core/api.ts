@@ -122,10 +122,10 @@ export class Api {
     return firstValueFrom(this.http.get<VehicleSummary[]>(this.url(id, '/frames')));
   }
 
-  async vehicle(id: string, frame: number | null): Promise<WithEtag<VehicleResponse>> {
-    const r = await firstValueFrom(
-      this.http.get<VehicleResponse>(this.url(id), { params: this.params(frame), observe: 'response' }),
-    );
+  /** `readonly` (the viewer): nothing is written, not even a new label file or a prelabel import. */
+  async vehicle(id: string, frame: number | null, readonly = false): Promise<WithEtag<VehicleResponse>> {
+    const params = readonly ? { ...this.params(frame), readonly: 'true' } : this.params(frame);
+    const r = await firstValueFrom(this.http.get<VehicleResponse>(this.url(id), { params, observe: 'response' }));
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
   }
 

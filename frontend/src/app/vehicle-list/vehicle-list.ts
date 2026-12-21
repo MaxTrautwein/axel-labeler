@@ -165,7 +165,7 @@ function badgesOf(v: VehicleSummary): Badge[] {
     .frow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
     .groups { padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
     .chip {
-      display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 6px; height: var(--chip-h, 28px); padding: 0 10px; border-radius: 999px;
       border: 1px solid var(--border-strong); background: var(--bg-raised); color: var(--fg);
     }
     .chip:hover { background: var(--bg-hover); }
@@ -196,6 +196,7 @@ function badgesOf(v: VehicleSummary): Badge[] {
     .info { margin-left: auto; font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
     .review { display: inline-flex; flex: none; }
     .none { padding: 12px; }
+    @media (pointer: coarse) { .sub, .more { min-height: 40px; } }
   `,
 })
 export class VehicleList {

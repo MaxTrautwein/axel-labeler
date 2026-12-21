@@ -104,6 +104,11 @@ export interface VehicleResponse {
   warnings: string[];
   /** Aggregate only: the prelabel of `<id>/selected_frames.pcd`, for comparison (never imported). */
   selected_prelabel: AxelPrelabel | null;
+  /**
+   * The axles are those of a label file. False: there is none yet, or a read-only open imported the
+   * prelabel in memory only (the axles are then the prelabel's).
+   */
+  labels_on_disk: boolean;
 }
 
 export interface SaveResponse {

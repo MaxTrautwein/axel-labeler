@@ -54,6 +54,43 @@ def test_open_without_prelabel_creates_manual_doc(store, vehicle, dirs):
     assert store.summary(KEY).label_state == "none"
 
 
+def test_open_read_only_writes_nothing(store, prelabel, frames, dirs):
+    """The viewer: the prelabel is imported in memory only, no label file appears."""
+    store.rescan()  # the prelabel came after the startup
+    path = dirs["labels"] / f"{VID}.axles.json"
+    r = store.open(KEY, write=False)
+    assert not path.exists() and not r.exists and not r.on_disk
+    assert r.doc.prelabel is not None and len(r.doc.axles) == 3
+    assert store.summary(KEY).label_state == "prelabel_available"
+    # a frame with a prelabel of its own: in memory as well
+    d = dirs["prelabels"] / VID
+    d.mkdir()
+    pre = prelabel_doc(frame_index=SELECTED)
+    (d / f"frame_{SELECTED}.prelabel.json").write_text(json.dumps(pre))
+    frame = store.open(KEY, SELECTED, write=False)
+    assert frame.doc.prelabel is not None and not frame.on_disk
+    assert not (dirs["labels"] / VID).exists()
+    # opened for labeling: the file is there and read-only opens show its axles
+    assert store.open(KEY).on_disk and path.exists()
+    before = path.read_bytes()
+    r = store.open(KEY, write=False)
+    assert r.on_disk and len(r.doc.axles) == 3 and path.read_bytes() == before
+
+
+def test_open_read_only_frame_keeps_its_ground_truth(store, prelabel, frames, dirs):
+    """A frame following the aggregate's GT is not rewritten by a read-only open."""
+    store.open(KEY)
+    doc = store.open(KEY, UNSELECTED).doc
+    store.save(KEY, edit(doc, status="bad_data"), NEW_ETAG, frame=UNSELECTED)
+    path = dirs["labels"] / VID / f"frame_{UNSELECTED}.axles.json"
+    prelabel.write_text(json.dumps(prelabel_doc(axle_space="0;400;140")))
+    store.reimport_prelabel(KEY, keep_axles=True)
+    before = path.read_bytes()
+    r = store.open(KEY, UNSELECTED, write=False)
+    assert r.on_disk and r.doc.ground_truth.axle_space == "0;400;140"
+    assert path.read_bytes() == before
+
+
 def test_prelabel_import_keeps_reference_verbatim(store, prelabel):
     r = store.open(KEY)
     doc = r.doc

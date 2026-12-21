@@ -87,6 +87,9 @@ export class Workspace {
     }
   });
 
+  /** The selected axle's index in `ed.axles()` (for the 3D view; -1: none). */
+  readonly selectedIndex = computed(() => this.ed.axles().findIndex((a) => a.key === this.ed.selectedKey()));
+
   /** The bottom view shown: the axle close-ups are for the aggregate only (a frame shows the section). */
   readonly bottomTab = computed(() => {
     const t = this.view().bottomTab;

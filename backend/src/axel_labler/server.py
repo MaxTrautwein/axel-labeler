@@ -40,6 +40,11 @@ class VehicleResponse(BaseModel):
         default=None,
         description="Aggregate only: the prelabel of `<id>/selected_frames.pcd`, for comparison.",
     )
+    labels_on_disk: bool = Field(
+        default=True,
+        description="The axles are those of a label file (False: there is none yet, or `readonly` "
+        "imported the prelabel in memory only).",
+    )
 
 
 class SaveResponse(BaseModel):
@@ -113,6 +118,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             prelabel_updated=result.prelabel_updated,
             warnings=result.warnings + selected_warnings,
             selected_prelabel=selected,
+            labels_on_disk=result.on_disk,
         )
 
     @app.get("/api/health")
@@ -148,10 +154,12 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.get("/api/vehicles/{day}/{vid}")
     def get_vehicle(
-        day: str, vid: str, response: Response, frame: int | None = None
+        day: str, vid: str, response: Response, frame: int | None = None, readonly: bool = False
     ) -> VehicleResponse:
+        """`readonly` (the viewer): write nothing, not even a new label file or a prelabel
+        import (it is done in memory only)."""
         key = make_key(day, vid)
-        return vehicle_response(key, frame, store.open(key, frame), response)
+        return vehicle_response(key, frame, store.open(key, frame, write=not readonly), response)
 
     @app.put("/api/vehicles/{day}/{vid}")
     def put_vehicle(

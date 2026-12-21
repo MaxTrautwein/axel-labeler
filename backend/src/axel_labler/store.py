@@ -168,6 +168,9 @@ class OpenResult:
     warnings: list[str] = field(default_factory=list)
     # False: a single frame's doc that is not written yet (written on its first save)
     exists: bool = True
+    # the axles are those of a label file (False: there is none, or `open(write=False)` imported
+    # the prelabel in memory only)
+    on_disk: bool = True
 
 
 @dataclass
@@ -1220,11 +1223,13 @@ class Store:
             return False
         return sha256_file(path) != doc.prelabel.file_sha256
 
-    def open(self, vid: str, frame: int | None = None) -> OpenResult:
+    def open(self, vid: str, frame: int | None = None, write: bool = True) -> OpenResult:
         """Read (or create) the label doc; auto-import the prelabel into untouched docs.
 
         A single frame without a prelabel of its own follows the aggregate's ground truth. A new
         frame doc is not written (`exists` False, ETag `NEW_ETAG`) until its first save.
+        `write` False (the viewer): nothing is written; a prelabel is imported in memory only
+        (`on_disk` False).
         """
         self.check_key(vid, frame)
         key = (vid, frame)
@@ -1253,7 +1258,7 @@ class Store:
                     changed = imported = True
             if self._follow_aggregate_gt(vid, doc) and exists:
                 changed = True
-            if changed:
+            if changed and write:
                 doc.updated_at = utc_now()
                 self._write_doc(key, doc)
                 exists = True
@@ -1272,7 +1277,8 @@ class Store:
             self._stale[key] = stale
             # a prelabel just imported is the current one
             updated = not imported and self._prelabel_updated(key, doc)
-            result = OpenResult(doc, stale, updated, warnings, exists)
+            on_disk = exists and (write or not imported)
+            result = OpenResult(doc, stale, updated, warnings, exists, on_disk)
             self._refresh(key)
             return result
 

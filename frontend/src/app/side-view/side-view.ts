@@ -1,12 +1,12 @@
 import { Component, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 
-import { CanvasView, drawAxles, drawGtGuide, drawPoints, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
+import { CanvasView, drawAxles, drawGtGuide, drawPoints, drawPrelabel, drawProposals, drawSideGrid, pointPx } from '../core/canvas-view';
 import { ColorBy } from '../core/colors';
 import { EditorStore } from '../core/editor';
 import { FramePointsStore } from '../core/frame-points';
 import { Icon } from '../core/icon';
 import { SettingsStore } from '../core/settings';
-import { EditAxle, PrelabelAxle, STRIDE, isUncertain } from '../core/models';
+import { EditAxle, STRIDE, isUncertain } from '../core/models';
 import { Viewport } from '../core/viewport';
 
 const OUT = 255; // bucket of points outside the lateral filter
@@ -325,7 +325,7 @@ export class SideView extends CanvasView {
     ctx.drawImage(this.layer, 0, 0);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     drawGtGuide(ctx, this.vp, this.ed.gtGuide(), this.pal().gt);
-    if (this.settings.view().showPrelabel) this.drawPrelabel(ctx, this.ed.prelabelAxles(), this.pal().prelabel, [6, 5]);
+    if (this.settings.view().showPrelabel) drawPrelabel(ctx, this.vp, this.ed.prelabelAxles(), this.pal().prelabel);
     if (this.settings.view().showSelectedPrelabel) {
       const pal = this.pal();
       drawProposals(ctx, this.vp, this.ed.selectedPrelabelAxles(), pal.sfPrelabel, pal.background, true);
@@ -344,26 +344,6 @@ export class SideView extends CanvasView {
     const [hx, hy] = this.rimHandle(sx, sy, a.radius * this.vp.scale);
     ctx.fillStyle = this.pal().selected;
     ctx.fillRect(hx - HANDLE_PX / 2, hy - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX);
-  }
-
-  private circle(ctx: CanvasRenderingContext2D, y: number, z: number, r: number): [number, number, number] {
-    const [sx, sy] = this.vp.toScreen(y, z);
-    const sr = r * this.vp.scale;
-    ctx.beginPath();
-    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-    return [sx, sy, sr];
-  }
-
-  private drawPrelabel(ctx: CanvasRenderingContext2D, axles: PrelabelAxle[], color: string, dash: number[]): void {
-    ctx.save();
-    ctx.setLineDash(dash);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
-    for (const p of axles) {
-      this.circle(ctx, p.y, p.z, p.radius);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   private rimHandle(sx: number, sy: number, sr: number): [number, number] {

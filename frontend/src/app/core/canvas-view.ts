@@ -159,6 +159,25 @@ export function drawProposals(
   ctx.restore();
 }
 
+/** The prelabel axles as thin dashed circles (no labels). */
+export function drawPrelabel(
+  ctx: CanvasRenderingContext2D,
+  vp: Viewport,
+  axles: readonly { y: number; z: number; radius: number }[],
+  color: string,
+  dash: number[] = [6, 5],
+): void {
+  ctx.save();
+  ctx.setLineDash(dash);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  for (const p of axles) {
+    circlePath(ctx, vp, p.y, p.z, p.radius);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** An axle as the drawings need it. */
 interface Wheel {
   type: string;

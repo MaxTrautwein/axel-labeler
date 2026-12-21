@@ -1,0 +1,315 @@
+@let k = key();
+@let b = base();
+@let shown = shownBase();
+@let s = show();
+@let narrowList = !wide();
+<div class="vw" [class.list-hidden]="listHidden()" [class.drawer-open]="drawerOpen()">
+  <aside class="list" id="vw-list" aria-labelledby="vw-vehicles"
+    [attr.role]="narrowList && drawerOpen() ? 'dialog' : null" [attr.aria-modal]="narrowList && drawerOpen() ? 'true' : null">
+    <div class="col-head">
+      <h2 id="vw-vehicles">Vehicles</h2>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleList()"
+        [attr.aria-label]="narrowList ? 'Close the vehicle list' : 'Hide the vehicle list'"
+        [title]="(narrowList ? 'Close the vehicle list' : 'Hide the vehicle list') + ' (L)'">
+        <app-icon [name]="narrowList ? 'x' : 'panel-left-close'" />
+      </button>
+    </div>
+    <app-vehicle-list [currentId]="k" [currentFrame]="frameIndex()" (open)="open($event)" (filterChange)="filterChanged($event)" />
+  </aside>
+  @if (narrowList && drawerOpen()) {
+    <div class="scrim" (click)="closeDrawer()" aria-hidden="true"></div>
+  }
+
+  <main class="main" [attr.inert]="narrowList && drawerOpen() ? '' : null">
+    <header class="head">
+      @if (narrowList || listHidden()) {
+        <button #menuBtn type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleList()" aria-controls="vw-list"
+          [attr.aria-expanded]="narrowList ? drawerOpen() : !listHidden()" aria-label="Vehicle list" title="Vehicle list (L)">
+          <app-icon name="menu" />
+        </button>
+      }
+      <div class="pair">
+        <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="next(-1)" aria-label="Previous vehicle"
+          title="Previous vehicle (↑ / PgUp)"><app-icon name="chevron-left" /></button>
+        <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="next(1)" aria-label="Next vehicle"
+          title="Next vehicle (↓ / PgDn)"><app-icon name="chevron-right" /></button>
+      </div>
+      <div class="title">
+        <h1 [title]="k ?? ''">{{ title() }}</h1>
+        @if (k) { <span class="small muted">{{ k.split('/')[0] }} · {{ position() }}</span> }
+      </div>
+      <a class="btn btn-sm btn-outline-secondary pc-only" [routerLink]="labelLink().commands" [queryParams]="labelLink().queryParams"
+        title="Edit this vehicle in the labeling view, with the same filters. Opening it there creates its label file.">Open in labeling view</a>
+      <button type="button" class="btn btn-sm btn-outline-secondary pc-only" (click)="openExport()" [disabled]="!canExport()"
+        title="Download the current view as a PNG (E)"><app-icon name="download" />Export image… <kbd>E</kbd></button>
+      <div class="pop-wrap mn phone-only">
+        <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="menuOpen.set(!menuOpen())" [attr.aria-expanded]="menuOpen()"
+          aria-controls="vw-menu" aria-label="More"><app-icon name="more-horizontal" /></button>
+        @if (menuOpen()) {
+          <nav class="pop menu" id="vw-menu" aria-label="Other pages">
+            <a [routerLink]="labelLink().commands" [queryParams]="labelLink().queryParams">Open in labeling view</a>
+            <a routerLink="/review">Review</a>
+            <a routerLink="/settings">Settings</a>
+          </nav>
+        }
+      </div>
+    </header>
+
+    @if (store.error() && !stageMsg()) {
+      <div class="c-alert c-alert--danger banner" role="alert">
+        <app-icon name="alert-circle" [size]="20" />
+        <div class="c-alert__body"><span class="c-alert__title">Could not open this vehicle</span>{{ store.error() }}
+          <div class="c-alert__actions"><button type="button" class="btn btn-sm btn-outline-secondary" (click)="store.retry()">
+            <app-icon name="refresh" />Try again</button></div>
+        </div>
+      </div>
+    }
+
+    <div class="info" id="vw-info" [class.open]="infoOpen()">
+      @if (k && doc()) {
+        @let i = info();
+        <span class="c-badge c-badge--icon c-badge--{{ i.status.tone }}"><app-icon [name]="i.status.icon" [size]="14" [stroke]="2.5" />{{ i.status.text }}</span>
+        @if (i.notOpened) {
+          <span class="c-badge c-badge--icon c-badge--neutral" [title]="i.notOpenedTitle">
+            <app-icon name="circle-dashed" [size]="14" />Not opened yet</span>
+        } @else if (i.label) {
+          <span class="c-badge c-badge--{{ i.label.tone }}">{{ i.label.text }}</span>
+        }
+        @if (i.cls) { <span>{{ i.cls }}</span> }
+        @if (i.axles) { <span>{{ i.axles }}</span> }
+        @if (i.weight) { <span>{{ i.weight }}</span> }
+        @if (i.speed) { <span>{{ i.speed }}</span> }
+        @if (i.points) { <span class="mono">{{ i.points }}</span> }
+        @if (i.gaps.length) {
+          <span class="gaps">Gaps <span class="mono">@for (g of i.gaps; track $index) {@if (!$first) { · }<span [class.off]="g.off">{{ g.m }}@if (g.off) {<span class="visually-hidden"> (off by {{ g.delta!.toFixed(2) }} m)</span>}</span>}</span> m</span>
+        }
+        @if (i.gtGaps.length) { <span class="gaps">GT <span class="mono">{{ i.gtGaps.join(' · ') }}</span> m</span> }
+        @if (i.gt; as g) {
+          <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
+        }
+        @if (i.stale) { <span class="c-badge c-badge--warning" title="The PCD changed since it was labeled">PCD changed</span> }
+        @if (i.otherTransform) {
+          <span class="c-badge c-badge--warning"
+            title="selected_frames.pcd was made with another transform than the aggregate: the labels can be off by a few cm on its points">Other transform</span>
+        }
+        @for (w of i.warnings; track w) { <span class="c-badge c-badge--warning" [title]="w">Note</span> }
+        @if (i.comment) { <span class="comment" [title]="i.comment">“{{ i.comment }}”</span> }
+        <button type="button" class="btn btn-sm btn-outline-secondary ib ghost unfold phone-only" (click)="infoOpen.set(!infoOpen())"
+          [attr.aria-expanded]="infoOpen()" [attr.aria-label]="infoOpen() ? 'Show less' : 'Show all about this vehicle'">
+          <app-icon [name]="infoOpen() ? 'chevron-up' : 'chevron-down'" />
+        </button>
+      } @else if (k) {
+        <span class="muted">…</span>
+      }
+    </div>
+
+    <div class="controls">
+      <div class="bases">
+        <div class="seg" role="group" aria-label="Points shown">
+          <button type="button" [attr.aria-pressed]="b === 'aggregate'" [disabled]="!k" (click)="setBase('aggregate', $event)"
+            title="The aggregate, fused from the selected frames (S)">Aggregate</button>
+          <button type="button" [attr.aria-pressed]="b === 'selected_frames'" [disabled]="!k || sfMissing()" (click)="setBase('selected_frames', $event)"
+            [title]="sfMissing() ? 'This vehicle has no selected_frames.pcd' : 'All selected frames in one cloud, from selected_frames.pcd; the labels are the aggregate\'s (S)'">
+            <span class="long">Selected frames</span><span class="short">Selected</span></button>
+          <button type="button" [attr.aria-pressed]="b === 'frame'" [disabled]="!k || !hasFrames()" (click)="setBase('frame', $event)"
+            [title]="hasFrames() ? 'A single frame with its own labels (← / →)' : 'This vehicle has no single frames'">Frame</button>
+        </div>
+      </div>
+      <div class="tools">
+        <div class="seg" role="group" aria-label="View">
+          <button type="button" [attr.aria-pressed]="mode() === '2d'" (click)="setMode('2d', $event)" title="Side view: along the vehicle, front right (V)">2D</button>
+          <button type="button" [attr.aria-pressed]="mode() === '3d'" [disabled]="!webgl" (click)="setMode('3d', $event)"
+            [title]="webgl ? 'Turn the points in 3D (V)' : '3D needs WebGL, which is off in this browser'">3D</button>
+        </div>
+        <div class="pop-wrap ov">
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="overlaysOpen.set(!overlaysOpen())" [attr.aria-expanded]="overlaysOpen()"
+            aria-controls="vw-overlays" title="Labels, prelabels and the GT guide on the view">
+            <app-icon name="layers" /><span class="t">Overlays</span>{{ overlayCount() ? ' · ' + overlayCount() : '' }}
+          </button>
+          @if (overlaysOpen()) {
+            @let av = available();
+            <div class="pop overlays" id="vw-overlays" role="group" aria-label="Overlays">
+              <label class="check" [class.na]="!av.labels" title="H">
+                <input type="checkbox" [checked]="s.labels" (change)="toggleOverlay('labels')" />
+                <svg width="20" height="10" aria-hidden="true"><path d="M0 5h20" [attr.stroke]="pal().axle" stroke-width="2" /></svg>
+                <span><b>Labels</b> <kbd>H</kbd><br /><span class="muted">{{ onDisk() ? 'The axles of the label file' : 'No label file yet: shows the prelabel' }}</span></span>
+              </label>
+              <label class="check" [class.na]="!av.pre">
+                <input type="checkbox" [checked]="s.pre" (change)="toggleOverlay('pre')" />
+                <svg width="20" height="10" aria-hidden="true"><path d="M0 5h20" [attr.stroke]="pal().prelabel" stroke-width="2" stroke-dasharray="5 4" /></svg>
+                <span><b>Prelabel</b> <kbd>P</kbd><br /><span class="muted">{{ av.pre ? 'As the prelabeler made it' : 'None for this item' }}</span></span>
+              </label>
+              <label class="check" [class.na]="!av.sfpre">
+                <input type="checkbox" [checked]="s.sfpre" (change)="toggleOverlay('sfpre')" />
+                <svg width="20" height="10" aria-hidden="true"><path d="M0 5h20" [attr.stroke]="pal().sfPrelabel" stroke-width="2.5" stroke-dasharray="8 3" /></svg>
+                <span><b>Selected-frames prelabel</b> <kbd>Shift P</kbd><br /><span class="muted">{{ av.sfpre ? 'The prelabel of selected_frames.pcd (SF1…)' : 'None for this item' }}</span></span>
+              </label>
+              <label class="check" [class.na]="!av.gt">
+                <input type="checkbox" [checked]="s.gt" (change)="toggleOverlay('gt')" />
+                <svg width="20" height="10" aria-hidden="true"><path d="M0 5h20" [attr.stroke]="pal().gt" stroke-width="2" stroke-dasharray="2 3" /></svg>
+                <span><b>GT guide</b> <kbd>Shift G</kbd><br /><span class="muted">{{ av.gt ? 'The ground-truth spacing from the front axle' : 'No ground truth or no axle' }}</span></span>
+              </label>
+            </div>
+          }
+        </div>
+        <label class="colour"><span class="t">Colour</span>
+          <select class="form-select form-select-sm" aria-label="Colour points by" [value]="color()" (change)="setColor($event)" title="Colour the points by (C)">
+            @for (c of viewColors; track c) {
+              <option [value]="c" [disabled]="c === 'frame' && shown !== 'selected_frames'" [selected]="c === color()">
+                {{ colorText[c] }}{{ c === 'frame' ? ' (selected frames)' : '' }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" class="btn btn-sm btn-outline-secondary ib phone-only" (click)="openExport()" [disabled]="!canExport()"
+          aria-label="Export image"><app-icon name="download" /></button>
+      </div>
+    </div>
+
+    <div class="baserow">
+      @if (k) {
+        @if (b === 'frame') {
+          <div class="pair">
+            <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="stepFrame(-1)" aria-label="Previous frame" title="Previous frame (← / ,)">
+              <app-icon name="chevron-left" /></button>
+            <label class="visually-hidden" for="vw-frame">Frame</label>
+            <select id="vw-frame" class="form-select form-select-sm mono" (change)="pickFrame($event)">
+              @let g = frameGroups();
+              @for (f of g.good; track f.frame_index) {
+                <option [value]="f.frame_index" [selected]="f.frame_index === frameIndex()" [disabled]="!f.has_pcd">
+                  Frame {{ f.frame_index }}{{ f.point_count != null ? ' · ' + fmt(f.point_count) + ' pts' : '' }}{{ f.selected ? ' · selected' : '' }}{{ f.has_pcd ? '' : ' · no PCD' }}</option>
+              }
+              @if (g.rest.length) {
+                <optgroup [label]="'Under ' + minPoints() + ' points'">
+                  @for (f of g.rest; track f.frame_index) {
+                    <option [value]="f.frame_index" [selected]="f.frame_index === frameIndex()" [disabled]="!f.has_pcd">
+                      Frame {{ f.frame_index }}{{ f.point_count != null ? ' · ' + fmt(f.point_count) + ' pts' : '' }}{{ f.selected ? ' · selected' : '' }}{{ f.has_pcd ? '' : ' · no PCD' }}</option>
+                  }
+                </optgroup>
+              }
+              @if (!frameListed(frameIndex())) { <option [value]="frameIndex()" selected>Frame {{ frameIndex() }}</option> }
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="stepFrame(1)" aria-label="Next frame" title="Next frame (→ / .)">
+              <app-icon name="chevron-right" /></button>
+          </div>
+          @if (frameSummary(); as f) {
+            <span class="muted">{{ f.selected ? 'Selected: fused into the aggregate' : 'Not selected: the vehicle is at another position' }}</span>
+          }
+        } @else if (b === 'selected_frames' && !sfMissing()) {
+          @if (sfSet(); as set) {
+            <div class="chips pc-chips">
+              <app-frame-chips [frames]="set.frames" [hidden]="hidden()" [colors]="color() === 'frame' ? table() : null"
+                (toggle)="toggleFrame($event)" (solo)="soloFrame($event)" (showAll)="showAllFrames()" />
+            </div>
+            <div class="pop-wrap fr touch-chips">
+              <button type="button" class="btn btn-sm btn-outline-secondary" (click)="framesOpen.set(!framesOpen())" [attr.aria-expanded]="framesOpen()"
+                aria-controls="vw-frames">Frames · {{ set.frames.length - (shownFrames()?.length ?? set.frames.length) === 0 ? 'all' : shownFrames()!.length + ' of ' + set.frames.length }}
+                <app-icon name="chevron-down" /></button>
+              @if (framesOpen()) {
+                <div class="pop frames" id="vw-frames" role="group" aria-label="Frames shown">
+                  @for (n of set.frames; track n; let i = $index) {
+                    <div class="frow">
+                      <label class="check">
+                        <input type="checkbox" [checked]="!hidden().has(n)" (change)="toggleFrame(n)" />
+                        @if (color() === 'frame') { <span class="dot" [style.background]="table()[i % table().length]"></span> }
+                        <span class="mono">Frame {{ n }}</span>
+                      </label>
+                      <button type="button" class="btn btn-sm btn-outline-secondary ghost" (click)="soloFrame(n)" [attr.aria-label]="'Only frame ' + n">Only</button>
+                    </div>
+                  }
+                  <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="hidden().size === 0" (click)="showAllFrames()">Show all</button>
+                </div>
+              }
+            </div>
+            <span class="muted ms-auto mono">{{ (shownFrames()?.length ?? set.frames.length) }} of {{ set.frames.length }} shown · {{ fmt(sfShown()?.points?.count ?? 0) }} points</span>
+          } @else if (sfLoading()) {
+            <span class="muted">Loading the selected frames…</span>
+          }
+        } @else {
+          @if (b === 'selected_frames' && sfMissing()) {
+            <span class="warn">This vehicle has no selected_frames.pcd. Showing the aggregate.</span>
+          } @else {
+            <span class="muted">{{ selectedFrameIds().length ? 'Fused from frames ' + selectedFrameIds().join(', ') : 'The aggregate' }}{{ store.points() ? ' · ' + fmt(store.points()!.count) + ' points' : '' }}</span>
+          }
+        }
+      }
+    </div>
+
+    <div class="stage" #stage>
+      @if (mode() === '2d') {
+        <app-viewer-2d #v2 class="view" role="img" [attr.aria-label]="canvasLabel()" aria-describedby="vw-info"
+          [points]="cloud()" [colors]="coloring().index" [table]="table()" [pointSize]="pointSize()"
+          [axles]="labelAxles()" [prelabel]="prelabelShown()" [proposals]="sfPrelabelShown()" [guide]="guide()"
+          [fitKey]="fitKey()" [fitRequest]="fitRequest()" />
+      } @else {
+        @defer {
+          <app-view-3d #v3 class="view" role="img" [attr.aria-label]="canvasLabel()" aria-describedby="vw-info"
+            [points]="cloud()" [colors]="coloring().index" [table]="table()" [pointSize]="pointSize()"
+            [axles]="labelAxles()" [prelabel]="prelabelShown()" [proposals]="sfPrelabelShown()" [guide]="guide()" [grid]="true"
+            [fitKey]="fitKey()" [cam]="view().cam" [camRequest]="camRequest()" [ortho]="view().ortho" (orbited)="camMoved.set(true)" />
+        } @loading {
+          <div class="view loading-3d muted">Loading 3D…</div>
+        }
+      }
+
+      <div class="fbar cam" role="toolbar" aria-label="Camera">
+        @if (mode() === '3d') {
+          <div class="seg" role="group" aria-label="Camera presets">
+            @for (c of cameras; track c) {
+              <button type="button" [attr.aria-pressed]="!camMoved() && view().cam === c" (click)="setCam(c, $event)" [title]="cameraTitle[c]">{{ cameraText[c] }}</button>
+            }
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" [attr.aria-pressed]="view().ortho" [class.on]="view().ortho"
+            (click)="patch({ ortho: !view().ortho })" title="No perspective: far points do not shrink">Orthographic</button>
+        }
+        <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="fit()" aria-label="Fit view" title="Fit view (F)">
+          <app-icon name="maximize" /></button>
+        @if (fullscreenEnabled) {
+          <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleFullscreen()"
+            [attr.aria-label]="fullscreen() ? 'Leave full screen' : 'Full screen'" [title]="fullscreen() ? 'Leave full screen (Esc)' : 'Full screen'">
+            <app-icon [name]="fullscreen() ? 'shrink' : 'expand'" /></button>
+        }
+      </div>
+
+      @if (k && (legend().length || colorbar() || frameLegend().length)) {
+        <div class="legend" aria-hidden="true">
+          @if (colorbar(); as cb) {
+            <span>{{ cb.label }} {{ cb.lo }}<span class="bar" [style.background]="cb.gradient"></span>{{ cb.hi }}</span>
+          }
+          @for (f of frameLegend(); track f.n) { <span class="mono"><span class="dot" [style.background]="f.color"></span>{{ f.n }}</span> }
+          @for (l of legend(); track l.kind) {
+            <span>
+              @switch (l.kind) {
+                @case ('axle') { <svg width="20" height="10"><path d="M0 5h20" [attr.stroke]="pal().axle" stroke-width="2" /></svg> }
+                @case ('lift') { <svg width="20" height="10"><path d="M0 5h20" [attr.stroke]="pal().liftAxle" stroke-width="2" stroke-dasharray="6 3" /></svg> }
+                @case ('unc') { <b class="q" [style.color]="pal().axle">2?</b> }
+                @case ('pre') { <svg width="20" height="10"><path d="M0 5h20" [attr.stroke]="pal().prelabel" stroke-width="2" stroke-dasharray="5 4" /></svg> }
+                @case ('sfpre') { <svg width="20" height="10"><path d="M0 5h20" [attr.stroke]="pal().sfPrelabel" stroke-width="2.5" stroke-dasharray="8 3" /></svg> }
+                @case ('gt') { <svg width="20" height="10"><path d="M0 5h20" [attr.stroke]="pal().gt" stroke-width="2" stroke-dasharray="2 3" /></svg> }
+              }
+              {{ l.text }}
+            </span>
+          }
+          @if (mode() === '2d') { <span>Front →</span> }
+        </div>
+      }
+
+      @if (stageMsg(); as m) {
+        <div class="msg">
+          <p>{{ m.text }}</p>
+          @if (m.action; as a) {
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="msgAction(a)">
+              {{ a === 'choose' ? 'Choose a vehicle' : a === 'aggregate' ? 'Show the aggregate' : a === 'showAll' ? 'Show all' : 'Try again' }}</button>
+          }
+        </div>
+      } @else if (loadingText(); as t) {
+        <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>{{ t }}</div>
+      }
+    </div>
+  </main>
+</div>
+
+<div class="visually-hidden" role="status">{{ store.current() ? canvasLabel() : '' }}</div>
+
+@if (exportOpen() && snapTarget(); as v) {
+  <app-export-dialog [view]="v" [defaultName]="fileName()" [look]="look" (closed)="exportOpen.set(false)" />
+}

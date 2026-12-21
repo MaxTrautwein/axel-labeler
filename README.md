@@ -372,7 +372,25 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      Afterwards only the vehicles the edit failed on stay selected.
    - **CSV** / **JSON** (export) downloads the selected rows (or, without a selection, the rows shown)
      with all columns, for other tools.
-8. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
+8. **Viewer.** **Viewer** in the top bar (`/view`, on a phone too) shows vehicles without changing
+   anything: it never writes to the share, not even the label file and prelabel import that opening a
+   vehicle in the labeling view does (the API's `GET /api/vehicles/<day>/<id>?readonly=true`). A
+   vehicle never opened for labeling shows its prelabel (badge *Not opened yet*). Pick vehicles in
+   the list with its filters, then:
+   - **Aggregate**, **Selected frames** (`selected_frames.pcd`: all frames, or click the frame chips
+     to hide some, Shift+click to show only one) or a single **Frame**;
+   - **2D** (the side view) or **3D**, with the camera presets *Side*, *Top*, *Front*, *Iso* and
+     *Orthographic* (no perspective);
+   - **Overlays**: labels, prelabel, selected-frames prelabel, GT guide; **Colour** by lateral x,
+     reflectivity, none, or by frame (selected frames).
+
+   The info line shows the review, class, weight, speed, the label gaps against the GT and the
+   warnings. **Export image…** (`E`) downloads the view as a PNG on this device: 1×, 2× or 4× its
+   size, optionally with print colours (light background), a transparent background or without the
+   axis lines (grid, ground line, metre labels); the legend is not in the image. The address holds
+   the vehicle, the frame and all these choices (and the list filters), so it can be shared or
+   bookmarked. Colormap, colour scales and point sizes are those of **Settings**.
+9. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
    - `labels/<day>/` with copies of the label files of all days (frames under `labels/<day>/<uuid>/`)
 
@@ -380,26 +398,26 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
    the manifest lists them. The uncertainty marks are in the copied label files
    (`axles[].uncertain_axle`, `axles[].uncertain_lift`, `uncertain_checked_at`).
-9. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
-   new PCD, prelabel and label folders, and carry the old results over with an export:
-   1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
-   2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
-      one.
-   3. **Import…** (top bar) lists the exports in `EXPORT_DIR` and in its day folders
-      (`EXPORT_DIR/<day>/<timestamp>/`, from older setups); pick one.
+10. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
+    new PCD, prelabel and label folders, and carry the old results over with an export:
+    1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
+    2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
+       one.
+    3. **Import…** (top bar) lists the exports in `EXPORT_DIR` and in its day folders
+       (`EXPORT_DIR/<day>/<timestamp>/`, from older setups); pick one.
 
-   Each item goes to its day folder and is matched by vehicle id and frame. The day comes from the
-   manifest; for exports from before the day folders it is the last folder of `roots.pcd`, and
-   without one there the item is skipped (*day unknown*):
-   - **Unchanged PCD** (same SHA-256): the whole label file comes over (axles, review, prelabel
-     reference), whatever its status. Its `frame` / `single_frame` copies are refreshed from the
-     current PCD folder. If the new prelabel differs, the prelabel panel offers it as usual.
-   - **Changed PCD:** only **Bad data** comes over, as the review (status, comment, time) of the
-     current labels, and a GT mark set by a person (if the GT is the same); the label file is
-     created as on opening the item, with the new prelabel. Everything else is skipped (*PCD
-     changed*).
-   - Nothing already reviewed or edited in the new folder is overwritten, so running the import
-     twice changes nothing. The result lists the skipped items with the reason.
+    Each item goes to its day folder and is matched by vehicle id and frame. The day comes from the
+    manifest; for exports from before the day folders it is the last folder of `roots.pcd`, and
+    without one there the item is skipped (*day unknown*):
+    - **Unchanged PCD** (same SHA-256): the whole label file comes over (axles, review, prelabel
+      reference), whatever its status. Its `frame` / `single_frame` copies are refreshed from the
+      current PCD folder. If the new prelabel differs, the prelabel panel offers it as usual.
+    - **Changed PCD:** only **Bad data** comes over, as the review (status, comment, time) of the
+      current labels, and a GT mark set by a person (if the GT is the same); the label file is
+      created as on opening the item, with the new prelabel. Everything else is skipped (*PCD
+      changed*).
+    - Nothing already reviewed or edited in the new folder is overwritten, so running the import
+      twice changes nothing. The result lists the skipped items with the reason.
 
 **Settings** (top bar) holds the defaults of the view, stored per browser: dark, light or the
 system's theme, colormap, point size (one for the aggregate, one for single frames), and the colour scale for lateral x and reflectivity: *auto* stretches
@@ -461,6 +479,18 @@ In the phone edit (**Edit**):
 | `Backspace` | undo the last save |
 | `S` | the side view with the aggregate's points or with the selected frames |
 | `F`, `Esc` | fit the views; cancel Add, or end the edit |
+
+In the viewer (**Viewer**):
+
+| Key | Action |
+|---|---|
+| `↑` `↓`, `PageUp` `PageDown` | previous / next vehicle in the filtered list |
+| `←` `→`, `,` `.` | previous / next item of the vehicle (aggregate, frames) |
+| `S`, `V` | aggregate / selected frames; 2D / 3D |
+| `H`, `P`, `Shift+P`, `Shift+G` | overlays: labels, prelabel, selected-frames prelabel, GT guide |
+| `C`, `F` | next colouring; fit the view (3D: the camera preset again) |
+| `E`, `L` | export the view as an image; hide/show the vehicle list |
+| wheel / drag / double-click | 2D: zoom / pan / fit (a phone: pinch, drag, double-tap) |
 
 ## CLI
 
