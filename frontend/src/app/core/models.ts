@@ -205,6 +205,10 @@ export interface DepthFit {
 
 export interface ImportResult {
   imported: number;
+  /** Label files made anew from their changed prelabel file. */
+  replaced: number;
+  /** Vehicles that still have a changed prelabel file (reviewed or edited). */
+  updated_left: number;
   /** `id`: the vehicle key. */
   failed: { id: string; frame_index: number | null; error: string }[];
 }

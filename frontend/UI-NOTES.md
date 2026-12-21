@@ -9,7 +9,8 @@ Open points from the redesign (Clear design system, compact variant) for later U
   per-status counts in `/api/vehicles`) would allow it.
 - **Import count.** "Import prelabels" has no count for the same reason: prelabels of single frames
   are not in the summaries. (Its confirmation and progress are there: `/api/health` reports the
-  running task.)
+  running task.) Its *Also replace changed prelabels* option counts the aggregates from the last
+  rescan only; files changed since then show up in the result.
 - **Progress in other tabs.** A tab follows a running task (rescan, import, export, startup) only
   once it sees it: when it loads, or at the end of a task of its own. Otherwise its opening and
   saving just wait. Polling the health all the time (or a push from the API) would show it

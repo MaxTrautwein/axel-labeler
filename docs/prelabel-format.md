@@ -29,7 +29,8 @@ Example: [`examples/example.prelabel.json`](examples/example.prelabel.json)
 - Write a file even if no axles were found, as long as the ground truth is known: the labeler then
   still shows the ground-truth guide for manual labeling.
 - Rewriting a file is allowed (e.g. a better prelabeler version). The labeler notices the change and
-  offers to re-import it; it never overwrites manual work on its own.
+  offers to re-import it; it never overwrites manual work on its own. On request it replaces the
+  changed prelabels of label files nothing was done to by hand in one go (section 3).
 
 ## 2. Content
 
@@ -112,6 +113,10 @@ place); in a single frame's prelabel file they are allowed and ignored.
   proposed axles become the editable labels (sorted front to back).
 - The original proposal stays in the label file as a reference, so the difference between the
   prelabel and the final labels can be evaluated later.
+- A file that changed after its import is re-imported per vehicle on request. "Import prelabels"
+  with *Also replace changed prelabels* (`axel-labler import-prelabels --replace-updated`) does it
+  for all label files nothing was done to by hand (unreviewed, axles as imported, no comment, no
+  GT mark by a person, no uncertainty mark or check): they are made anew from the changed file.
 - Invalid files are reported in the UI and ignored; manual labeling keeps working.
 - A `ground_truth_incorrect` of an aggregate's prelabel is copied into its label file as
   `ground_truth_incorrect` with `"by": "prelabeler"` (see

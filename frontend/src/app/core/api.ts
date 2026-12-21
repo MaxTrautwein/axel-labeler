@@ -195,8 +195,9 @@ export class Api {
     return firstValueFrom(this.http.post<BulkResult>('/api/vehicles/bulk-edit', edit));
   }
 
-  importPrelabels(): Promise<ImportResult> {
-    return firstValueFrom(this.http.post<ImportResult>('/api/prelabels/import', {}));
+  /** `replaceUpdated`: also replace changed prelabels in label files nothing was done to by hand. */
+  importPrelabels(replaceUpdated: boolean): Promise<ImportResult> {
+    return firstValueFrom(this.http.post<ImportResult>('/api/prelabels/import', { replace_updated: replaceUpdated }));
   }
 
   export(reviewStatuses: ReviewStatus[]): Promise<ExportResponse> {

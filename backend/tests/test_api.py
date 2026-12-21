@@ -12,6 +12,7 @@ from conftest import (
     UNSELECTED,
     VID,
     make_points,
+    prelabel_doc,
     selected_prelabel_doc,
     write_pcd,
 )
@@ -359,3 +360,15 @@ def test_reimport_checks_if_match(client, selected_frames, dirs):
     r = client.post(f"{url}/reimport-prelabel", json={}, headers={"If-Match": current})
     assert r.status_code == 200
     assert r.json()["doc"]["prelabel"]["document"]["pcd"]["file"] != "selected_frames.pcd"
+
+
+def test_import_prelabels(client, prelabel):
+    r = client.post("/api/prelabels/import", json={})
+    assert r.json() == {"imported": 1, "replaced": 0, "updated_left": 0, "failed": []}
+    newer = prelabel_doc(axle_space="0;410")
+    newer["axles"] = newer["axles"][:2]
+    prelabel.write_text(json.dumps(newer))
+    assert client.post("/api/prelabels/import", json={}).json()["updated_left"] == 1
+    r = client.post("/api/prelabels/import", json={"replace_updated": True})
+    assert r.json() == {"imported": 0, "replaced": 1, "updated_left": 0, "failed": []}
+    assert len(client.get(f"/api/vehicles/{KEY}").json()["doc"]["axles"]) == 2

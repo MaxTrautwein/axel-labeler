@@ -52,6 +52,12 @@ def main(argv: list[str] | None = None) -> None:
 
     imp = sub.add_parser("import-prelabels", help="import all not yet imported prelabel files")
     _add_dirs(imp)
+    imp.add_argument(
+        "--replace-updated",
+        action="store_true",
+        help="also replace changed prelabel files in label files nothing was done to by hand "
+        "(unreviewed, not edited, no comment)",
+    )
 
     exp = sub.add_parser("export", help="export labels with the given review statuses")
     _add_dirs(exp)
@@ -101,8 +107,12 @@ def main(argv: list[str] | None = None) -> None:
     store = Store(cfg)
     store.startup()
     if args.cmd == "import-prelabels":
-        result = store.import_all()
-        log.info("imported %d prelabel(s)", result["imported"])
+        result = store.import_all(args.replace_updated)
+        log.info("imported %d, replaced %d prelabel(s)", result["imported"], result["replaced"])
+        if result["updated_left"]:
+            log.info(
+                "%d vehicle(s) keep an older prelabel (reviewed or edited)", result["updated_left"]
+            )
         for f in result["failed"]:
             frame = "" if f["frame_index"] is None else f" frame {f['frame_index']}"
             log.warning("failed %s%s: %s", f["id"], frame, f["error"])

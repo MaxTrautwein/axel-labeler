@@ -1,4 +1,15 @@
-import { Component, ElementRef, Injectable, OnDestroy, afterNextRender, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injectable,
+  OnDestroy,
+  WritableSignal,
+  afterNextRender,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -78,6 +89,8 @@ export interface ConfirmOptions {
   cancel?: string;
   /** The action destroys something: the confirm button is red. */
   danger?: boolean;
+  /** A checkbox under the text, bound to `value` (the caller reads it after a yes). */
+  check?: { label: string; value: WritableSignal<boolean> };
 }
 
 /** In-app replacement for window.confirm(): `await confirm.ask({...})` is true if the user went ahead. */
@@ -107,6 +120,10 @@ export class ConfirmService {
         <div class="modal-body">
           <h2 id="cf-title" class="dlg-title">{{ c.title }}</h2>
           <p id="cf-text">{{ c.text }}</p>
+          @if (c.check; as check) {
+            <label class="check"><input type="checkbox" [checked]="check.value()" (change)="check.value.set($any($event.target).checked)" />
+              {{ check.label }}</label>
+          }
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-autofocus (click)="svc.answer(false)">{{ c.cancel ?? 'Cancel' }}</button>

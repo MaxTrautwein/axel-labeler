@@ -27,6 +27,7 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -151,6 +152,8 @@ class _Import:
     stale: bool = False
     error: str | None = None
     written: bool = False
+    # the doc replaces a label file whose prelabel file changed (`replaceable`)
+    replaced: bool = False
     st: os.stat_result | None = None
 
     def failure(self) -> dict[str, Any]:
@@ -286,6 +289,18 @@ def untouched(doc: LabelDoc) -> bool:
     if review.status != "unreviewed" or review.comment or user_marked(doc):
         return False
     return not doc.axles or unchanged_from_prelabel(doc)
+
+
+def replaceable(doc: LabelDoc) -> bool:
+    """Nothing was done by hand since the prelabel import (no review, comment, person's GT mark,
+    edit, uncertain mark or check, no selected-frames prelabel chosen): a changed prelabel file
+    may replace the label file."""
+    return (
+        untouched(doc)
+        and unchanged_from_prelabel(doc)
+        and doc.uncertain_checked_at is None
+        and not from_selected_frames(doc)
+    )
 
 
 def user_marked(doc: LabelDoc) -> bool:
@@ -1520,8 +1535,10 @@ class Store:
             raise InvalidError("too few points inside the circle to fit the depth")
         return fit
 
-    def import_all(self) -> dict[str, Any]:
-        """Import every prelabel that has not been imported into an untouched label doc yet.
+    def import_all(self, replace_updated: bool = False) -> dict[str, Any]:
+        """Import every prelabel that has not been imported into an untouched label doc yet;
+        `replace_updated`: also replace the label files whose prelabel file changed since it was
+        imported, if nothing was done to them by hand (`replaceable`).
 
         The share is latency-bound, so the items are handled in parallel, a chunk at a time: read
         and imported without the lock (`_build_import`), then, under the lock, their label files
@@ -1533,39 +1550,81 @@ class Store:
             with self.lock:
                 keys: list[Key] = [(k, None) for k in sorted(self._summaries)]
                 keys += sorted((k for k in self._prelabels if k[1] is not None), key=_sort_key)
-                todo = [k for k in keys if self._importable(k)]
+                todo = [
+                    k
+                    for k in keys
+                    if self._importable(k) or (replace_updated and self._replaceable(k))
+                ]
             log.info("import: %d of %d items have a prelabel to import", len(todo), len(keys))
             act.step_to(IMPORT_STEP, len(todo))
-            imported, failed = 0, []
+            imported = replaced = 0
+            failed = []
+            build = partial(self._build_import, replace_updated=replace_updated)
             with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
                 for start in range(0, len(todo), IMPORT_CHUNK):
                     chunk = todo[start : start + IMPORT_CHUNK]
-                    built = list(pool.map(self._build_import, chunk))
+                    built = list(pool.map(build, chunk))
                     with self.lock:
                         # the workers only touch files: they must not wait for this lock
                         for item in pool.map(self._write_import, built):
                             if item.error is not None:
                                 failed.append(item.failure())
                             elif item.written:
-                                imported += 1
+                                if item.replaced:
+                                    replaced += 1
+                                else:
+                                    imported += 1
                                 self._stale[item.key] = item.stale
                                 self._refresh(item.key, item.doc, item.st)
                     act.done += len(chunk)
                     if act.done // PROGRESS_EVERY > (act.done - len(chunk)) // PROGRESS_EVERY:
                         log.info("import: %d / %d items%s", act.done, act.total, act.left())
-            log.info("import: %d imported, %d failed", imported, len(failed))
-        return {"imported": imported, "failed": failed}
+            with self.lock:
+                updated_left = sum(1 for s in self._summaries.values() if s.prelabel_updated)
+            log.info(
+                "import: %d imported, %d replaced, %d failed; %d vehicles keep an older prelabel",
+                imported,
+                replaced,
+                len(failed),
+                updated_left,
+            )
+        return {
+            "imported": imported,
+            "replaced": replaced,
+            "updated_left": updated_left,
+            "failed": failed,
+        }
+
+    def _item_summary(self, key: Key) -> VehicleSummary:
+        """The item's summary from the index (a frame's PCD is not checked here: a missing one
+        shows when it is read)."""
+        vid, frame = key
+        return self._summaries[vid] if frame is None else self._summary(key, has_pcd=True)
 
     def _importable(self, key: Key) -> bool:
-        """The item's prelabel is not imported yet (from the index; a frame's PCD is not checked
-        here: a missing one shows when it is read)."""
-        vid, frame = key
-        s = self._summaries[vid] if frame is None else self._summary(key, has_pcd=True)
+        """The item's prelabel is not imported yet (from the index)."""
+        s = self._item_summary(key)
         return s.label_state == "prelabel_available" and s.has_pcd
 
-    def _build_import(self, key: Key) -> _Import:
+    def _replaceable(self, key: Key) -> bool:
+        """The item's prelabel file changed since it was imported and nothing was done to its
+        label file by hand (`replaceable`, from the index)."""
+        s = self._item_summary(key)
+        return (
+            s.prelabel_updated
+            and s.label_state == "prelabeled"
+            and s.review_status == "unreviewed"
+            and not s.review_comment
+            and s.gt_incorrect != "user"
+            and not s.uncertain_checked
+            and s.has_pcd
+        )
+
+    def _build_import(self, key: Key, replace_updated: bool = False) -> _Import:
         """Read the item and import its prelabel into its doc, as `open` does; nothing is
-        written. A worker of `import_all`: file I/O and computing only, no index, no lock."""
+        written. `replace_updated`: a label file that is `replaceable` and whose prelabel file
+        changed is made anew, as if it had not been there. A worker of `import_all`: file I/O and
+        computing only, no index, no lock."""
         item = _Import(key)
         try:
             try:
@@ -1574,14 +1633,23 @@ class Store:
                 return item  # no PCD: left out, as in the list
             doc = self.read_doc(*key)
             pre = self._load_prelabel(key)
-            if pre is None or (doc is not None and not awaits_prelabel(doc)):
+            if pre is None:
                 return item  # changed since the rescan
+            if doc is not None and not awaits_prelabel(doc):
+                item.replaced = (
+                    replace_updated
+                    and replaceable(doc)
+                    and doc.prelabel is not None
+                    and sha256_bytes(pre[0]) != doc.prelabel.file_sha256
+                )
+                if not item.replaced:
+                    return item  # changed since the rescan
             pcd_sha = sha256_bytes(raw)
             points = parse_points(raw)
-            if doc is None:
-                doc = self._new_doc(key, pcd_sha, points)
-            else:
+            if doc is not None:
                 item.seen = etag(doc)
+            if doc is None or item.replaced:
+                doc = self._new_doc(key, pcd_sha, points)
             self._apply_prelabel(key, doc, *pre, points=points)
             doc.updated_at = utc_now()
             item.doc, item.stale = doc, doc.pcd.sha256 != pcd_sha

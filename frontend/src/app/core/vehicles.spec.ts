@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { VehicleSummary } from './models';
 import {
   EMPTY_FILTER, FILTER_OPTIONS, VehicleFilter, VehicleStore, classOf, facetCounts, filterFromParams, filterToParams, groupFrames,
-  matches, sameFilter, stepOrder, uncertainText,
+  matches, prelabelReplaceable, sameFilter, stepOrder, uncertainText,
 } from './vehicles';
 
 function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
@@ -181,6 +181,21 @@ describe('VehicleStore', () => {
     expect(store.facetCounts().days).toEqual({ '2000-01-01': 2, '2000-01-02': 1 }); // a, c (b, d: no PCD)
     store.filter.set(f({ days: ['2000-01-02'] }));
     expect(store.filtered().map((v) => v.id)).toEqual(['2000-01-02/e']);
+  });
+});
+
+describe('prelabelReplaceable', () => {
+  it('takes untouched label files whose prelabel changed', () => {
+    const base = { label_state: 'prelabeled', prelabel_updated: true } as const;
+    expect(prelabelReplaceable(vehicle('a', base))).toBe(true);
+    expect(prelabelReplaceable(vehicle('a', { ...base, prelabel_updated: false }))).toBe(false);
+    expect(prelabelReplaceable(vehicle('a', { ...base, label_state: 'edited' }))).toBe(false);
+    expect(prelabelReplaceable(vehicle('a', { ...base, review_status: 'ok' }))).toBe(false);
+    expect(prelabelReplaceable(vehicle('a', { ...base, review_comment: 'x' }))).toBe(false);
+    expect(prelabelReplaceable(vehicle('a', { ...base, gt_incorrect: 'user' }))).toBe(false);
+    expect(prelabelReplaceable(vehicle('a', { ...base, gt_incorrect: 'prelabeler' }))).toBe(true);
+    expect(prelabelReplaceable(vehicle('a', { ...base, uncertain_checked: true }))).toBe(false);
+    expect(prelabelReplaceable(vehicle('a', { ...base, has_pcd: false }))).toBe(false);
   });
 });
 

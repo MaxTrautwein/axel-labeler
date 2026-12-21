@@ -123,6 +123,15 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    import all of them at once, use **Import prelabels** (or the CLI). It starts with a rescan, then
    reads and imports many vehicles in parallel. Opening and saving keep working during the import
    itself; a vehicle you open meanwhile is left as you leave it.
+   - **A better prelabeler.** When the prelabel files are rewritten (or `PRELABEL_DIR` points at the
+     output of a new prelabeler), tick *Also replace changed prelabels in untouched label files* in
+     the **Import prelabels** dialog (CLI: `--replace-updated`). A label file whose prelabel file
+     changed is then made anew from it, as if it had not been there, but only if nothing was done
+     to it by hand: unreviewed, the axles as imported, no comment, no GT mark by a person, no
+     uncertainty mark or check, and not switched to the selected-frames prelabel. The dialog says
+     how many vehicles that was at the last rescan. All others keep their labels and the old
+     prelabel; the result says how many, and the flag **New prelabel** finds them (re-import one in
+     its prelabel panel).
 2. **Label.** Use the side view (y–z) for wheel position and radius, and the **Section** view (x–z of
    the selected axle) for the lateral depth. The **3D** tab is for checking the result.
    - The blue dashed circles show where the ground truth expects the regular axles. They are anchored
@@ -456,7 +465,7 @@ In the phone edit (**Edit**):
 ## CLI
 
 ```bash
-docker compose run --rm api axel-labler import-prelabels
+docker compose run --rm api axel-labler import-prelabels   # --replace-updated: see Workflow 1
 docker compose run --rm api axel-labler export --status ok bad_data   # any of ok, not_ok, bad_data, unreviewed
 docker compose run --rm api axel-labler import-labels 20000101-120000   # an export in EXPORT_DIR (or <day>/<timestamp>)
 ```

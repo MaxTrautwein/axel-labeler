@@ -13,7 +13,7 @@ import { ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } fro
 import { ImportDialog } from './import-dialog/import-dialog';
 import { Notify } from './core/notify';
 import { SettingsStore } from './core/settings';
-import { VehicleStore, filterToParams } from './core/vehicles';
+import { VehicleStore, filterToParams, prelabelReplaceable } from './core/vehicles';
 import { ShortcutsDialog } from './workspace/shortcuts-dialog';
 
 @Component({
@@ -110,21 +110,30 @@ export class App {
   }
 
   async importPrelabels(): Promise<void> {
+    const replace = signal(false);
+    const n = this.vehicles.all().filter(prelabelReplaceable).length.toLocaleString('en-US');
     const ok = await this.confirm.ask({
       title: 'Import all prelabels?',
       text:
         'Creates a label file for every vehicle and frame that has a prelabel but no label yet. Existing label files ' +
-        `stay as they are. It starts with a rescan, during which opening and saving wait. ${this.lastRescan()}`,
+        'stay as they are, unless you tick the box: a label file nothing was done to by hand (unreviewed, axles as ' +
+        'imported, no comment, GT mark or uncertainty check) whose prelabel file changed is then made anew from it. ' +
+        `It starts with a rescan, during which opening and saving wait. ${this.lastRescan()}`,
       confirm: 'Import',
+      check: { label: `Also replace changed prelabels in untouched label files (${n} at the last rescan)`, value: replace },
     });
     if (!ok) return;
-    await this.app.track('import_prelabels', () => this.runImportPrelabels());
+    await this.app.track('import_prelabels', () => this.runImportPrelabels(replace()));
   }
 
-  private async runImportPrelabels(): Promise<void> {
+  private async runImportPrelabels(replaceUpdated: boolean): Promise<void> {
     try {
-      const r = await this.api.importPrelabels();
-      this.notify.info(`Imported ${r.imported} prelabel(s)` + (r.failed.length ? `, ${r.failed.length} failed` : ''));
+      const r = await this.api.importPrelabels(replaceUpdated);
+      const replaced = replaceUpdated ? `, replaced ${r.replaced}` : '';
+      this.notify.info(`Imported ${r.imported}${replaced} prelabel(s)` + (r.failed.length ? `, ${r.failed.length} failed` : ''));
+      if (r.updated_left) {
+        this.notify.info(`${r.updated_left} vehicle(s) keep an older prelabel (reviewed or edited): filter New prelabel`);
+      }
       for (const f of r.failed.slice(0, 3)) {
         const frame = f.frame_index === null ? '' : ` frame ${f.frame_index}`;
         this.notify.error(`${shortId(f.id)}${frame}: ${f.error}`);

@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ from conftest import (
 )
 
 from axel_labler import store as store_module
+from axel_labler.cli import main
 from axel_labler.fsio import sha256_file
 from axel_labler.model import LabelDoc, LabelEdit, ReviewEdit
 from axel_labler.store import (
@@ -296,17 +298,128 @@ def test_import_all_in_chunks_as_open_would(cfg, dirs, monkeypatch):
 def test_import_leaves_an_item_changed_meanwhile(store, prelabel, monkeypatch):
     real_build = store._build_import
 
-    def build_then_review(key):
-        item = real_build(key)
+    def build_then_review(key, **kw):
+        item = real_build(key, **kw)
         # meanwhile the vehicle is opened and reviewed (the import does not hold the lock)
         doc = store.open(KEY).doc
         store.save(KEY, edit(doc, "ok"), f'"{etag(doc)}"')
         return item
 
     monkeypatch.setattr(store, "_build_import", build_then_review)
-    assert store.import_all() == {"imported": 0, "failed": []}
+    assert store.import_all() == {"imported": 0, "replaced": 0, "updated_left": 0, "failed": []}
     assert store.read_doc(KEY).review.status == "ok"
     assert store.summary(KEY).review_status == "ok"
+
+
+def newer_prelabel(path: Path, vid: str = VID, **extra) -> None:
+    """Rewrite the prelabel file as a better prelabeler would: other axles, another GT."""
+    doc = prelabel_doc(vid, axle_space="0;410", **extra)
+    doc["axles"] = doc["axles"][:2]
+    path.write_text(json.dumps(doc))
+
+
+def test_import_replaces_changed_prelabels_of_untouched_label_files(store, prelabel, dirs):
+    store.import_all()
+    old = store.read_doc(KEY)
+    newer_prelabel(prelabel, ground_truth_incorrect={"reason": "2 axles found"})
+    pcd = dirs["pcd"] / f"{VID}.pcd"
+    write_pcd(pcd, make_points(seed=1))  # regenerated meanwhile
+    assert store.import_all() == {"imported": 0, "replaced": 0, "updated_left": 1, "failed": []}
+    assert store.read_doc(KEY) == old  # only on request
+    assert store.summary(KEY).prelabel_updated
+
+    result = store.import_all(replace_updated=True)
+
+    assert result == {"imported": 0, "replaced": 1, "updated_left": 0, "failed": []}
+    doc = store.read_doc(KEY)
+    assert [a.y for a in doc.axles] == [9.12, 5.03]
+    assert doc.prelabel.file_sha256 == sha256_file(prelabel)
+    assert doc.ground_truth.axle_space == "0;410"
+    assert doc.ground_truth_incorrect.by == "prelabeler"
+    assert doc.ground_truth_incorrect.reason == "2 axles found"
+    assert doc.pcd.sha256 == sha256_file(pcd)  # made anew, as importing into no file would
+    assert doc.review.status == "unreviewed"
+    s = store.summary(KEY)
+    assert s.label_state == "prelabeled" and not s.prelabel_updated and not s.stale
+    assert store.import_all(replace_updated=True)["replaced"] == 0  # nothing new
+
+
+TOUCHES = {
+    "ok": lambda d: edit(d, status="ok"),
+    "not_ok": lambda d: edit(d, status="not_ok"),
+    "comment": lambda d: edit(d, comment="smeared"),
+    "edited": lambda d: edit(d, radius=0.45),
+    "deleted": lambda d: LabelEdit(axles=[], review=ReviewEdit(status="unreviewed")),
+    "uncertain": lambda d: edit(d, uncertain_axle=True),
+    "checked": lambda d: edit(d).model_copy(update={"uncertain_checked": True}),
+    "marked": lambda d: edit(d).model_copy(update={"ground_truth_incorrect": True}),
+}
+
+
+def test_import_leaves_label_files_touched_by_hand(cfg, dirs):
+    keys = {}
+    for i, name in enumerate(TOUCHES):
+        vid = f"veh-{i:04d}"
+        write_pcd(dirs["pcd"] / f"{vid}.pcd", make_points())
+        independent = {"axle": False, "lift_axle": False}  # a person's mark keeps the review
+        pre = prelabel_doc(vid, depends_on_ground_truth=independent)
+        (dirs["prelabels"] / f"{vid}.prelabel.json").write_text(json.dumps(pre))
+        keys[name] = f"{DAY}/{vid}"
+    store = Store(cfg)
+    store.startup()
+    store.import_all()
+    for name, key in keys.items():
+        doc = store.read_doc(key)
+        store.save(key, TOUCHES[name](doc), etag(doc))
+    before = {k: store.read_doc(k) for k in keys.values()}
+    assert before[keys["marked"]].review.status == "unreviewed"
+    for key in keys.values():
+        assert not store_module.replaceable(before[key]), key
+        vid = key.split("/")[1]
+        newer_prelabel(dirs["prelabels"] / f"{vid}.prelabel.json", vid)
+
+    result = store.import_all(replace_updated=True)
+
+    assert result == {"imported": 0, "replaced": 0, "updated_left": len(keys), "failed": []}
+    assert {k: store.read_doc(k) for k in keys.values()} == before
+    assert all(store.summary(k).prelabel_updated for k in keys.values())
+
+
+def test_import_leaves_a_chosen_selected_frames_prelabel(store, prelabel, selected_frames, dirs):
+    store.open(KEY)
+    path = dirs["prelabels"] / VID / "selected_frames.prelabel.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(selected_prelabel_doc()))
+    store.reimport_prelabel(KEY, keep_axles=False, selected_frames=True)
+    newer_prelabel(prelabel)
+    assert store.import_all(replace_updated=True)["replaced"] == 0
+    doc = store.read_doc(KEY)
+    assert store_module.from_selected_frames(doc) and not store_module.replaceable(doc)
+
+
+def test_replace_checks_the_label_file_again(store, prelabel):
+    doc = store.open(KEY).doc
+    assert store._build_import((KEY, None), replace_updated=True).doc is None  # same file
+    newer_prelabel(prelabel)
+    assert store._build_import((KEY, None)).doc is None  # only on request
+    assert store._build_import((KEY, None), replace_updated=True).replaced
+    # reviewed since the rescan
+    store.save(KEY, edit(doc, status="ok"), etag(doc))
+    assert store._build_import((KEY, None), replace_updated=True).doc is None
+
+
+def test_cli_replaces_updated_prelabels(store, prelabel, roots, caplog):
+    store.import_all()
+    newer_prelabel(prelabel)
+    args = [f"--{n}-dir={roots[d]}" for n, d in (("pcd", "pcd"), ("labels", "labels"))]
+    args += [f"--prelabel-dir={roots['prelabels']}", f"--cache-dir={roots['cache']}"]
+    with caplog.at_level(logging.INFO):
+        main(["import-prelabels", *args])
+        assert "imported 0, replaced 0 prelabel(s)" in caplog.text
+        assert "1 vehicle(s) keep an older prelabel" in caplog.text
+        main(["import-prelabels", "--replace-updated", *args])
+    assert "imported 0, replaced 1 prelabel(s)" in caplog.text
+    assert len(store.read_doc(KEY).axles) == 2
 
 
 def test_activity_steps_and_time_left(monkeypatch):

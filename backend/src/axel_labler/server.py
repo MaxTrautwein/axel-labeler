@@ -236,8 +236,10 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return vehicle_response(key, frame, store.accept_pcd(key, frame), response)
 
     @app.post("/api/prelabels/import")
-    def import_prelabels() -> dict:
-        return store.import_all()
+    def import_prelabels(replace_updated: bool = Body(False, embed=True)) -> dict:
+        """`replace_updated`: also replace the label files whose prelabel file changed, if
+        nothing was done to them by hand."""
+        return store.import_all(replace_updated)
 
     @app.post("/api/export")
     def export(req: ExportRequest) -> ExportResponse:

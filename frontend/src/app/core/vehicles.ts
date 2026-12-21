@@ -117,6 +117,13 @@ function flagMatches(v: VehicleSummary, f: Flag): boolean {
   }
 }
 
+/** Its prelabel file changed since the import and nothing was done to the label file by hand, so
+ * "Import prelabels" can replace it (as `_replaceable` in the backend's store). */
+export function prelabelReplaceable(v: VehicleSummary): boolean {
+  return v.prelabel_updated && v.label_state === 'prelabeled' && v.review_status === 'unreviewed' && !v.review_comment
+    && v.gt_incorrect !== 'user' && !v.uncertain_checked && v.has_pcd;
+}
+
 /** `2 uncertain` (axles with a mark, either one); null: none. */
 export function uncertainText(v: VehicleSummary): string | null {
   const n = Math.max(v.uncertain_axle_count, v.uncertain_lift_count);
