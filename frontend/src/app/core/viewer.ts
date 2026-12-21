@@ -134,6 +134,70 @@ export function exportSize(w: number, h: number, scale: number, maxPixels: numbe
   return { w: W, h: H, ok: W > 0 && H > 0 && W * H <= maxPixels && Math.max(W, H) <= maxSide };
 }
 
+/** The export sizes, × the view's CSS size. */
+export const EXPORT_SCALES = [1, 2, 4] as const;
+export type ExportScale = (typeof EXPORT_SCALES)[number];
+
+/** The options of the last export (remembered per browser). */
+export interface ExportPrefs {
+  scale: ExportScale;
+  print: boolean;
+  transparent: boolean;
+  hideAxes: boolean;
+}
+
+export const DEFAULT_EXPORT: ExportPrefs = { scale: 2, print: false, transparent: false, hideAxes: false };
+
+/** What the viewer keeps per browser: the vehicle list hidden, the export options. */
+export interface ViewerPrefs {
+  listHidden: boolean;
+  export: ExportPrefs;
+}
+
+export const VIEWER_PREFS_KEY = 'axel-labler.viewer.v1';
+
+const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+
+/** Stored JSON merged field by field over the defaults; invalid values fall back. */
+export function parseViewerPrefs(raw: unknown): ViewerPrefs {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const e = (r['export'] && typeof r['export'] === 'object' ? r['export'] : {}) as Record<string, unknown>;
+  const d = DEFAULT_EXPORT;
+  return {
+    listHidden: bool(r['listHidden'], false),
+    export: {
+      scale: EXPORT_SCALES.includes(e['scale'] as ExportScale) ? (e['scale'] as ExportScale) : d.scale,
+      print: bool(e['print'], d.print),
+      transparent: bool(e['transparent'], d.transparent),
+      hideAxes: bool(e['hideAxes'], d.hideAxes),
+    },
+  };
+}
+
+export function loadViewerPrefs(): ViewerPrefs {
+  try {
+    const text = localStorage.getItem(VIEWER_PREFS_KEY);
+    return parseViewerPrefs(text ? JSON.parse(text) : null);
+  } catch {
+    return parseViewerPrefs(null);
+  }
+}
+
+/** Change some of the stored prefs (read again first, so the others are kept). */
+export function saveViewerPrefs(patch: Partial<ViewerPrefs>): void {
+  try {
+    localStorage.setItem(VIEWER_PREFS_KEY, JSON.stringify({ ...loadViewerPrefs(), ...patch }));
+  } catch {
+    // storage unavailable (private window, blocked): for this session only
+  }
+}
+
+/** The remembered scale if the image fits at it, else the largest that fits (1× at least). */
+export function fitScale(stored: ExportScale, fits: (s: ExportScale) => boolean): ExportScale {
+  const ok = EXPORT_SCALES.filter((s) => s <= stored && fits(s));
+  return ok.length ? ok[ok.length - 1] : 1;
+}
+
 /** How an image of the view is made. */
 export interface SnapshotOptions {
   palette: Palette;

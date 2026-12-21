@@ -1,8 +1,8 @@
 import { computeBounds } from './api';
 import { FrameSet, STRIDE } from './models';
 import {
-  DEFAULT_VIEW, MAX_PIXELS_TOUCH, ViewState, cleanName, exportName, exportSize, frameColorIndex, subsetFrames, viewCommands,
-  viewFromParams, viewToParams,
+  DEFAULT_EXPORT, DEFAULT_VIEW, MAX_PIXELS_TOUCH, VIEWER_PREFS_KEY, ViewState, cleanName, exportName, exportSize, fitScale,
+  frameColorIndex, loadViewerPrefs, parseViewerPrefs, saveViewerPrefs, subsetFrames, viewCommands, viewFromParams, viewToParams,
 } from './viewer';
 
 const params = (p: Record<string, string | null>) => (k: string) => p[k] ?? null;
@@ -92,5 +92,32 @@ describe('export', () => {
     expect(exportSize(1440, 800, 4, MAX_PIXELS_TOUCH, 16384).ok).toBe(false); // 18.4 MP
     expect(exportSize(5000, 100, 4, 1e9, 16384).ok).toBe(false); // 20000 px wide
     expect(exportSize(0, 100, 2, 1e9, 16384).ok).toBe(false);
+  });
+});
+
+describe('viewer prefs', () => {
+  afterEach(() => localStorage.removeItem(VIEWER_PREFS_KEY));
+
+  it('falls back to the defaults, field by field', () => {
+    expect(parseViewerPrefs(null)).toEqual({ listHidden: false, export: DEFAULT_EXPORT });
+    expect(parseViewerPrefs({ listHidden: true, export: { scale: 3, print: 'yes', transparent: true } })).toEqual({
+      listHidden: true, export: { ...DEFAULT_EXPORT, transparent: true },
+    });
+    expect(parseViewerPrefs({ export: { scale: 4, hideAxes: true } }).export).toEqual({ ...DEFAULT_EXPORT, scale: 4, hideAxes: true });
+  });
+
+  it('keeps the list state and the export options apart', () => {
+    saveViewerPrefs({ listHidden: true });
+    saveViewerPrefs({ export: { scale: 1, print: true, transparent: true, hideAxes: true } });
+    expect(loadViewerPrefs()).toEqual({ listHidden: true, export: { scale: 1, print: true, transparent: true, hideAxes: true } });
+    localStorage.setItem(VIEWER_PREFS_KEY, '{not json');
+    expect(loadViewerPrefs()).toEqual(parseViewerPrefs(null));
+  });
+
+  it('takes the remembered size, or the largest below it that fits', () => {
+    expect(fitScale(4, () => true)).toBe(4);
+    expect(fitScale(4, (s) => s <= 2)).toBe(2);
+    expect(fitScale(2, () => true)).toBe(2);
+    expect(fitScale(4, () => false)).toBe(1);
   });
 });

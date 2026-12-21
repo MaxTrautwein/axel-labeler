@@ -17,7 +17,7 @@ import { SettingsStore } from '../core/settings';
 import { CLASS_SHORT, LABEL_BADGE, REVIEW_ICON, VehicleFilter, VehicleStore, classOf, filterFromParams, filterToParams } from '../core/vehicles';
 import {
   CameraPreset, Overlay, VIEW_COLORS, ViewBase, ViewColor, ViewMode, ViewSnapshot, ViewState, ViewerStore, exportName, frameColorIndex,
-  hasWebgl, subsetFrames, viewCommands, viewFromParams, viewToParams,
+  hasWebgl, loadViewerPrefs, saveViewerPrefs, subsetFrames, viewCommands, viewFromParams, viewToParams,
 } from '../core/viewer';
 import { FrameChips } from '../frame-chips/frame-chips';
 import { VehicleList } from '../vehicle-list/vehicle-list';
@@ -25,7 +25,6 @@ import { View3d } from '../view-3d/view-3d';
 import { ExportDialog } from './export-dialog';
 import { Viewer2d } from './viewer-2d';
 
-const PREFS_KEY = 'axel-labler.viewer.v1';
 type Tone = 'success' | 'danger' | 'warning' | 'neutral' | 'info';
 
 const STATUS_TONE: Record<ReviewStatus, Tone> = { ok: 'success', not_ok: 'danger', bad_data: 'warning', unreviewed: 'neutral' };
@@ -42,15 +41,6 @@ const CAMERA_TITLE: Record<CameraPreset, string> = {
 const EDIT_KEYS = new Set(['a', 't', 'd', 'g', 'u', 'U', 'o', 'n', 'b', 'Delete', 'Backspace', '[', ']', '{', '}']);
 
 const num = (n: number) => n.toLocaleString('en-US');
-
-function loadPrefs(): { listHidden: boolean } {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as { listHidden?: unknown };
-    return { listHidden: raw.listHidden === true };
-  } catch {
-    return { listHidden: false };
-  }
-}
 
 /**
  * The viewer page: any vehicle of the (filtered) list, as aggregate, selected frames (all or some)
@@ -108,7 +98,7 @@ export class Viewer {
 
   /** Wide enough for the list as a column (else it is a drawer). */
   readonly wide = mediaSignal('(min-width: 1200px)');
-  readonly listHidden = signal(loadPrefs().listHidden);
+  readonly listHidden = signal(loadViewerPrefs().listHidden);
   readonly drawerOpen = signal(false);
   readonly overlaysOpen = signal(false);
   readonly framesOpen = signal(false);
@@ -407,13 +397,7 @@ export class Viewer {
       this.store.shownFor();
       untracked(() => this.camMoved.set(false));
     });
-    effect(() => {
-      try {
-        localStorage.setItem(PREFS_KEY, JSON.stringify({ listHidden: this.listHidden() }));
-      } catch {
-        // storage unavailable: for this session only
-      }
-    });
+    effect(() => saveViewerPrefs({ listHidden: this.listHidden() }));
     // the drawer takes the focus when it opens
     afterRenderEffect(() => {
       if (this.drawerOpen() && !this.wide()) {

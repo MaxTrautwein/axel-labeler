@@ -387,7 +387,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    The info line shows the review, class, weight, speed, the label gaps against the GT and the
    warnings. **Export image…** (`E`) downloads the view as a PNG on this device: 1×, 2× or 4× its
    size, optionally with print colours (light background), a transparent background or without the
-   axis lines (grid, ground line, metre labels); the legend is not in the image. The address holds
+   axis lines (grid, ground line, metre labels); the legend is not in the image. The dialog remembers
+   its last settings in this browser (4× falls back to the largest size that fits). The address holds
    the vehicle, the frame and all these choices (and the list filters), so it can be shared or
    bookmarked. Colormap, colour scales and point sizes are those of **Settings**.
 9. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:

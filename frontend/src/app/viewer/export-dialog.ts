@@ -4,15 +4,15 @@ import { Palette } from '../core/colors';
 import { DialogShell } from '../core/dialog';
 import { downloadBlob } from '../core/download';
 import { Icon } from '../core/icon';
-import { MAX_PIXELS, MAX_PIXELS_TOUCH, ViewSnapshot, cleanName, exportSize } from '../core/viewer';
+import {
+  EXPORT_SCALES, ExportScale, MAX_PIXELS, MAX_PIXELS_TOUCH, ViewSnapshot, cleanName, exportSize, fitScale, loadViewerPrefs, saveViewerPrefs,
+} from '../core/viewer';
 
-const SCALES = [1, 2, 4] as const;
-type Scale = (typeof SCALES)[number];
 /** Room of the preview (CSS px). */
 const THUMB_W = 480;
 const THUMB_H = 240;
 
-/** Export the current view as a PNG, downloaded on this device. */
+/** Export the current view as a PNG, downloaded on this device; the options of the last export are kept per browser. */
 @Component({
   selector: 'app-export-dialog',
   imports: [DialogShell, Icon],
@@ -28,7 +28,7 @@ const THUMB_H = 240;
           <span class="fw-bold" id="xi-size">Size</span>
           <div class="seg" role="group" aria-labelledby="xi-size">
             @for (s of scales; track s) {
-              <button type="button" [attr.aria-pressed]="scale() === s" [disabled]="!sizes()[s].ok" (click)="scale.set(s)"
+              <button type="button" [attr.aria-pressed]="scale() === s" [disabled]="!sizes()[s].ok" (click)="pickScale(s)"
                 [title]="sizes()[s].ok ? sizes()[s].w + ' × ' + sizes()[s].h + ' px' : 'Too large for this device'">{{ s }}×</button>
             }
           </div>
@@ -36,11 +36,11 @@ const THUMB_H = 240;
           @if (!sizes()[4].ok) { <span class="small muted">4×: too large for this device</span> }
         </div>
         <div class="opts">
-          <label class="check"><input type="checkbox" [checked]="print()" (change)="print.set($any($event.target).checked)" data-autofocus />
+          <label class="check"><input type="checkbox" [checked]="print()" (change)="print.set($any($event.target).checked); remember()" data-autofocus />
             <span><b>Print colours</b><br /><span class="muted">Light background and dark lines, whatever the theme.</span></span></label>
-          <label class="check"><input type="checkbox" [checked]="transparent()" (change)="transparent.set($any($event.target).checked)" />
+          <label class="check"><input type="checkbox" [checked]="transparent()" (change)="transparent.set($any($event.target).checked); remember()" />
             <span><b>Transparent background</b><br /><span class="muted">The points and lines keep their colours.</span></span></label>
-          <label class="check"><input type="checkbox" [checked]="hideAxes()" (change)="hideAxes.set($any($event.target).checked)" />
+          <label class="check"><input type="checkbox" [checked]="hideAxes()" (change)="hideAxes.set($any($event.target).checked); remember()" />
             <span><b>Hide axis lines</b><br /><span class="muted">No grid, ground line or metre labels.</span></span></label>
         </div>
         <div class="field">
@@ -105,7 +105,7 @@ export class ExportDialog {
   readonly look = input.required<(print: boolean) => { palette: Palette; table: readonly string[] }>();
   readonly closed = output<void>();
 
-  readonly scales = SCALES;
+  readonly scales = EXPORT_SCALES;
   readonly fmt = (n: number) => n.toLocaleString('en-US');
   private readonly thumb = viewChild.required<ElementRef<HTMLCanvasElement>>('thumb');
   private readonly maxPixels = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
@@ -115,13 +115,15 @@ export class ExportDialog {
   readonly sizes = computed(() => {
     const { w, h } = this.css();
     const max = this.view().maxSide();
-    return Object.fromEntries(SCALES.map((s) => [s, exportSize(w, h, s, this.maxPixels, max)])) as Record<Scale, ReturnType<typeof exportSize>>;
+    return Object.fromEntries(EXPORT_SCALES.map((s) => [s, exportSize(w, h, s, this.maxPixels, max)])) as Record<ExportScale, ReturnType<typeof exportSize>>;
   });
-  readonly scale = linkedSignal<Scale>(() => (this.sizes()[2].ok ? 2 : 1));
+  private readonly prefs = loadViewerPrefs().export;
+  /** The size of the last export, or the largest below it that fits this device. */
+  readonly scale = linkedSignal<ExportScale>(() => fitScale(this.prefs.scale, (s) => this.sizes()[s].ok));
   readonly size = computed(() => this.sizes()[this.scale()]);
-  readonly print = signal(false);
-  readonly transparent = signal(false);
-  readonly hideAxes = signal(false);
+  readonly print = signal(this.prefs.print);
+  readonly transparent = signal(this.prefs.transparent);
+  readonly hideAxes = signal(this.prefs.hideAxes);
   readonly name = linkedSignal(() => this.defaultName());
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
@@ -144,6 +146,20 @@ export class ExportDialog {
         // the download says so
       }
     });
+  }
+
+  /** The size last chosen (kept when this window shows a smaller one because it does not fit). */
+  private chosenScale = this.prefs.scale;
+
+  pickScale(s: ExportScale): void {
+    this.scale.set(s);
+    this.chosenScale = s;
+    this.remember();
+  }
+
+  /** Remember the options as chosen, also when the dialog is cancelled (only on a choice, not on opening). */
+  remember(): void {
+    saveViewerPrefs({ export: { scale: this.chosenScale, print: this.print(), transparent: this.transparent(), hideAxes: this.hideAxes() } });
   }
 
   private options() {
