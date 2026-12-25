@@ -104,7 +104,7 @@ export function saveEditPrefs(p: EditPrefs): void {
   }
 }
 
-/** Vibrate on a save: the review's setting (one per browser for both phone views). */
+/** Vibrate on a save: the review's setting (one per browser for all phone views). */
 export function loadVibrate(): boolean {
   return loadReviewPrefs().vibrate;
 }

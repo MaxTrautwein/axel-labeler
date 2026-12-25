@@ -24,7 +24,8 @@ import { VehicleFilter, VehicleStore, effectiveClass, filterFromParams, matches 
 import { CardInfo } from '../review/card-info';
 import { ReviewView } from '../review/review-view';
 import { BadDataDialog } from './bad-data-dialog';
-import { ClassPick, ClassSheet } from '../review/class-sheet';
+import { ClassPick } from '../review/class-picker';
+import { ClassSheet } from '../review/class-sheet';
 
 /** On the side view a drag starting this close to an axle's rim (px) moves it (or all); elsewhere it pans. */
 const REACH_PX = 32;

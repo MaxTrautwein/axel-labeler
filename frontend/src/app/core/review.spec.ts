@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { Api } from './api';
+import { CLASS_SCOPE, ClassSession } from './class';
 import { EDIT_SCOPES, EditSession } from './edit';
 import {
   AxelLabels, AxelPrelabel, FrameSet, LabelAxle, LabelEdit, Points, ReviewStatus, VehicleClassEdit, VehicleClassReview, VehicleSummary,
@@ -782,6 +783,63 @@ describe('EditSession', () => {
     expect(JSON.parse(localStorage.getItem('axel-labler.edit.skips.v1')!)).toEqual(session.skips());
     expect(localStorage.getItem('axel-labler.review.skips.v1')).toBeNull();
     expect(TestBed.inject(ReviewSession).skips()).toEqual({});
+    await settle();
+  });
+});
+
+describe('ClassSession', () => {
+  let api: FakeApi;
+  let session: ClassSession;
+  const classes = () => api.calls.filter((c) => c.startsWith('CLS'));
+
+  beforeEach(() => {
+    api = new FakeApi();
+    localStorage.clear();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
+    session = TestBed.inject(ClassSession);
+  });
+
+  it('saves a class and moves on; undo restores the decision before it and goes back', async () => {
+    Object.assign(api.file(k(1)), { db: 'Lkw' });
+    session.begin('s', CLASS_SCOPE, [k(1), k(2)], null);
+    await settle();
+    session.pick({ vehicle_class: 'Lkw' }, 'Class Lkw');
+    expect(session.index()).toBe(1);
+    expect(session.last()).toMatchObject({ key: k(1), text: 'Class Lkw', state: 'saving' });
+    await settle();
+    expect(classes()).toEqual([`CLS ${k(1)} Lkw e1`]);
+    expect(api.file(k(1)).cls).toMatchObject({ vehicle_class: 'Lkw', original: 'Lkw', by: 'user' });
+    expect(api.calls.some((c) => c.startsWith('PUT'))).toBe(false); // the review stays
+    expect(session.last()).toMatchObject({ state: 'saved' });
+
+    session.undo();
+    expect(session.index()).toBe(0);
+    await settle();
+    expect(classes()).toEqual([`CLS ${k(1)} Lkw e1`, `CLS ${k(1)} none e2`]);
+    expect(api.file(k(1)).cls).toBeNull();
+    expect(session.canUndo()).toBe(false);
+  });
+
+  it('accepts the open proposal and moves on', async () => {
+    Object.assign(api.file(k(1)), { db: 'Lkw', proposal: 'LkwAnh' });
+    session.begin('s', CLASS_SCOPE, [k(1), k(2)], null);
+    await settle();
+    expect(session.current()?.proposal?.vehicle_class).toBe('LkwAnh');
+    session.pick({ vehicle_class: 'LkwAnh', accept_proposal: true }, 'Accept Lkw+A');
+    expect(session.index()).toBe(1);
+    await settle();
+    expect(classes()).toEqual([`CLS ${k(1)} LkwAnh accept e1`]);
+    expect(api.file(k(1)).cls).toMatchObject({ vehicle_class: 'LkwAnh', by: 'prelabeler' });
+  });
+
+  it('keeps its own skips', async () => {
+    session.begin('s', CLASS_SCOPE, [k(1), k(2)], null);
+    await settle();
+    session.skip();
+    expect(session.skips()).toEqual({ class: { [k(1)]: 1 } });
+    expect(localStorage.getItem('axel-labler.class.skips.v1')).toBe(JSON.stringify({ class: { [k(1)]: 1 } }));
+    expect(localStorage.getItem('axel-labler.review.skips.v1')).toBeNull();
     await settle();
   });
 });

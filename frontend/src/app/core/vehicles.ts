@@ -92,14 +92,16 @@ export function classCorrected(v: VehicleSummary): boolean {
 }
 
 /**
- * The checks of the vehicle class: `open` a proposal differs from the class in effect and nobody
- * decided on it; `differs` the proposal differs from the weighing station's class (decided or not);
- * `corrected` a person set another class; `confirmed` a person kept the weighing station's.
+ * The checks of the vehicle class: `undecided` nobody decided on the class yet (neither kept nor
+ * set); `open` a proposal differs from the class in effect and nobody decided on it; `differs` the
+ * proposal differs from the weighing station's class (decided or not); `corrected` a person set
+ * another class; `confirmed` a person kept the weighing station's.
  */
-export type ClassCheck = 'open' | 'differs' | 'corrected' | 'confirmed';
+export type ClassCheck = 'undecided' | 'open' | 'differs' | 'corrected' | 'confirmed';
 
 function classCheckMatches(v: VehicleSummary, c: ClassCheck): boolean {
   switch (c) {
+    case 'undecided': return v.vehicle_class_set === null;
     case 'open': return v.vehicle_class_proposal_open;
     case 'differs': return v.vehicle_class_proposal !== null && v.vehicle_class_proposal !== v.vehicle_class;
     case 'corrected': return classCorrected(v);
@@ -146,7 +148,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Allowed values per fixed category, in display order. */
 export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][number][] } = {
   class: [...VEHICLE_CLASSES, 'none'],
-  classCheck: ['open', 'differs', 'corrected', 'confirmed'],
+  classCheck: ['undecided', 'open', 'differs', 'corrected', 'confirmed'],
   review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
   gt: ['match', 'mismatch', 'incorrect', 'missing', 'invalid'],

@@ -39,7 +39,8 @@ import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
 import { badDataReasons } from '../core/edit';
 import { BadDataDialog } from '../edit/bad-data-dialog';
-import { ClassPick, ClassSheet } from './class-sheet';
+import { ClassPick } from './class-picker';
+import { ClassSheet } from './class-sheet';
 import { CardInfo, STATUS_TONE, Tone } from './card-info';
 import { ReviewView } from './review-view';
 

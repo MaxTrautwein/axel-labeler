@@ -224,11 +224,12 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    chosen by hand), the reason and a copy of the proposal
    ([label-format.md §4.2](docs/label-format.md#42-vehicle-class)), and the export carries it. The
    list and the Table show the class in effect, with `*` if it was corrected and `?` while a
-   proposal is open (the tooltip tells which).
+   proposal is open (the tooltip tells which). On a phone, the **Class** tab decides on one
+   vehicle per tap (see 7).
 
    **Filters** in the vehicle list unfolds chips for the day (when there is more than one day
    folder; the rows then show their day too), the review status, label state, ground-truth
-   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (the class in effect: a person's decision, else `vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown), class check (**Proposal open**: a proposal differs from the class in effect and nobody decided on it yet; **Proposal ≠ DB**: it differs from the weighing station's class, decided or not; **Corrected**; **DB confirmed**)
+   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (the class in effect: a person's decision, else `vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown), class check (**Not decided**: nobody kept or set the class yet; **Proposal open**: a proposal differs from the class in effect and nobody decided on it yet; **Proposal ≠ DB**: it differs from the weighing station's class, decided or not; **Corrected**; **DB confirmed**)
    and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
    them. **Uncertain axle**, **Uncertain lift**: vehicles with a marked axle, badge **N uncertain**;
    with *Unreviewed* they find the OKs a new mark reset. **Not checked for uncertain**: reviewed,
@@ -242,7 +243,7 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    export skips them.
 5. **Scoped review (phone).** **Review** in the top bar opens a view made for a phone that works on a
    PC as well. It shows one vehicle at a time and offers two verdicts, one per side (or three). Its
-   start page has two tabs: **Review** and **Edit** (see 6).
+   start page has the tabs **Review**, **Edit** (see 6), **Class** (see 7) and **View** (see 9).
    - **Start.** Pick the scope, the vehicles and the gesture style.
      - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK*, *OK | SF prelabel + OK*,
        *Bad data | GT incorrect*, *Bad data | Not OK* and *Keep class | Accept proposal*.
@@ -380,7 +381,33 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      on to the next vehicle, with **Undo save** as for the other saves.
    - **Skips** are remembered per scope and per browser, apart from the review's: the queue takes
      the vehicles skipped in the other scope first and those skipped in this one last.
-7. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, source,
+7. **Phone class view.** The **Class** tab of the phone view (`/class`) decides on the vehicle
+   class, one vehicle at a time and one tap per vehicle. It is made for a phone and works on a PC
+   as well.
+   - **Start.** Choose the vehicles with the filter chips. By default it takes those nobody decided
+     on yet (**Not decided**); the choice is kept per browser, and **Reset to default** brings the
+     default back.
+   - **The card** shows the side view of the whole vehicle with its axles and the GT guide (no
+     close-ups), with **Aggregate | Selected frames** (`S`) as on the review card. Pinch zooms it,
+     one finger pans it, a double tap fits it again. The info line shows the class in effect and
+     a badge **Proposal …** for an open proposal.
+   - **The classes** are always on screen under the card (at the right on a phone on its side and
+     on a PC): the 8 settable classes, with the weighing station's tagged **DB**, and **Accept …**
+     for an open proposal. A tap saves the class and opens the next vehicle. The DB class keeps
+     the weighing station's class (*DB confirmed*); another one corrects it (*Corrected*).
+     *Confirm …* keeps a DB class that has no button (e.g. Sonstige), and **Remove decision** takes
+     a decision back. A tap counts only once the vehicle has been shown for a moment, so the second
+     tap of a double tap never decides on the next vehicle unseen.
+   - **Only the class decision is saved**, in the background, as with the review's verdicts. The
+     axles, the review and its comment stay as they are, and a better prelabel can still replace
+     the label file (see 1). **Undo** takes the last class back and returns to the vehicle;
+     **Back** and **Skip** go on without a decision.
+   - **The queue** is fixed when you start: a decided vehicle stays in it and **Back** reaches it.
+     The address holds the filter and the vehicle, so a reload carries on there. The vehicles you
+     skipped here come last (remembered per browser, apart from the review's and the edit's).
+   - **Label files.** Opening a vehicle creates its label file and imports its prelabel, as in the
+     review; the next vehicle is loaded ahead.
+8. **Table.** **Table** in the top bar lists all vehicles as rows (200 per page): day, id, source,
    class, weight, speed, labels, axles, the GT value and state, the GT mark, whether the prelabel
    uses the GT, review, comment, times and flags. Source, weight (kg) and speed (km/h) are
    `data_source_identifier`, `total_weight` and `speed` of `<uuid>.transform.json`. Click a column
@@ -399,7 +426,7 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      Afterwards only the vehicles the edit failed on stay selected.
    - **CSV** / **JSON** (export) downloads the selected rows (or, without a selection, the rows shown)
      with all columns, for other tools.
-8. **Viewer.** **Viewer** in the top bar (`/view`, on a phone too) shows vehicles without changing
+9. **Viewer.** **Viewer** in the top bar (`/view`, on a phone too) shows vehicles without changing
    anything: it never writes to the share, not even the label file and prelabel import that opening a
    vehicle in the labeling view does (the API's `GET /api/vehicles/<day>/<id>?readonly=true`). A
    vehicle never opened for labeling shows its prelabel (badge *Not opened yet*). Pick vehicles in
@@ -418,7 +445,7 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    its last settings in this browser (4× falls back to the largest size that fits). The address holds
    the vehicle, the frame and all these choices (and the list filters), so it can be shared or
    bookmarked. Colormap, colour scales and point sizes are those of **Settings**.
-9. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
+10. **Export.** **Export…** writes `EXPORT_DIR/<timestamp>/` containing:
    - `manifest.json`, listing the PCD path and label path of each exported aggregate and single frame
    - `labels/<day>/` with copies of the label files of all days (frames under `labels/<day>/<uuid>/`)
 
@@ -431,7 +458,7 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    (`vehicle_class`) and the vehicle's decision (`vehicle_class_review`, for its frames too). A
    decision on a vehicle you did not review for its axles is only exported with *Unreviewed*
    chosen as well.
-10. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
+11. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
     new PCD, prelabel and label folders, and carry the old results over with an export:
     1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
     2. Point the folders at the new ones. Keep `EXPORT_DIR`, or copy the export folder into the new
@@ -513,6 +540,17 @@ In the phone edit (**Edit**):
 | `Backspace` | undo the last save |
 | `S` | the side view with the aggregate's points or with the selected frames |
 | `F`, `Esc` | fit the views; cancel Add, or end the edit |
+
+In the phone class view (**Class**):
+
+| Key | Action |
+|---|---|
+| `1`–`8` | the classes in the order of the buttons (Pkw … Phantom): saves, then the next vehicle |
+| `Enter` | accept the open proposal |
+| `→` `←`, `PageDown` `PageUp` | skip, back |
+| `Ctrl+Z`, `Backspace` | undo the last class |
+| `S` | the side view with the aggregate's points or with the selected frames |
+| `F`, `Esc` | fit the view, end the class view |
 
 In the viewer (**Viewer**):
 

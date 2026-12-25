@@ -646,14 +646,16 @@ export abstract class CardSession<S extends SessionScope> {
   }
 
   /**
-   * Decide on the class of the open item (it writes only the decision), without moving on. `edit`
-   * as the API takes it; `text`: its name in the bar under the card. Undone as the verdicts are.
+   * Decide on the class of the open item (it writes only the decision); `next`: then move on to the
+   * next item. `edit` as the API takes it; `text`: its name in the bar under the card. Undone as the
+   * verdicts are.
    */
-  setClass(edit: VehicleClassEdit, text: string): void {
+  setClass(edit: VehicleClassEdit, text: string, next = false): void {
     const key = this.key();
     const cur = this.current();
     if (key === null || !cur) return;
     this.decideClass(key, cur, edit, text);
+    if (next) this.go(this.index() + 1);
   }
 
   private decideClass(key: string, cur: Ready, edit: VehicleClassEdit, text: string): void {

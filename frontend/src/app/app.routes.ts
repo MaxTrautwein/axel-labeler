@@ -30,5 +30,8 @@ export const routes: Routes = [
     path: 'edit/run', loadComponent: () => import('./edit/edit').then((m) => m.Edit),
     canActivate: [saveEdits], canDeactivate: [keepDraft],
   },
+  // the phone class view: decide the vehicle class, one tap per vehicle, loaded on demand
+  { path: 'class', loadComponent: () => import('./class/class-start').then((m) => m.ClassStart), canActivate: [saveEdits] },
+  { path: 'class/run', loadComponent: () => import('./class/class-run').then((m) => m.ClassRun), canActivate: [saveEdits] },
   { path: '**', redirectTo: '' },
 ];

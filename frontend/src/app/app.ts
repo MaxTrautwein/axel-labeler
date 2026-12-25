@@ -63,8 +63,8 @@ export class App {
   readonly onTable = computed(() => this.url().startsWith('/table'));
   readonly onViewer = computed(() => /^\/view(\/|\?|$)/.test(this.url()));
   private readonly phoneScreen = mediaSignal(PHONE_QUERY);
-  /** The phone screens (review, edit; the viewer on a phone): they have their own header instead of the top bar. */
-  readonly onPhone = computed(() => /^\/(review|edit)(\/|\?|$)/.test(this.url()) || (this.onViewer() && this.phoneScreen()));
+  /** The phone screens (review, edit, class; the viewer on a phone): they have their own header instead of the top bar. */
+  readonly onPhone = computed(() => /^\/(review|edit|class)(\/|\?|$)/.test(this.url()) || (this.onViewer() && this.phoneScreen()));
   /** Back to the open vehicle with the current list filter (the workspace reads the filter from the URL). */
   readonly labelingLink = computed(() => {
     const id = this.ed.id();

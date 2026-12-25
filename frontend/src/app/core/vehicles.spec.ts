@@ -102,12 +102,14 @@ describe('vehicle filter', () => {
     });
     const kept = vehicle('c', { vehicle_class: 'Lkw', vehicle_class_set: 'Lkw', vehicle_class_by: 'user', vehicle_class_proposal: 'Bus' });
     const phantom = vehicle('d', { vehicle_class: 'Pkw', vehicle_class_set: 'Phantom', vehicle_class_by: 'user' });
-    const all = [open, corrected, kept, phantom];
+    const plain = vehicle('e', { vehicle_class: 'Bus' });
+    const all = [open, corrected, kept, phantom, plain];
     const ids = (p: Partial<VehicleFilter>) => all.filter((v) => matches(v, f(p))).map((v) => v.id);
     expect(effectiveClass(corrected)).toBe('LkwAnh');
     expect(ids({ class: ['LkwAnh'] })).toEqual(['b']);
     expect(ids({ class: ['Lkw'] })).toEqual(['a', 'c']);
     expect(ids({ class: ['none'] })).toEqual(['d']); // Phantom counts as unknown
+    expect(ids({ classCheck: ['undecided'] })).toEqual(['a', 'e']);
     expect(ids({ classCheck: ['open'] })).toEqual(['a']);
     expect(ids({ classCheck: ['differs'] })).toEqual(['a', 'b', 'c']);
     expect(ids({ classCheck: ['corrected'] })).toEqual(['b', 'd']);

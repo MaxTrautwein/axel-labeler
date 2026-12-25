@@ -20,6 +20,7 @@ export const CATEGORY_LABEL: Record<FilterCategory, string> = {
 export const CHIPS: Record<string, Chip> = {
   ...Object.fromEntries(VEHICLE_CLASSES.map((c) => [`class:${c}`, { text: c, title: `Vehicle class ${c}` }])),
   'class:none': { text: 'Unknown', title: 'Phantom, Sonstige, or no vehicle class (unknown, or none in transform.json)' },
+  'classCheck:undecided': { text: 'Not decided', title: 'Nobody kept or set the class yet (a proposal may be open)' },
   'classCheck:open': { text: 'Proposal open', title: 'A class proposal differs from the class in effect, and nobody decided on it yet' },
   'classCheck:differs': { text: 'Proposal ≠ DB', title: "The class proposal differs from the weighing station's class (decided or not)" },
   'classCheck:corrected': { text: 'Corrected', title: "A person set another class than the weighing station's" },
