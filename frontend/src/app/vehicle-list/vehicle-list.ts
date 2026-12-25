@@ -8,7 +8,6 @@ import { SettingsStore } from '../core/settings';
 import { shortId } from '../core/keys';
 import {
   Badge,
-  CLASS_SHORT,
   EMPTY_FILTER,
   FilterCategory,
   GT_BADGE,
@@ -17,7 +16,10 @@ import {
   REVIEW_TEXT,
   VehicleFilter,
   VehicleStore,
-  classOf,
+  classCorrected,
+  classShort,
+  classTitle,
+  effectiveClass,
   uncertainText,
   uncertainTitle,
 } from '../core/vehicles';
@@ -292,7 +294,7 @@ export class VehicleList {
   title(v: VehicleSummary): string {
     const lines = [
       v.id,
-      `Class: ${v.vehicle_class ?? 'unknown'}`,
+      classTitle(v),
       `Review: ${v.review_status}`,
       `Labels: ${v.label_state} (${v.axle_count} axles, ${v.lift_axle_count} lift)`,
       `Ground truth: ${v.gt_state}`,
@@ -327,10 +329,14 @@ export class VehicleList {
     return s.review_status;
   }
 
-  /** Short class; empty if unknown (an unexpected value is shown as it is). */
+  /**
+   * Short class in effect; empty if unknown (an unexpected value is shown as it is). `*`: a person
+   * corrected it; `?`: a proposal is open (the tooltip says which).
+   */
   classText(v: VehicleSummary): string {
-    const c = classOf(v);
-    return c === 'none' ? (v.vehicle_class ?? '') : CLASS_SHORT[c];
+    const text = classShort(effectiveClass(v));
+    const mark = (classCorrected(v) ? '*' : '') + (v.vehicle_class_proposal_open ? '?' : '');
+    return text || mark ? text + mark : '';
   }
 
   axleText(s: VehicleSummary): string {

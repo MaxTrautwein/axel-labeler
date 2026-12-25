@@ -132,7 +132,7 @@
               </th>
               <td class="tnum">{{ v.day }}</td>
               <td>{{ v.data_source_identifier ?? '–' }}</td>
-              <td [attr.title]="v.vehicle_class">{{ r.cls }}</td>
+              <td [attr.title]="r.clsTitle">{{ r.cls }}</td>
               <td class="num">{{ r.weight }}</td>
               <td class="num">{{ r.speed }}</td>
               <td><span class="c-badge c-badge--{{ label.tone }}">{{ label.text }}</span></td>

@@ -334,6 +334,75 @@
       ],
       "title": "SingleFrame",
       "type": "object"
+    },
+    "VehicleClassReview": {
+      "additionalProperties": false,
+      "description": "A person's decision on the vehicle class (it may confirm the weighing station's).",
+      "properties": {
+        "vehicle_class": {
+          "description": "The class of the vehicle: one of the settable classes, or `original` verbatim (the person confirmed the weighing station's class).",
+          "title": "Vehicle Class",
+          "type": "string"
+        },
+        "original": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`vehicle_class` of `<vehicle_id>.transform.json` when the decision was made, verbatim; null if there was none.",
+          "title": "Original"
+        },
+        "by": {
+          "description": "'prelabeler': a person accepted the proposal (`proposal`); 'user': a person chose the class.",
+          "enum": [
+            "prelabeler",
+            "user"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "description": "The proposal's reason ('prelabeler'), else the person's, if any.",
+          "title": "Reason",
+          "type": "string"
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object",
+              "$ref": "axel-vehicle-class.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Verbatim copy of the proposal file (axel-vehicle-class format) there was when the decision was made; null if there was none.",
+          "title": "Proposal"
+        },
+        "at": {
+          "description": "When the decision was made.",
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vehicle_class",
+        "original",
+        "by",
+        "reason",
+        "proposal",
+        "at"
+      ],
+      "title": "VehicleClassReview",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -397,6 +466,18 @@
       "default": null,
       "description": "Set if the ground truth is marked incorrect; aggregates only (it applies to the vehicle's single frames too), always null for a single frame."
     },
+    "vehicle_class_review": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VehicleClassReview"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set if a person decided on the vehicle class; aggregates only (it applies to the vehicle's single frames too), always null for a single frame. The class of the vehicle is `vehicle_class_review.vehicle_class`, else `frame.transform.vehicle_class`."
+    },
     "prelabel": {
       "anyOf": [
         {
@@ -458,6 +539,7 @@
     "frame",
     "ground_truth",
     "ground_truth_incorrect",
+    "vehicle_class_review",
     "prelabel",
     "axles",
     "review",

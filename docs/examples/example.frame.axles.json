@@ -34,6 +34,7 @@
     "weighing_data_id": 4711
   },
   "ground_truth_incorrect": null,
+  "vehicle_class_review": null,
   "prelabel": null,
   "axles": [
     {

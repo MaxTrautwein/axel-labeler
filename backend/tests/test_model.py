@@ -10,6 +10,7 @@ from axel_labler.model import (
     LabelAxle,
     LabelDoc,
     PrelabelDoc,
+    VehicleClassDoc,
     json_schemas,
 )
 
@@ -34,6 +35,7 @@ def test_schema_files_in_sync():
         ("example.frame.axles.json", LabelDoc),
         ("example.prelabel.json", PrelabelDoc),
         ("example.manifest.json", ExportManifest),
+        ("example.vehicle-class.json", VehicleClassDoc),
     ],
 )
 def test_examples_validate(name, model):
@@ -43,6 +45,7 @@ def test_examples_validate(name, model):
 def test_example_label_embeds_valid_prelabel():
     doc = LabelDoc.model_validate_json((EXAMPLES / "example.axles.json").read_bytes())
     PrelabelDoc.model_validate(doc.prelabel.document)
+    VehicleClassDoc.model_validate(doc.vehicle_class_review.proposal)
 
 
 def test_axle_rounding_and_validation():

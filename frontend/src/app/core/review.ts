@@ -8,6 +8,7 @@ import { shortId } from './keys';
 import {
   AxelLabels,
   AxelPrelabel,
+  AxelVehicleClass,
   FrameSet,
   LabelAxle,
   LabelEdit,
@@ -15,23 +16,38 @@ import {
   PrelabelSource,
   REVIEW_STATUS_TEXT,
   ReviewStatus,
+  VehicleClassEdit,
+  VehicleClassReview,
   VehicleResponse,
   VehicleSummary,
   prelabelSourceOf,
 } from './models';
 import { Notify } from './notify';
-import { EMPTY_FILTER, REVIEW_ICON, VehicleFilter, VehicleStore, filterFromParams, filterToParams } from './vehicles';
+import {
+  EMPTY_FILTER, REVIEW_ICON, VehicleFilter, VehicleStore, classShort, effectiveClass, filterFromParams, filterToParams,
+} from './vehicles';
 
 export type ReviewEdit = LabelEdit['review'];
 
 /**
  * A verdict sets a review status, or (`gt_incorrect`) marks the vehicle's ground truth incorrect:
- * labels of a prelabel that depends on the GT become Not OK then, other statuses stay.
+ * labels of a prelabel that depends on the GT become Not OK then, other statuses stay. The class
+ * verdicts decide on the vehicle class and change nothing else (not the review, not the comment):
+ * `class_keep` keeps the class in effect, `class_accept` accepts the open proposal.
  */
-export type Verdict = ReviewStatus | 'gt_incorrect';
-export const VERDICT_TEXT: Record<Verdict, string> = { ...REVIEW_STATUS_TEXT, gt_incorrect: 'GT incorrect' };
+export type Verdict = ReviewStatus | 'gt_incorrect' | ClassVerdict;
+export type ClassVerdict = 'class_keep' | 'class_accept';
+export const VERDICT_TEXT: Record<Verdict, string> = {
+  ...REVIEW_STATUS_TEXT, gt_incorrect: 'GT incorrect', class_keep: 'Keep class', class_accept: 'Accept proposal',
+};
 export const VERDICTS = Object.keys(VERDICT_TEXT) as Verdict[];
-export const VERDICT_ICON: Record<Verdict, IconName> = { ...REVIEW_ICON, gt_incorrect: 'alert-circle' };
+export const VERDICT_ICON: Record<Verdict, IconName> = {
+  ...REVIEW_ICON, gt_incorrect: 'alert-circle', class_keep: 'x', class_accept: 'check',
+};
+
+export function isClassVerdict(v: Verdict): v is ClassVerdict {
+  return v === 'class_keep' || v === 'class_accept';
+}
 
 /**
  * What a verdict does: its `status` (see Verdict), and add a preset comment (empty: none).
@@ -91,6 +107,12 @@ export const BUILTIN_SCOPES: readonly Scope[] = [
     id: 'bad-notok-skip', left: act('bad_data'), right: act('not_ok'), builtin: true,
     filter: { ...EMPTY_FILTER, review: ['unreviewed'], gt: ['match'] },
   },
+  {
+    // the vehicle class: keep the class in effect, or accept the proposal; by default the vehicles
+    // with an open proposal, whatever their review (another class: tap the class on the card)
+    id: 'class-keep-accept', left: act('class_keep'), right: act('class_accept'), builtin: true,
+    filter: { ...EMPTY_FILTER, classCheck: ['open'] },
+  },
 ];
 
 /** `OK`, `Bad data: smeared`, `GT incorrect`, `SF prelabel + OK`. */
@@ -126,6 +148,8 @@ export function showsSelectedPrelabel(s: Scope): boolean {
  * preset comment the comment stays.
  */
 export function applyAction(r: ReviewEdit, a: ReviewAction, dependsOnGt = false): ReviewEdit {
+  // a class verdict's comment is the reason of the decision, not part of the review
+  if (isClassVerdict(a.status)) return r;
   const add = a.comment.trim();
   const cur = r.comment.trim();
   const comment = !add || cur.includes(add) ? r.comment : cur ? `${cur}; ${add}` : add;
@@ -338,6 +362,8 @@ export interface Ready {
   stale: boolean;
   summary: VehicleSummary | null;
   selected: AxelPrelabel | null;
+  /** The vehicle's class proposal file (when it was read). */
+  proposal: AxelVehicleClass | null;
 }
 
 /** The points of a loaded vehicle: the aggregate's and those of its `selected_frames.pcd`. */
@@ -395,6 +421,11 @@ interface UndoEntry {
   swap: { axles: LabelAxle[]; source: PrelabelSource | null } | null;
   /** The decision writes edited axles: those before it (for its undo) and its own. Null: none. */
   axles: { before: LabelAxle[]; after: LabelAxle[] } | null;
+  /**
+   * A class decision (it writes nothing else): its edit, and the decision before it, which its undo
+   * puts back. Null: none.
+   */
+  cls: { edit: VehicleClassEdit; before: VehicleClassReview | null } | null;
   /** Its save failed: there is nothing to undo. */
   failed: boolean;
 }
@@ -412,6 +443,26 @@ export function sameAxles(a: readonly LabelAxle[], b: readonly LabelAxle[]): boo
         .map((x) => [x.type, x.y, x.z, x.radius, x.x_min, x.x_max, x.prelabel_index ?? null, !!x.uncertain_axle, !!x.uncertain_lift]),
     );
   return key(a) === key(b);
+}
+
+/**
+ * The class decision of a class verdict on an item, and its name in the bar: keep the class in effect
+ * (its comment is the reason), accept the open proposal. Null: not a class verdict, or it cannot be
+ * given (no class in effect; no open proposal).
+ */
+export function classEditOf(cur: Ready, action: ReviewAction): { edit: VehicleClassEdit; text: string } | null {
+  const s = cur.summary;
+  if (!s || cur.doc.single_frame) return null;
+  if (action.status === 'class_keep') {
+    const c = effectiveClass(s);
+    return c === null ? null : { edit: { vehicle_class: c, reason: action.comment.trim() }, text: `Keep ${classShort(c)}` };
+  }
+  if (action.status === 'class_accept') {
+    const p = cur.proposal?.vehicle_class ?? null;
+    if (p === null || !s.vehicle_class_proposal_open || p !== s.vehicle_class_proposal) return null;
+    return { edit: { vehicle_class: p, accept_proposal: true }, text: `Accept ${classShort(p)}` };
+  }
+  return null;
 }
 
 /** What a card session works for: a review scope, an edit scope. */
@@ -583,10 +634,39 @@ export abstract class CardSession<S extends SessionScope> {
     this.drop(k);
   }
 
-  /** The action can be taken on the open item (one with the SF prelabel needs the SF prelabel). */
+  /**
+   * The action can be taken on the open item (one with the SF prelabel needs the SF prelabel;
+   * accepting the class proposal an open one; keeping the class a known class).
+   */
   canDecide(action: ReviewAction): boolean {
     const cur = this.current();
-    return cur !== null && (!action.selectedPrelabel || cur.selected !== null);
+    if (cur === null) return false;
+    if (isClassVerdict(action.status)) return classEditOf(cur, action) !== null;
+    return !action.selectedPrelabel || cur.selected !== null;
+  }
+
+  /**
+   * Decide on the class of the open item (it writes only the decision), without moving on. `edit`
+   * as the API takes it; `text`: its name in the bar under the card. Undone as the verdicts are.
+   */
+  setClass(edit: VehicleClassEdit, text: string): void {
+    const key = this.key();
+    const cur = this.current();
+    if (key === null || !cur) return;
+    this.decideClass(key, cur, edit, text);
+  }
+
+  private decideClass(key: string, cur: Ready, edit: VehicleClassEdit, text: string): void {
+    const before = reviewOf(cur.doc);
+    const entry: UndoEntry = {
+      key, text, before, after: before, gtMark: false, markAdded: false, checkedBefore: !!cur.doc.uncertain_checked_at,
+      swap: null, axles: null, cls: { edit, before: cur.doc.vehicle_class_review ?? null }, failed: false,
+    };
+    this.undos.update((u) => [...u, entry]);
+    const scope = this.scope();
+    if (scope) this.setSkip(scope.id, key, 0);
+    this.last.set({ key, text, undo: false, state: 'saving' });
+    this.write(key, before, entry, false);
   }
 
   /**
@@ -598,6 +678,12 @@ export abstract class CardSession<S extends SessionScope> {
     const cur = this.current();
     const scope = this.scope();
     if (key === null || !cur || !scope || !this.canDecide(action)) return;
+    const cls = classEditOf(cur, action);
+    if (cls) {
+      this.decideClass(key, cur, cls.edit, cls.text);
+      this.go(this.index() + 1);
+      return;
+    }
     const before = reviewOf(cur.doc);
     const after = applyAction(before, action, prelabelDependsOnGt(cur.doc));
     const swap = action.selectedPrelabel ? { axles: cur.doc.axles, source: prelabelSourceOf(cur.doc) } : null;
@@ -605,7 +691,9 @@ export abstract class CardSession<S extends SessionScope> {
     const gtMark = action.status === 'gt_incorrect';
     const markAdded = gtMark && !cur.doc.ground_truth_incorrect;
     const checkedBefore = !!cur.doc.uncertain_checked_at;
-    const entry: UndoEntry = { key, text, before, after, gtMark, markAdded, checkedBefore, swap, axles: edit, failed: false };
+    const entry: UndoEntry = {
+      key, text, before, after, gtMark, markAdded, checkedBefore, swap, axles: edit, cls: null, failed: false,
+    };
     this.show(key, after, markAdded ? 'add' : null, edit?.after ?? null, true);
     this.undos.update((u) => [...u, entry]);
     // decided in this scope: no longer a skip here
@@ -687,7 +775,7 @@ export abstract class CardSession<S extends SessionScope> {
   private take(key: string, v: WithEtag<VehicleResponse>): Ready {
     const r: Ready = {
       kind: 'ready', doc: v.body.doc, etag: v.etag, stale: v.body.stale, summary: v.body.summary,
-      selected: v.body.selected_prelabel ?? null,
+      selected: v.body.selected_prelabel ?? null, proposal: v.body.vehicle_class_proposal ?? null,
     };
     this.setItem(key, r);
     this.onDisk.set(key, v.body.doc);
@@ -749,6 +837,11 @@ export abstract class CardSession<S extends SessionScope> {
       }
       try {
         const cur = await this.loaded(key);
+        if (entry.cls) {
+          await this.writeClass(key, cur, entry.cls, undo);
+          if (gen === this.generation) this.settle(key, undo, 'saved');
+          return;
+        }
         let axles = cur.doc.axles;
         let etag = cur.etag;
         let disk = this.onDisk.get(key) ?? cur.doc;
@@ -786,7 +879,9 @@ export abstract class CardSession<S extends SessionScope> {
         const doc = later
           ? { ...r.body.doc, review: shown.doc.review, axles: shown.doc.axles, uncertain_checked_at: shown.doc.uncertain_checked_at }
           : r.body.doc;
-        this.setItem(key, { kind: 'ready', doc, etag: r.etag, stale: cur.stale, summary: r.body.summary, selected: cur.selected });
+        this.setItem(key, {
+          kind: 'ready', doc, etag: r.etag, stale: cur.stale, summary: r.body.summary, selected: cur.selected, proposal: cur.proposal,
+        });
         this.vehicles.publish(r.body);
         this.wrote.add(key);
         if (gen === this.generation) this.settle(key, undo, 'saved');
@@ -812,6 +907,23 @@ export abstract class CardSession<S extends SessionScope> {
         if (n > 0) this.queued.set(key, n);
         else this.queued.delete(key);
       });
+  }
+
+  /**
+   * Write a class decision (its undo: the one before, or none). Only the decision changes on disk;
+   * the item keeps showing the review and axles of writes queued after it.
+   */
+  private async writeClass(key: string, cur: Ready, cls: NonNullable<UndoEntry['cls']>, undo: boolean): Promise<void> {
+    const edit: VehicleClassEdit = undo ? (cls.before ? { restore: cls.before } : { vehicle_class: null }) : cls.edit;
+    const r = await this.api.setVehicleClass(key, edit, cur.etag);
+    this.onDisk.set(key, r.body.doc);
+    const shown = this.items().get(key);
+    const doc = shown?.kind === 'ready'
+      ? { ...r.body.doc, review: shown.doc.review, axles: shown.doc.axles, uncertain_checked_at: shown.doc.uncertain_checked_at }
+      : r.body.doc;
+    this.setItem(key, { ...cur, doc, etag: r.etag, summary: r.body.summary });
+    this.vehicles.publish(r.body);
+    this.wrote.add(key);
   }
 
   /** The item with its latest ETag (read again if it was dropped). */

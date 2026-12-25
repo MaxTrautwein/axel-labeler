@@ -55,15 +55,72 @@ export type VehicleClass = (typeof VEHICLE_CLASSES)[number] | 'none';
 /** Filter values of the classes that became `none` (in saved filters and old URLs). */
 const MERGED_CLASSES = ['Phantom', 'Sonstige'];
 
+/** The classes a person can set (as `VehicleClassName` of the backend); Phantom counts as `none`. */
+export const SETTABLE_CLASSES = [...VEHICLE_CLASSES, 'Phantom'] as const;
+export type SettableClass = (typeof SETTABLE_CLASSES)[number];
+
 /** Short form for the list and the chips. */
 export const CLASS_SHORT: Record<VehicleClass, string> = {
   Pkw: 'Pkw', PkwAnh: 'Pkw+A', Lieferwagen: 'Liefer', Lkw: 'Lkw', LkwAnh: 'Lkw+A',
   Sattelkraftfahrzeuge: 'Sattel', Bus: 'Bus', none: '–',
 };
 
-export function classOf(v: VehicleSummary): VehicleClass {
-  const c = v.vehicle_class;
+/** The class of the vehicle: the one a person set, else the weighing station's (verbatim, null if unknown). */
+export function effectiveClass(v: Pick<VehicleSummary, 'vehicle_class' | 'vehicle_class_set'>): string | null {
+  return v.vehicle_class_set ?? v.vehicle_class;
+}
+
+/** The filter class of a class name (`none` for no class, Phantom, Sonstige and other names). */
+export function classOfName(c: string | null): VehicleClass {
   return c !== null && (VEHICLE_CLASSES as readonly string[]).includes(c) ? (c as VehicleClass) : 'none';
+}
+
+/** The filter class of the vehicle (of its class in effect). */
+export function classOf(v: VehicleSummary): VehicleClass {
+  return classOfName(effectiveClass(v));
+}
+
+/** Short form of a class name for the list and the cards (other names verbatim, '' for none). */
+export function classShort(c: string | null): string {
+  const f = classOfName(c);
+  return f === 'none' ? (c ?? '') : CLASS_SHORT[f];
+}
+
+/** A person set a class other than the weighing station's. */
+export function classCorrected(v: VehicleSummary): boolean {
+  return v.vehicle_class_set !== null && v.vehicle_class_set !== v.vehicle_class;
+}
+
+/**
+ * The checks of the vehicle class: `open` a proposal differs from the class in effect and nobody
+ * decided on it; `differs` the proposal differs from the weighing station's class (decided or not);
+ * `corrected` a person set another class; `confirmed` a person kept the weighing station's.
+ */
+export type ClassCheck = 'open' | 'differs' | 'corrected' | 'confirmed';
+
+function classCheckMatches(v: VehicleSummary, c: ClassCheck): boolean {
+  switch (c) {
+    case 'open': return v.vehicle_class_proposal_open;
+    case 'differs': return v.vehicle_class_proposal !== null && v.vehicle_class_proposal !== v.vehicle_class;
+    case 'corrected': return classCorrected(v);
+    case 'confirmed': return v.vehicle_class_set !== null && v.vehicle_class_set === v.vehicle_class;
+  }
+}
+
+/** `Lkw+A (Lkw in the DB, set by accepting the proposal: “…”)`, for a tooltip. */
+export function classTitle(v: VehicleSummary): string {
+  const parts = [`Class: ${effectiveClass(v) ?? 'unknown'}`];
+  if (v.vehicle_class_set !== null) {
+    const how = v.vehicle_class_by === 'prelabeler' ? 'the accepted proposal' : 'a person';
+    const kept = v.vehicle_class_set === v.vehicle_class;
+    parts.push(kept ? `weighing station's, confirmed by ${how}` : `weighing station: ${v.vehicle_class ?? 'none'}, set by ${how}`);
+    if (v.vehicle_class_reason) parts.push(`“${v.vehicle_class_reason}”`);
+  }
+  if (v.vehicle_class_proposal_open) {
+    const why = v.vehicle_class_proposal_reason ? ` (“${v.vehicle_class_proposal_reason}”)` : '';
+    parts.push(`open proposal: ${v.vehicle_class_proposal}${why}`);
+  }
+  return parts.join('; ');
 }
 
 /** Chip filters: values within a category are OR-ed, categories are AND-ed; empty = all. */
@@ -72,6 +129,8 @@ export interface VehicleFilter {
   /** Day folders `YYYY-MM-DD` (URL parameter `days`: not `day`, which is the route's). */
   days: string[];
   class: VehicleClass[];
+  /** URL parameter `classCheck`. */
+  classCheck: ClassCheck[];
   review: ReviewStatus[];
   label: LabelState[];
   gt: GtFilter[];
@@ -87,6 +146,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Allowed values per fixed category, in display order. */
 export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][number][] } = {
   class: [...VEHICLE_CLASSES, 'none'],
+  classCheck: ['open', 'differs', 'corrected', 'confirmed'],
   review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
   gt: ['match', 'mismatch', 'incorrect', 'missing', 'invalid'],
@@ -95,7 +155,9 @@ export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][n
 
 export const FILTER_CATEGORIES: FilterCategory[] = ['days', ...(Object.keys(FILTER_OPTIONS) as FixedCategory[])];
 
-export const EMPTY_FILTER: VehicleFilter = { search: '', days: [], class: [], review: [], label: [], gt: [], flag: [] };
+export const EMPTY_FILTER: VehicleFilter = {
+  search: '', days: [], class: [], classCheck: [], review: [], label: [], gt: [], flag: [],
+};
 
 function gtMatches(v: VehicleSummary, g: GtFilter): boolean {
   if (g === 'mismatch') return v.gt_state === 'count_mismatch' || v.gt_state === 'gap_mismatch';
@@ -144,6 +206,7 @@ export function matches(v: VehicleSummary, f: VehicleFilter): boolean {
   if (f.search && !v.id.toLowerCase().includes(f.search.toLowerCase())) return false;
   if (f.days.length && !f.days.includes(v.day)) return false;
   if (f.class.length && !f.class.includes(classOf(v))) return false;
+  if (f.classCheck.length && !f.classCheck.some((c) => classCheckMatches(v, c))) return false;
   if (f.review.length && !f.review.includes(v.review_status)) return false;
   if (f.label.length && !f.label.includes(v.label_state)) return false;
   if (f.gt.length && !f.gt.some((g) => gtMatches(v, g))) return false;
@@ -164,8 +227,8 @@ export function filterFromParams(get: (key: string) => string | null): VehicleFi
     return [...new Set(values)] as VehicleFilter[C];
   };
   return {
-    search: get('search') ?? '', days: pick('days'), class: pick('class'), review: pick('review'), label: pick('label'),
-    gt: pick('gt'), flag: pick('flag'),
+    search: get('search') ?? '', days: pick('days'), class: pick('class'), classCheck: pick('classCheck'),
+    review: pick('review'), label: pick('label'), gt: pick('gt'), flag: pick('flag'),
   };
 }
 

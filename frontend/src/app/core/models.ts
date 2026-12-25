@@ -5,11 +5,16 @@ import type {
   LabelAxle,
   PrelabelAxle,
   Review,
+  VehicleClassReview,
 } from './generated/axel-labels.v1.schema';
 import type { AxelLabelsExport } from './generated/axel-labels-export.v2.schema';
 import type { AxelPrelabel } from './generated/axel-prelabel.v1.schema';
+import type { AxelVehicleClass } from './generated/axel-vehicle-class.v1.schema';
 
-export type { AxelLabels, AxelLabelsExport, AxelPrelabel, GroundTruth, LabelAxle, PrelabelAxle, Review };
+export type {
+  AxelLabels, AxelLabelsExport, AxelPrelabel, AxelVehicleClass, GroundTruth, LabelAxle, PrelabelAxle, Review,
+  VehicleClassReview,
+};
 
 export type AxleType = LabelAxle['type'];
 export type ReviewStatus = Review['status'];
@@ -82,6 +87,18 @@ export interface VehicleSummary {
   total_weight: number | null;
   speed: number | null;
   data_source_identifier: string | null;
+  /**
+   * The vehicle's class decision (a frame has its aggregate's): the class a person set, where it came
+   * from, the reason. The class of the vehicle is `vehicle_class_set`, else `vehicle_class`.
+   */
+  vehicle_class_set: string | null;
+  vehicle_class_by: GtMarkBy | null;
+  vehicle_class_reason: string;
+  /** The class of the vehicle's proposal file (`<uuid>.vehicle-class.json`), and its reason. */
+  vehicle_class_proposal: string | null;
+  vehicle_class_proposal_reason: string;
+  /** The proposal differs from the class in effect, and nobody decided on it yet. */
+  vehicle_class_proposal_open: boolean;
   /** The vehicle's GT mark (a frame has its aggregate's), and the reason given with it. */
   gt_incorrect: GtMarkBy | null;
   gt_incorrect_reason: string;
@@ -104,6 +121,8 @@ export interface VehicleResponse {
   warnings: string[];
   /** Aggregate only: the prelabel of `<id>/selected_frames.pcd`, for comparison (never imported). */
   selected_prelabel: AxelPrelabel | null;
+  /** The vehicle's class proposal (`<uuid>.vehicle-class.json`, read when opened). */
+  vehicle_class_proposal: AxelVehicleClass | null;
   /**
    * The axles are those of a label file. False: there is none yet, or a read-only open imported the
    * prelabel in memory only (the axles are then the prelabel's).
@@ -124,6 +143,18 @@ export interface LabelEdit {
   ground_truth_incorrect?: boolean | null;
   /** true: the axles were checked for uncertain ones (stamped once); false: remove the stamp; absent/null: keep it. */
   uncertain_checked?: boolean | null;
+}
+
+/**
+ * A person's decision on the vehicle class (aggregates only): `vehicle_class` (null removes the
+ * decision); `accept_proposal`: accept the current proposal, which must propose that class (409
+ * otherwise); `restore`: undo, write this decision back as it was.
+ */
+export interface VehicleClassEdit {
+  vehicle_class?: string | null;
+  accept_proposal?: boolean;
+  reason?: string;
+  restore?: VehicleClassReview | null;
 }
 
 /** The two uncertainty marks of an axle. */

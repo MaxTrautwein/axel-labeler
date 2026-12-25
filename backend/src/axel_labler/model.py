@@ -4,12 +4,13 @@ The JSON Schemas in docs/schema/ are generated from these models (`axel-labler s
 """
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 LABEL_FORMAT = "axel-labels"
 PRELABEL_FORMAT = "axel-prelabel"
+VEHICLE_CLASS_FORMAT = "axel-vehicle-class"
 EXPORT_FORMAT = "axel-labels-export"
 FORMAT_VERSION = 1
 EXPORT_FORMAT_VERSION = 2
@@ -20,6 +21,12 @@ LabelState = Literal["none", "prelabel_available", "prelabeled", "edited"]
 # "incorrect": the ground truth is marked incorrect (by the prelabeler or a person)
 GtState = Literal["missing", "invalid", "count_mismatch", "gap_mismatch", "match", "incorrect"]
 GtMarkBy = Literal["prelabeler", "user"]
+# the vehicle classes a person (or a proposal) can set; the weighing station also knows others
+# (e.g. "Sonstige"), which a person can only confirm as they are
+VehicleClassName = Literal[
+    "Pkw", "PkwAnh", "Lieferwagen", "Lkw", "LkwAnh", "Sattelkraftfahrzeuge", "Bus", "Phantom"
+]
+VEHICLE_CLASSES: tuple[str, ...] = get_args(VehicleClassName)
 
 
 def _round4(value: float) -> float:
@@ -170,6 +177,28 @@ class PrelabelDoc(Strict):
         return self
 
 
+# --- vehicle-class proposal (written by a prelabeler) ----------------------------------------
+
+
+class VehicleClassDoc(Strict):
+    """One proposal file `<day>/<vehicle_id>.vehicle-class.json` next to the prelabels: a tool's
+    proposal for the vehicle class. It only suggests; a person accepts it or not."""
+
+    model_config = ConfigDict(title="AxelVehicleClass")
+
+    format: Literal["axel-vehicle-class"] = VEHICLE_CLASS_FORMAT
+    format_version: Literal[1] = FORMAT_VERSION
+    vehicle_id: str
+    tool: PrelabelTool
+    created_at: datetime
+    vehicle_class: VehicleClassName = Field(description="The proposed class.")
+    reason: str = Field(default="", description="Short free text, shown in the labeler.")
+    score: Finite | None = Field(default=None, description="Tool-specific confidence score.")
+    tool_meta: dict[str, Any] = Field(
+        default_factory=dict, description="Free-form tool data (fit parameters, debug values)."
+    )
+
+
 # --- label file (owned by the labeler) ---------------------------------------------------------
 
 
@@ -263,6 +292,45 @@ class Review(Strict):
     reviewed_at: datetime | None = None
 
 
+class VehicleClassReview(Strict):
+    """A person's decision on the vehicle class (it may confirm the weighing station's)."""
+
+    vehicle_class: str = Field(
+        description="The class of the vehicle: one of the settable classes, or `original` "
+        "verbatim (the person confirmed the weighing station's class).",
+    )
+    original: str | None = Field(
+        description="`vehicle_class` of `<vehicle_id>.transform.json` when the decision was made, "
+        "verbatim; null if there was none."
+    )
+    by: GtMarkBy = Field(
+        description="'prelabeler': a person accepted the proposal (`proposal`); 'user': a person "
+        "chose the class."
+    )
+    reason: str = Field(
+        default="", description="The proposal's reason ('prelabeler'), else the person's, if any."
+    )
+    proposal: dict[str, Any] | None = Field(
+        default=None,
+        description="Verbatim copy of the proposal file (axel-vehicle-class format) there was "
+        "when the decision was made; null if there was none.",
+    )
+    at: datetime = Field(description="When the decision was made.")
+
+    @model_validator(mode="after")
+    def _valid(self) -> "VehicleClassReview":
+        if self.vehicle_class not in VEHICLE_CLASSES and self.vehicle_class != self.original:
+            names = ", ".join(VEHICLE_CLASSES)
+            raise ValueError(
+                f"vehicle_class {self.vehicle_class!r} is neither one of {names} nor the original"
+            )
+        if self.by == "prelabeler":
+            proposed = (self.proposal or {}).get("vehicle_class")
+            if proposed != self.vehicle_class:
+                raise ValueError("by 'prelabeler' needs a proposal of the same vehicle_class")
+        return self
+
+
 class LabelDoc(Strict):
     """One label file `<day>/<vehicle_id>.axles.json` (aggregate) or
     `<day>/<vehicle_id>/frame_<n>.axles.json` (single frame)."""
@@ -287,6 +355,12 @@ class LabelDoc(Strict):
         description="Set if the ground truth is marked incorrect; aggregates only (it applies "
         "to the vehicle's single frames too), always null for a single frame.",
     )
+    vehicle_class_review: VehicleClassReview | None = Field(
+        default=None,
+        description="Set if a person decided on the vehicle class; aggregates only (it applies "
+        "to the vehicle's single frames too), always null for a single frame. The class of the "
+        "vehicle is `vehicle_class_review.vehicle_class`, else `frame.transform.vehicle_class`.",
+    )
     prelabel: PrelabelRef | None = Field(
         default=None, description="Unchanged reference copy of the imported prelabel."
     )
@@ -308,6 +382,8 @@ class LabelDoc(Strict):
         self.axles = sort_axles(self.axles)
         if self.single_frame is not None and self.ground_truth_incorrect is not None:
             raise ValueError("ground_truth_incorrect is set on the aggregate, not a single frame")
+        if self.single_frame is not None and self.vehicle_class_review is not None:
+            raise ValueError("vehicle_class_review is set on the aggregate, not a single frame")
         return self
 
 
@@ -331,6 +407,25 @@ class LabelEdit(Strict):
         default=None,
         description="true: the axles were checked for uncertain axles (sets "
         "`uncertain_checked_at` unless it is set); false: remove the stamp; null: keep it.",
+    )
+
+
+class VehicleClassEdit(Strict):
+    """A person's decision on the vehicle class (aggregates only)."""
+
+    vehicle_class: str | None = Field(
+        default=None,
+        description="The class: one of the settable classes, or the weighing station's verbatim "
+        "(keep it); null: remove the decision.",
+    )
+    accept_proposal: bool = Field(
+        default=False,
+        description="Accept the current proposal, which must propose `vehicle_class` (else 409).",
+    )
+    reason: str = Field(default="", description="The person's reason (not with accept_proposal).")
+    restore: VehicleClassReview | None = Field(
+        default=None,
+        description="Undo: write this decision back as it was (the other fields are ignored).",
     )
 
 
@@ -368,6 +463,16 @@ class VehicleSummary(BaseModel):
     total_weight: float | None = None
     speed: float | None = None
     data_source_identifier: str | None = None
+    # the vehicle's class decision (a frame has its aggregate's): the class, who it came from and
+    # the reason; the class of the vehicle is `vehicle_class_set`, else `vehicle_class`
+    vehicle_class_set: str | None = None
+    vehicle_class_by: GtMarkBy | None = None
+    vehicle_class_reason: str = ""
+    # the class of the vehicle's proposal file, and the reason given with it
+    vehicle_class_proposal: str | None = None
+    vehicle_class_proposal_reason: str = ""
+    # the proposal differs from the class in effect, and nobody decided on it yet
+    vehicle_class_proposal_open: bool = False
     # the vehicle's GT mark (a frame has its aggregate's), and the reason given with it
     gt_incorrect: GtMarkBy | None = None
     gt_incorrect_reason: str = ""
@@ -452,6 +557,17 @@ class ExportItem(Strict):
     axle_count: int
     lift_axle_count: int
     reviewed_at: datetime | None
+    vehicle_class: str | None = Field(
+        default=None,
+        description="`vehicle_class` of the vehicle's `<vehicle_id>.transform.json` (the weighing "
+        "station's), verbatim; null if unknown.",
+    )
+    vehicle_class_review: VehicleClassReview | None = Field(
+        default=None,
+        description="`vehicle_class_review` of the vehicle's (aggregate's) label file, for its "
+        "single frames too; null if nobody decided on the class. The class of the vehicle is "
+        "`vehicle_class_review.vehicle_class`, else `vehicle_class`.",
+    )
 
 
 class ExportSkipped(Strict):
@@ -517,6 +633,7 @@ SCHEMA_FILES: dict[str, type[BaseModel]] = {
     "axel-labels.v1.schema.json": LabelDoc,
     "axel-prelabel.v1.schema.json": PrelabelDoc,
     "axel-labels-export.v2.schema.json": ExportManifest,
+    "axel-vehicle-class.v1.schema.json": VehicleClassDoc,
 }
 
 
@@ -529,4 +646,8 @@ def json_schemas() -> dict[str, dict[str, Any]]:
     # The verbatim prelabel copy is described by the prelabel schema file.
     document = out["axel-labels.v1.schema.json"]["$defs"]["PrelabelRef"]["properties"]["document"]
     document["$ref"] = "axel-prelabel.v1.schema.json"
+    # ... and the verbatim class proposal by the class proposal schema file
+    for name in ("axel-labels.v1.schema.json", "axel-labels-export.v2.schema.json"):
+        review = out[name]["$defs"]["VehicleClassReview"]["properties"]["proposal"]
+        review["anyOf"][0]["$ref"] = "axel-vehicle-class.v1.schema.json"
     return out

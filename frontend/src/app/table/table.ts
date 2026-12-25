@@ -18,7 +18,8 @@ import {
   bulkPreview,
 } from '../core/table';
 import {
-  Badge, CLASS_SHORT, FILTER_CATEGORIES, GT_BADGE, LABEL_BADGE, REVIEW_ICON, classOf, uncertainText, uncertainTitle,
+  Badge, FILTER_CATEGORIES, GT_BADGE, LABEL_BADGE, REVIEW_ICON, classCorrected, classShort, classTitle, effectiveClass,
+  uncertainText, uncertainTitle,
 } from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
 
@@ -47,6 +48,7 @@ interface Row {
   speed: string;
   axles: string;
   axlesTitle: string;
+  clsTitle: string;
   mark: string;
   markTitle: string | null;
   uses: string;
@@ -55,8 +57,12 @@ interface Row {
   flags: Flag[];
 }
 
+/** `*` for a corrected class, `?` for an open proposal (the tooltip says which). */
+function classMark(v: VehicleSummary): string {
+  return (classCorrected(v) ? '*' : '') + (v.vehicle_class_proposal_open ? '?' : '');
+}
+
 function rowOf(v: VehicleSummary): Row {
-  const c = classOf(v);
   const lift = v.lift_axle_count;
   const flags: Flag[] = [];
   if (v.stale) flags.push({ text: 'PCD changed', tone: 'warning', title: 'The PCD changed since it was labeled' });
@@ -78,7 +84,8 @@ function rowOf(v: VehicleSummary): Row {
     v,
     short: shortId(v.id),
     link: itemCommands(v.id, null),
-    cls: c === 'none' ? (v.vehicle_class ?? '–') : CLASS_SHORT[c],
+    cls: (classShort(effectiveClass(v)) || '–') + classMark(v),
+    clsTitle: classTitle(v),
     weight: v.total_weight === null ? '–' : fmt(Math.round(v.total_weight)),
     speed: v.speed === null ? '–' : v.speed.toFixed(1),
     axles: v.label_state === 'none' ? '–' : lift > 0 ? `${v.axle_count} + ${lift}` : String(v.axle_count),

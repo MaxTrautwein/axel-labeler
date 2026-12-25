@@ -118,6 +118,10 @@ place); in a single frame's prelabel file they are allowed and ignored.
   for all label files nothing was done to by hand (unreviewed, axles as imported, no comment, no
   GT mark by a person, no uncertainty mark or check): they are made anew from the changed file.
 - Invalid files are reported in the UI and ignored; manual labeling keeps working.
+- Proposals for the vehicle class are separate files next to the prelabels,
+  `<day>/<vehicle_id>.vehicle-class.json` ([vehicle-class-format.md](vehicle-class-format.md)).
+  They are read on every rescan and never imported; changing one does not make the prelabel
+  "changed", and a class decision never keeps a changed prelabel from replacing a label file.
 - A `ground_truth_incorrect` of an aggregate's prelabel is copied into its label file as
   `ground_truth_incorrect` with `"by": "prelabeler"` (see
   [label-format.md §4.1](label-format.md#41-marked-incorrect)); the vehicle is listed as

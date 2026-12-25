@@ -24,6 +24,7 @@ from axel_labler.model import (
     ImportSkipReason,
     LabelDoc,
     ReviewStatus,
+    VehicleClassReview,
     utc_now,
 )
 from axel_labler.store import (
@@ -71,6 +72,18 @@ def run_export(
         skipped: list[ExportSkipped] = []
         # aggregates and single frames alike; each item has its own review
         keys = store.label_keys(set(statuses))
+        # the class decision of each vehicle (its aggregate's label file), for its frames too
+        class_reviews: dict[str, VehicleClassReview | None] = {}
+
+        def class_review(key: str) -> VehicleClassReview | None:
+            if key not in class_reviews:
+                try:
+                    agg = store.read_doc(key)
+                except StoreError:
+                    agg = None
+                class_reviews[key] = agg.vehicle_class_review if agg else None
+            return class_reviews[key]
+
         act.step_to(EXPORT_STEP, len(keys))
         for key, frame in keys:
             act.done += 1
@@ -86,6 +99,8 @@ def run_export(
                 continue
             if doc.review.status not in statuses:
                 continue
+            if frame is None:
+                class_reviews[key] = doc.vehicle_class_review
             pcd = store.pcd_path(key, frame)
             if not pcd.exists():
                 skipped.append(
@@ -102,6 +117,7 @@ def run_export(
             target.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_bytes(target, raw)
             sf = doc.single_frame
+            vehicle = store.summary(key)
             items.append(
                 ExportItem(
                     vehicle_id=vid,
@@ -114,6 +130,8 @@ def run_export(
                     axle_count=sum(1 for a in doc.axles if a.type == "axle"),
                     lift_axle_count=sum(1 for a in doc.axles if a.type == "lift_axle"),
                     reviewed_at=doc.review.reviewed_at,
+                    vehicle_class=vehicle.vehicle_class if vehicle else None,
+                    vehicle_class_review=class_review(key),
                 )
             )
         manifest = ExportManifest(

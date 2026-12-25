@@ -14,7 +14,7 @@ import { mediaSignal } from '../core/media';
 import { GtState, REVIEW_STATUS_TEXT, ReviewStatus, VehicleSummary, isUncertain } from '../core/models';
 import { Notify } from '../core/notify';
 import { SettingsStore } from '../core/settings';
-import { CLASS_SHORT, LABEL_BADGE, REVIEW_ICON, VehicleFilter, VehicleStore, classOf, filterFromParams, filterToParams } from '../core/vehicles';
+import { LABEL_BADGE, REVIEW_ICON, VehicleFilter, VehicleStore, classShort, effectiveClass, filterFromParams, filterToParams } from '../core/vehicles';
 import {
   CameraPreset, Overlay, VIEW_COLORS, ViewBase, ViewColor, ViewMode, ViewSnapshot, ViewState, ViewerStore, exportName, frameColorIndex,
   hasWebgl, loadViewerPrefs, saveViewerPrefs, subsetFrames, viewCommands, viewFromParams, viewToParams,
@@ -282,7 +282,6 @@ export class Viewer {
     const gt = compareGt(doc?.ground_truth?.axle_space, regular.map((a) => a.y), this.app.config().gt_tolerance_m);
     const marked = this.frameIndex() === null ? !!doc?.ground_truth_incorrect : !!s?.gt_incorrect;
     const gtState: GtState = marked ? 'incorrect' : gt.state;
-    const cls = v ? classOf(v) : 'none';
     const what = this.onDisk() ? '' : 'Prelabel: ';
     const hasPrelabel = this.prelabelAll().length > 0;
     return {
@@ -290,7 +289,7 @@ export class Viewer {
       label: this.onDisk() || !s ? (s ? LABEL_BADGE[s.label_state] : null) : null,
       notOpened: !this.onDisk(),
       notOpenedTitle: hasPrelabel ? 'No label file yet: the prelabel is shown in place of labels.' : 'No label file and no prelabel yet.',
-      cls: cls === 'none' ? (v?.vehicle_class ?? '') : CLASS_SHORT[cls],
+      cls: v ? classShort(effectiveClass(v)) : '',
       axles: doc && (this.onDisk() || hasPrelabel) ? `${what}${regular.length} axle${regular.length === 1 ? '' : 's'}${lift ? ` + ${lift} lift` : ''}` : '',
       weight: v?.total_weight != null ? `${num(Math.round(v.total_weight))} kg` : '',
       speed: v?.speed != null ? `${num(Math.round(v.speed))} km/h` : '',

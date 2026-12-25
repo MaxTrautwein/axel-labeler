@@ -21,6 +21,8 @@ import {
   SidePoints,
   VERDICT_ICON,
   actionText,
+  classEditOf,
+  isClassVerdict,
   cardPoints,
   closeUpColumns,
   findScope,
@@ -37,6 +39,7 @@ import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
 import { badDataReasons } from '../core/edit';
 import { BadDataDialog } from '../edit/bad-data-dialog';
+import { ClassPick, ClassSheet } from './class-sheet';
 import { CardInfo, STATUS_TONE, Tone } from './card-info';
 import { ReviewView } from './review-view';
 
@@ -54,7 +57,7 @@ const MOTION_MS = 150;
  */
 @Component({
   selector: 'app-review',
-  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog],
+  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog, ClassSheet],
   templateUrl: './review.html',
   styleUrl: './review.css',
   host: {
@@ -161,6 +164,8 @@ export class Review {
   readonly shortId = shortId;
   /** The Bad data dialog is open (any scope can mark Bad data, besides its verdicts). */
   readonly badOpen = signal(false);
+  /** The class sheet of the open vehicle is open. */
+  readonly classOpen = signal(false);
   /** The reasons the Bad data dialog offers: those used before. */
   readonly reasons = computed(() => badDataReasons(this.vehicles.all()));
 
@@ -184,7 +189,11 @@ export class Review {
   private readonly reduceMotion =
     typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  readonly actionText = actionText;
+  /** The words of a verdict; a class verdict names the class on the open card (`Keep Lkw`, `Accept Lkw+A`). */
+  actionText(a: ReviewAction): string {
+    const cur = this.session.current();
+    return (isClassVerdict(a.status) && cur && classEditOf(cur, a)?.text) || actionText(a);
+  }
   readonly reviewIcon = VERDICT_ICON;
 
   constructor() {
@@ -256,7 +265,7 @@ export class Review {
     if (this.skips(dir)) return { text: 'Skip', icon: 'chevron-up', tone: 'neutral' };
     if (dir === 'down') return { text: 'Back', icon: 'chevron-down', tone: 'neutral' };
     const a = this.side(dir)!;
-    return { text: actionText(a), icon: VERDICT_ICON[a.status], tone: STATUS_TONE[a.status] };
+    return { text: this.actionText(a), icon: VERDICT_ICON[a.status], tone: STATUS_TONE[a.status] };
   }
 
   lastText(l: LastAction): string {
@@ -312,6 +321,12 @@ export class Review {
       this.session.verdict(dir);
       this.buzz(15);
     }
+  }
+
+  /** Decide on the class of the open vehicle (saved at once, on its own; it does not move on). */
+  pickClass(p: ClassPick): void {
+    this.classOpen.set(false);
+    if (this.session.current()) this.session.setClass(p.edit, p.text);
   }
 
   openBad(): void {

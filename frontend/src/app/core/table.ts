@@ -10,7 +10,7 @@ import { statusAfterGtMark } from './gt';
 import { splitKey } from './keys';
 import { BulkEdit, BulkResult, ReviewStatus, VehicleSummary } from './models';
 import { Notify } from './notify';
-import { EMPTY_FILTER, VehicleFilter, VehicleStore, facetCounts, matches } from './vehicles';
+import { EMPTY_FILTER, VehicleFilter, VehicleStore, effectiveClass, facetCounts, matches } from './vehicles';
 
 /** The chips and the id search of the vehicle list, plus text in the review comment and the GT. */
 export interface TableFilter extends VehicleFilter {
@@ -57,7 +57,7 @@ function sortValue(v: VehicleSummary, key: SortKey): Value {
     case 'id': return splitKey(v.id).id;
     case 'day': return v.day;
     case 'source': return v.data_source_identifier;
-    case 'class': return v.vehicle_class;
+    case 'class': return effectiveClass(v);
     case 'weight': return v.total_weight;
     case 'speed': return v.speed;
     case 'label': return v.label_state;
@@ -134,7 +134,14 @@ export function rangeIds(rows: readonly VehicleSummary[], from: string | null, t
 export interface ExportRow {
   day: string;
   vehicle_id: string;
+  /** The weighing station's class (transform.json), verbatim. */
   vehicle_class: string | null;
+  /** A person's class decision: the class, where it came from (prelabeler: the proposal accepted), why. */
+  vehicle_class_set: string | null;
+  vehicle_class_by: string | null;
+  vehicle_class_reason: string;
+  /** The class of the proposal file. */
+  vehicle_class_proposal: string | null;
   total_weight: number | null;
   speed: number | null;
   data_source_identifier: string | null;
@@ -165,7 +172,9 @@ export interface ExportRow {
 export function exportRow(v: VehicleSummary): ExportRow {
   const { day, id } = splitKey(v.id);
   return {
-    day, vehicle_id: id, vehicle_class: v.vehicle_class, total_weight: v.total_weight, speed: v.speed,
+    day, vehicle_id: id, vehicle_class: v.vehicle_class, vehicle_class_set: v.vehicle_class_set,
+    vehicle_class_by: v.vehicle_class_by, vehicle_class_reason: v.vehicle_class_reason,
+    vehicle_class_proposal: v.vehicle_class_proposal, total_weight: v.total_weight, speed: v.speed,
     data_source_identifier: v.data_source_identifier, label_state: v.label_state,
     axle_count: v.axle_count, lift_axle_count: v.lift_axle_count,
     uncertain_axle_count: v.uncertain_axle_count, uncertain_lift_count: v.uncertain_lift_count,
@@ -208,7 +217,8 @@ const EXAMPLE_SUMMARY: VehicleSummary = {
   lift_axle_count: 0, uncertain_axle_count: 0, uncertain_lift_count: 0, uncertain_checked: false,
   label_state: 'none', prelabel_updated: false, review_status: 'unreviewed', gt_state: 'missing',
   stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, vehicle_class: null,
-  total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null, review_comment: '',
+  vehicle_class_set: null, vehicle_class_by: null, vehicle_class_reason: '', vehicle_class_proposal: null,
+  vehicle_class_proposal_reason: '', vehicle_class_proposal_open: false, total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null, review_comment: '',
   reviewed_at: null,
 };
 

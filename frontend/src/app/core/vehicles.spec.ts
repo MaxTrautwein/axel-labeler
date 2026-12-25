@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 
 import { VehicleSummary } from './models';
 import {
-  EMPTY_FILTER, FILTER_OPTIONS, VehicleFilter, VehicleStore, classOf, facetCounts, filterFromParams, filterToParams, groupFrames,
+  EMPTY_FILTER, FILTER_OPTIONS, VehicleFilter, VehicleStore, classOf, classTitle, effectiveClass, facetCounts, filterFromParams,
+  filterToParams, groupFrames,
   matches, prelabelReplaceable, sameFilter, stepOrder, uncertainText,
 } from './vehicles';
 
@@ -13,7 +14,8 @@ function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
     lift_axle_count: 0, uncertain_axle_count: 0, uncertain_lift_count: 0, uncertain_checked: false,
     label_state: 'edited', prelabel_updated: false, review_status: 'unreviewed',
     gt_state: 'missing', stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0,
-    vehicle_class: null, total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null,
+    vehicle_class: null, vehicle_class_set: null, vehicle_class_by: null, vehicle_class_reason: '', vehicle_class_proposal: null,
+    vehicle_class_proposal_reason: '', vehicle_class_proposal_open: false, total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null,
     gt_incorrect_reason: '', prelabel_depends_on_gt: false, gt_axle_space: null,
     review_comment: '', reviewed_at: null, ...p,
   };
@@ -93,11 +95,32 @@ describe('vehicle filter', () => {
     expect(filterFromParams((k) => (k === 'review' ? 'Phantom' : null)).review).toEqual([]);
   });
 
+  it('filters by the class in effect and by the class check', () => {
+    const open = vehicle('a', { vehicle_class: 'Lkw', vehicle_class_proposal: 'LkwAnh', vehicle_class_proposal_open: true });
+    const corrected = vehicle('b', {
+      vehicle_class: 'Lkw', vehicle_class_set: 'LkwAnh', vehicle_class_by: 'prelabeler', vehicle_class_proposal: 'LkwAnh',
+    });
+    const kept = vehicle('c', { vehicle_class: 'Lkw', vehicle_class_set: 'Lkw', vehicle_class_by: 'user', vehicle_class_proposal: 'Bus' });
+    const phantom = vehicle('d', { vehicle_class: 'Pkw', vehicle_class_set: 'Phantom', vehicle_class_by: 'user' });
+    const all = [open, corrected, kept, phantom];
+    const ids = (p: Partial<VehicleFilter>) => all.filter((v) => matches(v, f(p))).map((v) => v.id);
+    expect(effectiveClass(corrected)).toBe('LkwAnh');
+    expect(ids({ class: ['LkwAnh'] })).toEqual(['b']);
+    expect(ids({ class: ['Lkw'] })).toEqual(['a', 'c']);
+    expect(ids({ class: ['none'] })).toEqual(['d']); // Phantom counts as unknown
+    expect(ids({ classCheck: ['open'] })).toEqual(['a']);
+    expect(ids({ classCheck: ['differs'] })).toEqual(['a', 'b', 'c']);
+    expect(ids({ classCheck: ['corrected'] })).toEqual(['b', 'd']);
+    expect(ids({ classCheck: ['confirmed'] })).toEqual(['c']);
+    expect(classTitle(corrected)).toContain('weighing station: Lkw, set by the accepted proposal');
+    expect(filterFromParams((k) => (k === 'classCheck' ? 'open,nope' : null)).classCheck).toEqual(['open']);
+  });
+
   it('round-trips through URL parameters and drops unknown values', () => {
     const filter = f({ search: 'ab', review: ['unreviewed', 'not_ok'], flag: ['no_pcd'] });
     const params = filterToParams(filter);
     expect(params).toEqual({
-      search: 'ab', days: null, class: null, review: 'unreviewed,not_ok', label: null, gt: null, flag: 'no_pcd',
+      search: 'ab', days: null, class: null, classCheck: null, review: 'unreviewed,not_ok', label: null, gt: null, flag: 'no_pcd',
     });
     expect(filterFromParams((k) => params[k] ?? null)).toEqual(filter);
     const old = { label: 'labeled', gt: 'match,nope,match', review: '' } as Record<string, string>;

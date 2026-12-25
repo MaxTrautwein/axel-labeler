@@ -36,7 +36,7 @@
   } @else {
     @if (key(); as k) {
       <app-card-info [key]="k" [doc]="doc()" [axles]="axles()" [clouds]="clouds()" [stale]="session.current()?.stale ?? false"
-        [skipped]="skipInfo()" [edited]="draft.dirty()" />
+        [skipped]="skipInfo()" [edited]="draft.dirty()" [classEditable]="!!session.current()" (classTap)="classOpen.set(true)" />
     }
     @if (error(); as err) {
       <div class="msg">
@@ -163,4 +163,8 @@
 
 @if (badOpen() && key(); as k) {
   <app-bad-data-dialog [vehicle]="shortId(k)" [reasons]="reasons()" [edited]="draft.dirty()" (save)="markBad($event)" (close)="badOpen.set(false)" />
+}
+@if (classOpen() && key() && session.current()?.summary; as s) {
+  <app-class-sheet [vehicle]="shortId(key()!)" [summary]="s" [proposalFile]="session.current()?.proposal ?? null"
+    (pick)="pickClass($event)" (close)="classOpen.set(false)" />
 }

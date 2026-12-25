@@ -61,8 +61,8 @@ ignored. The app shows all days at once. The labels go to the day folder of thei
 
 | Variable | Meaning |
 |---|---|
-| `PCD_DIR` | Transformed PCDs: per day the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` feeds the class filter, and `total_weight`, `speed` and `data_source_identifier` are shown in the Table) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. |
-| `PRELABEL_DIR` | Prelabel files from the prelabeler, in the same day folders. Mounted read-only; it may stay empty. |
+| `PCD_DIR` | Transformed PCDs: per day the aggregates `<uuid>.pcd` (optional `<uuid>.transform.json`; its `vehicle_class` is the weighing station's class (see *Vehicle class* below), and `total_weight`, `speed` and `data_source_identifier` are shown in the Table) and, optionally, the single frames `<uuid>/frame_<n>.pcd` with `<uuid>/vehicle.json` (`selected_frame_ids`) and `<uuid>/selected_frames.pcd`; see [label-format.md §2.1](docs/label-format.md#21-single-frames). Mounted read-only. |
+| `PRELABEL_DIR` | Prelabel files from the prelabeler, in the same day folders, and optional class proposals `<uuid>.vehicle-class.json` ([vehicle-class-format.md](docs/vehicle-class-format.md)). Mounted read-only; it may stay empty. |
 | `LABELS_DIR` | Where the label files are written (`<day>/<uuid>.axles.json`). |
 | `EXPORT_DIR` | Where exports are written. |
 | `BIND_ADDR`, `PORT` | Where the UI is published. The default is `127.0.0.1:8080`. |
@@ -131,7 +131,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      uncertainty mark or check, and not switched to the selected-frames prelabel. The dialog says
      how many vehicles that was at the last rescan. All others keep their labels and the old
      prelabel; the result says how many, and the flag **New prelabel** finds them (re-import one in
-     its prelabel panel).
+     its prelabel panel). A class decision (see 4) does not count as work by hand: the file is
+     replaced all the same, and the decision stays.
 2. **Label.** Use the side view (y–z) for wheel position and radius, and the **Section** view (x–z of
    the selected axle) for the lateral depth. The **3D** tab is for checking the result.
    - The blue dashed circles show where the ground truth expects the regular axles. They are anchored
@@ -209,9 +210,25 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    says "by the prelabeler" and shows its reason. **Remove mark** takes either back. Edits of the
    axles keep the mark.
 
+   **Vehicle class.** The class comes from the weighing station (`vehicle_class` of
+   `<uuid>.transform.json`) and is sometimes wrong. The **Vehicle class** panel (aggregate only)
+   shows it and lets you set the right one: one of Pkw, PkwAnh, Lieferwagen, Lkw, LkwAnh,
+   Sattelkraftfahrzeuge, Bus, Phantom, with an optional reason. A tap on the class in effect
+   confirms it; *Confirm …* does so for a class that has no button (e.g. Sonstige); **Remove** takes
+   the decision back. A tool can propose a class in `PRELABEL_DIR/<day>/<uuid>.vehicle-class.json`
+   ([vehicle-class-format.md](docs/vehicle-class-format.md)); the panel then shows the proposal with
+   its reason, **Accept** and **Keep**. A proposal never changes the class by itself. The
+   decision is saved at once, on its own: the axles, the review and the comment stay as they are,
+   and a better prelabel can still replace the label file (see 1). It is stored in the label file
+   with the weighing station's class, who it came from (`prelabeler`: the proposal accepted, `user`:
+   chosen by hand), the reason and a copy of the proposal
+   ([label-format.md §4.2](docs/label-format.md#42-vehicle-class)), and the export carries it. The
+   list and the Table show the class in effect, with `*` if it was corrected and `?` while a
+   proposal is open (the tooltip tells which).
+
    **Filters** in the vehicle list unfolds chips for the day (when there is more than one day
    folder; the rows then show their day too), the review status, label state, ground-truth
-   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (`vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown)
+   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (the class in effect: a person's decision, else `vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown), class check (**Proposal open**: a proposal differs from the class in effect and nobody decided on it yet; **Proposal ≠ DB**: it differs from the weighing station's class, decided or not; **Corrected**; **DB confirmed**)
    and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
    them. **Uncertain axle**, **Uncertain lift**: vehicles with a marked axle, badge **N uncertain**;
    with *Unreviewed* they find the OKs a new mark reset. **Not checked for uncertain**: reviewed,
@@ -228,7 +245,7 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    start page has two tabs: **Review** and **Edit** (see 6).
    - **Start.** Pick the scope, the vehicles and the gesture style.
      - The built-in scopes are *Not OK | ↑ OK | SF prelabel + OK*, *OK | SF prelabel + OK*,
-       *Bad data | GT incorrect* and *Bad data | Not OK*.
+       *Bad data | GT incorrect*, *Bad data | Not OK* and *Keep class | Accept proposal*.
      - *Not OK | ↑ OK | SF prelabel + OK* chooses between the prelabel in use and the
        selected-frames prelabel. It has a third verdict on swipe up (`↑`) and therefore no skip.
        *SF prelabel + OK* (right) first replaces the axles by the selected-frames prelabel (as
@@ -243,8 +260,14 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      - *OK | SF prelabel + OK* and *Bad data | Not OK* are for the vehicles you are unsure about:
        two verdicts and skip (`↑`). They take the same vehicles by default as *Not OK | ↑ OK | SF
        prelabel + OK* and *Bad data | GT incorrect*.
-     - **New scope…** adds your own: a verdict (a review status, or *GT incorrect*) and an optional
-       comment per side.
+     - *Keep class | Accept proposal* decides on the vehicle class: keep the class in effect
+       (left) or accept the proposal (right, open only on a vehicle with an open proposal). By
+       default it takes the vehicles with **Proposal open**, whatever their review. It changes
+       nothing but the class decision (not the review, not the comment, not the check for uncertain
+       axles). For another class, tap the class on the card (see below).
+     - **New scope…** adds your own: a verdict (a review status, *GT incorrect*, *Keep class* or
+       *Accept proposal*) and an optional comment per side (for *Keep class*: the reason of
+       the decision).
      - A scope brings its vehicles (by default *Unreviewed*). You can change them with the same
        filter chips as the list. Each scope keeps the vehicles you last chose for it;
        **Reset to default** (next to the *Vehicles* heading) brings its default back.
@@ -274,6 +297,10 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
        axle, and mark it in the edit.
    - **Bad data…** (the warning button at the top right, `B`) marks the vehicle *Bad data* in any
      scope, with a comment, as in the phone edit (see 6).
+   - **The class** on the card (Review and Edit tabs) is a button: it opens the class sheet with the
+     open proposal (**Accept**) and all classes (a tap on the class in effect confirms it), and
+     **Remove decision**. The choice is saved at once and stays on the vehicle (it does not move
+     on); **Undo** takes it back like a verdict. A badge **Proposal …** shows an open proposal.
    - **Undo** (the button under the card, or `Ctrl+Z`) takes the verdicts back one after another and
      returns to each vehicle. The status and comment come back exactly, and a GT mark the verdict
      added is removed again. The review time becomes the
@@ -399,6 +426,11 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    manifest gives the status of each. Items whose PCD has changed since labeling are skipped, and
    the manifest lists them. The uncertainty marks are in the copied label files
    (`axles[].uncertain_axle`, `axles[].uncertain_lift`, `uncertain_checked_at`).
+   The class decision is in the aggregate's label file (`vehicle_class_review`, with the weighing
+   station's class as `original`); each manifest item gives the weighing station's class
+   (`vehicle_class`) and the vehicle's decision (`vehicle_class_review`, for its frames too). A
+   decision on a vehicle you did not review for its axles is only exported with *Unreviewed*
+   chosen as well.
 10. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
     new PCD, prelabel and label folders, and carry the old results over with an export:
     1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).
@@ -414,9 +446,10 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
       reference), whatever its status. Its `frame` / `single_frame` copies are refreshed from the
       current PCD folder. If the new prelabel differs, the prelabel panel offers it as usual.
     - **Changed PCD:** only **Bad data** comes over, as the review (status, comment, time) of the
-      current labels, and a GT mark set by a person (if the GT is the same); the label file is
-      created as on opening the item, with the new prelabel. Everything else is skipped (*PCD
-      changed*).
+      current labels, a GT mark set by a person (if the GT is the same) and the class decision
+      (the class belongs to the vehicle, not to the PCD); the label file is created as on opening
+      the item, with the new prelabel. Everything else is skipped (*PCD changed*).
+    - A class decision of the current label file always stays.
     - Nothing already reviewed or edited in the new folder is overwritten, so running the import
       twice changes nothing. The result lists the skipped items with the reason.
 

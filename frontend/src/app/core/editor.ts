@@ -10,6 +10,7 @@ import { History } from './history';
 import {
   AxelLabels,
   AxelPrelabel,
+  AxelVehicleClass,
   AxleType,
   EditAxle,
   GtMarkBy,
@@ -20,6 +21,7 @@ import {
   ReviewStatus,
   UNCERTAIN_FIELD,
   Uncertainty,
+  VehicleClassEdit,
   VehicleResponse,
   VehicleSummary,
   prelabelSourceOf,
@@ -28,7 +30,7 @@ import { Notify } from './notify';
 import { sameAxles } from './review';
 import { SettingsStore } from './settings';
 import { shortId } from './keys';
-import { VehicleStore } from './vehicles';
+import { VehicleStore, effectiveClass } from './vehicles';
 
 /** Typical wheel radius per vehicle class (m), for a new axle on a vehicle with no axles. */
 const CLASS_RADIUS: Readonly<Record<string, number>> = {
@@ -252,6 +254,15 @@ export class EditorStore {
   });
   /** Aggregate only: the prelabel of selected_frames.pcd, compared and imported on request. */
   readonly selectedPrelabel = signal<AxelPrelabel | null>(null);
+  /** The vehicle's class proposal (its `<uuid>.vehicle-class.json` when it was opened). */
+  readonly classProposal = signal<AxelVehicleClass | null>(null);
+  /** The class of the vehicle in effect (a frame has its vehicle's); null if unknown. */
+  readonly vehicleClass = computed(() => {
+    const s = this.summary();
+    return s ? effectiveClass(s) : null;
+  });
+  /** A class decision is being saved. */
+  readonly classSaving = signal(false);
   readonly selectedPrelabelAxles = computed<PrelabelAxle[]>(() => this.selectedPrelabel()?.axles ?? []);
   readonly gt = computed(() =>
     compareGt(
@@ -328,6 +339,7 @@ export class EditorStore {
       this.loadedPoints.set(null);
       this.axles.set([]);
       this.selectedPrelabel.set(null);
+      this.classProposal.set(null);
       this.error.set(errorMessage(err));
     } finally {
       if (token === this.loadToken) this.loading.set(false);
@@ -349,6 +361,7 @@ export class EditorStore {
     this.prelabelUpdated.set(v.body.prelabel_updated);
     this.warnings.set(v.body.warnings);
     this.selectedPrelabel.set(v.body.selected_prelabel ?? null);
+    this.classProposal.set(v.body.vehicle_class_proposal ?? null);
     this.conflict.set(false);
     this.selectedKey.set(null);
     this.history.clear();
@@ -398,6 +411,46 @@ export class EditorStore {
       return false;
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  /**
+   * A person's decision on the vehicle class (aggregates only), saved at once and on its own: only the
+   * decision changes on disk; unsaved axle and review changes stay pending. False if it failed.
+   */
+  async setVehicleClass(edit: VehicleClassEdit): Promise<boolean> {
+    const id = this.id();
+    if (id === null || this.frame() !== null || this.doc() === null || this.classSaving()) return false;
+    this.classSaving.set(true);
+    try {
+      const r = await this.api.setVehicleClass(id, edit, this.etag());
+      if (this.id() !== id || this.frame() !== null) return true;
+      this.doc.set(r.body.doc);
+      this.etag.set(r.etag);
+      this.summary.set(r.body.summary);
+      this.vehicles.publish(r.body);
+      return true;
+    } catch (err) {
+      this.notify.error(`Setting the class failed: ${errorMessage(err)}`);
+      if (isConflict(err)) await this.refreshClass(id);
+      return false;
+    } finally {
+      this.classSaving.set(false);
+    }
+  }
+
+  /** After a conflict: the current proposal, and the label file if it changed (unless edited here). */
+  private async refreshClass(id: string): Promise<void> {
+    try {
+      const v = await this.api.vehicle(id, null);
+      if (this.id() !== id || this.frame() !== null) return;
+      this.classProposal.set(v.body.vehicle_class_proposal ?? null);
+      this.vehicles.publish({ summary: null, vehicle: v.body.vehicle });
+      if (v.etag === this.etag()) this.summary.set(v.body.summary);
+      else if (this.dirty()) this.conflict.set(true);
+      else this.apply(v);
+    } catch (err) {
+      this.notify.error(errorMessage(err));
     }
   }
 
@@ -543,7 +596,7 @@ export class EditorStore {
 
   private newAxle(y: number, z: number | null, radius: number | null, type: AxleType = 'axle'): EditAxle {
     const xTop = this.points()?.bounds.xMax ?? null;
-    return { key: this.nextKey++, ...newAxleAt(this.axles(), y, z, radius, type, xTop, this.summary()?.vehicle_class ?? null) };
+    return { key: this.nextKey++, ...newAxleAt(this.axles(), y, z, radius, type, xTop, this.vehicleClass()) };
   }
 
   addAxle(y: number, z: number | null = null): void {
@@ -619,7 +672,7 @@ export class EditorStore {
     const regular = this.sortedAxles().filter((a) => a.type === 'axle');
     const anchor = this.gtAnchor();
     const front = this.points()?.bounds.yMax ?? 0;
-    const r = anchor?.axle.radius ?? defaultRadius(this.summary()?.vehicle_class);
+    const r = anchor?.axle.radius ?? defaultRadius(this.vehicleClass());
     const z = anchor?.axle.z ?? r;
     const positions = anchor ? gtPositions(anchor.axle.y, values, anchor.rank) : gtPositions(front - 1.0, values);
     const moved = new Map<number, number>();

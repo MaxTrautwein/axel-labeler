@@ -20,10 +20,11 @@ import {
   LastAction, SidePoints, cardPoints, closeUpColumns, loadReviewPrefs, orderQueue, saveReviewPrefs, skipsOf,
 } from '../core/review';
 import { SettingsStore } from '../core/settings';
-import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
+import { VehicleFilter, VehicleStore, effectiveClass, filterFromParams, matches } from '../core/vehicles';
 import { CardInfo } from '../review/card-info';
 import { ReviewView } from '../review/review-view';
 import { BadDataDialog } from './bad-data-dialog';
+import { ClassPick, ClassSheet } from '../review/class-sheet';
 
 /** On the side view a drag starting this close to an axle's rim (px) moves it (or all); elsewhere it pans. */
 const REACH_PX = 32;
@@ -51,7 +52,7 @@ type Gesture =
  */
 @Component({
   selector: 'app-edit',
-  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog],
+  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog, ClassSheet],
   templateUrl: './edit.html',
   styleUrl: './edit.css',
   host: {
@@ -80,6 +81,8 @@ export class Edit {
   readonly adding = signal(false);
   /** The Bad data dialog is open. */
   readonly badOpen = signal(false);
+  /** The class sheet of the open vehicle is open. */
+  readonly classOpen = signal(false);
   /** The popover with the uncertainty marks of the selected axle is open. */
   readonly uncOpen = signal(false);
   readonly uncText = UNCERTAIN_TEXT;
@@ -262,6 +265,12 @@ export class Edit {
     return this.loading() || this.key() !== this.shownKey || performance.now() - this.shownAt < SAVE_GUARD_MS;
   }
 
+  /** Decide on the class of the open vehicle (saved at once, on its own; it does not move on). */
+  pickClass(p: ClassPick): void {
+    this.classOpen.set(false);
+    if (this.session.current()) this.session.setClass(p.edit, p.text);
+  }
+
   openBad(): void {
     if (this.session.current()) this.badOpen.set(true);
   }
@@ -389,7 +398,8 @@ export class Edit {
     const key = this.key();
     const c = this.clouds();
     if (key === null || !this.doc()) return;
-    const a = this.draft.add(y, c?.aggregate.bounds.xMax ?? null, this.session.current()?.summary?.vehicle_class ?? null);
+    const s = this.session.current()?.summary;
+    const a = this.draft.add(y, c?.aggregate.bounds.xMax ?? null, s ? effectiveClass(s) : null);
     this.adding.set(false);
     void this.fitDepth(key, a);
   }

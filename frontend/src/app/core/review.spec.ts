@@ -3,7 +3,10 @@ import { TestBed } from '@angular/core/testing';
 
 import { Api } from './api';
 import { EDIT_SCOPES, EditSession } from './edit';
-import { AxelLabels, AxelPrelabel, FrameSet, LabelAxle, LabelEdit, Points, ReviewStatus, VehicleSummary, prelabelSourceOf } from './models';
+import {
+  AxelLabels, AxelPrelabel, FrameSet, LabelAxle, LabelEdit, Points, ReviewStatus, VehicleClassEdit, VehicleClassReview, VehicleSummary,
+  prelabelSourceOf,
+} from './models';
 import { Notify } from './notify';
 import {
   BUILTIN_SCOPES,
@@ -29,6 +32,12 @@ const DAY = '2000-01-01';
 const k = (n: number) => `${DAY}/veh-000${n}`;
 
 describe('review actions', () => {
+  it('leaves the review as it is for a class verdict (its comment is the reason of the decision)', () => {
+    const r = { status: 'ok' as const, comment: 'smeared' };
+    expect(applyAction(r, { status: 'class_keep', comment: 'trailer' })).toEqual(r);
+    expect(applyAction(r, { status: 'class_accept', comment: '' })).toEqual(r);
+  });
+
   it('sets the status and adds a preset comment once', () => {
     const incorrect = { status: 'bad_data' as const, comment: 'Incorrect GT' };
     expect(applyAction({ status: 'unreviewed', comment: '' }, incorrect)).toEqual({ status: 'bad_data', comment: 'Incorrect GT' });
@@ -53,14 +62,18 @@ describe('review actions', () => {
       '← OK · SF prelabel + OK →',
       '← Bad data · GT incorrect →',
       '← Bad data · Not OK →',
+      '← Keep class · Accept proposal →',
     ]);
-    // all review the unreviewed vehicles whose axles match the GT by default
-    expect(BUILTIN_SCOPES.every((s) => s.filter.review.join() === 'unreviewed' && s.filter.gt.join() === 'match')).toBe(true);
+    // the axle scopes review the unreviewed vehicles whose axles match the GT by default
+    const axles = BUILTIN_SCOPES.filter((s) => s.id !== 'class-keep-accept');
+    expect(axles.every((s) => s.filter.review.join() === 'unreviewed' && s.filter.gt.join() === 'match')).toBe(true);
+    // the class scope the vehicles with an open class proposal, whatever their review
+    expect(findScope('class-keep-accept', [])!.filter).toEqual({ ...EMPTY_FILTER, classCheck: ['open'] });
   });
 
   it('draws the selected-frames prelabel in scopes that use it or have Not OK', () => {
     expect(Object.fromEntries(BUILTIN_SCOPES.map((s) => [s.id, showsSelectedPrelabel(s)]))).toEqual({
-      'sf-ok-notok': true, 'ok-sf-skip': true, 'bad-gt': false, 'bad-notok-skip': true,
+      'sf-ok-notok': true, 'ok-sf-skip': true, 'bad-gt': false, 'bad-notok-skip': true, 'class-keep-accept': false,
     });
     const bad = { status: 'bad_data' as const, comment: '' };
     expect(showsSelectedPrelabel(customScope(bad, { status: 'not_ok', comment: '' }, EMPTY_FILTER))).toBe(true);
@@ -190,7 +203,8 @@ function summary(key: string, status: ReviewStatus): VehicleSummary {
     lift_axle_count: 0, uncertain_axle_count: 0, uncertain_lift_count: 0, uncertain_checked: false,
     label_state: 'edited', prelabel_updated: false, review_status: status, gt_state: 'missing',
     stale: null, updated_at: null, error: null, frames_labeled: 0, frames_reviewed: 0, vehicle_class: null,
-    total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true, gt_axle_space: '0;411', review_comment: '',
+    vehicle_class_set: null, vehicle_class_by: null, vehicle_class_reason: '', vehicle_class_proposal: null,
+    vehicle_class_proposal_reason: '', vehicle_class_proposal_open: false, total_weight: null, speed: null, data_source_identifier: null, gt_incorrect: null, gt_incorrect_reason: '', prelabel_depends_on_gt: true, gt_axle_space: '0;411', review_comment: '',
     reviewed_at: null,
   };
 }
@@ -219,6 +233,8 @@ class FakeApi {
       mark: 'prelabeler' | 'user' | null; depends?: object;
       /** Checked for uncertain axles (`uncertain_checked_at` set). */
       checked?: boolean;
+      /** The weighing station's class, the class proposal, the class decision. */
+      db?: string | null; proposal?: string | null; cls?: VehicleClassReview | null;
     }
   >();
   /** Keys whose PUT fails with 409. */
@@ -246,15 +262,50 @@ class FakeApi {
       ground_truth_incorrect: f.mark ? { by: f.mark, reason: '', at: '2000-01-01T00:00:00Z' } : null,
       review: { status: f.status, comment: f.comment, reviewed_at: null },
       uncertain_checked_at: f.checked ? '2000-01-01T00:00:00Z' : null,
+      vehicle_class_review: f.cls ?? null,
     } as unknown as AxelLabels;
+  }
+
+  /** The summary with the class fields, as the server derives them. */
+  private summaryOf(key: string): VehicleSummary {
+    const f = this.file(key);
+    const set = f.cls?.vehicle_class ?? null;
+    const proposal = f.proposal ?? null;
+    const decidedOn = (f.cls?.proposal as { vehicle_class?: string } | null | undefined)?.vehicle_class ?? null;
+    const open = proposal !== null && proposal !== (set ?? f.db ?? null) && (f.cls == null || decidedOn !== proposal);
+    return {
+      ...summary(key, f.status), vehicle_class: f.db ?? null, vehicle_class_set: set, vehicle_class_by: f.cls?.by ?? null,
+      vehicle_class_proposal: proposal, vehicle_class_proposal_open: open,
+    };
+  }
+
+  /** As the server: only the class decision changes. */
+  setVehicleClass(key: string, edit: VehicleClassEdit, etag: string | null) {
+    this.calls.push(`CLS ${key} ${edit.restore ? 'restore' : (edit.vehicle_class ?? 'none')}${edit.accept_proposal ? ' accept' : ''} ${etag}`);
+    const f = this.file(key);
+    if (etag !== null && etag !== `e${f.etag}`) return Promise.reject(new HttpErrorResponse({ status: 409 }));
+    if (edit.accept_proposal && f.proposal !== edit.vehicle_class) return Promise.reject(new HttpErrorResponse({ status: 409 }));
+    const proposal = f.proposal ? { vehicle_class: f.proposal } : null;
+    f.cls = edit.restore
+      ? edit.restore
+      : edit.vehicle_class == null
+        ? null
+        : {
+            vehicle_class: edit.vehicle_class, original: f.db ?? null, by: edit.accept_proposal ? 'prelabeler' : 'user',
+            reason: edit.reason ?? '', proposal, at: '2000-01-01T12:00:00Z',
+          } as VehicleClassReview;
+    f.etag += 1;
+    const sm = this.summaryOf(key);
+    return Promise.resolve({ body: { doc: this.doc(key), summary: sm, vehicle: sm }, etag: `e${f.etag}` });
   }
 
   private response(key: string) {
     const f = this.file(key);
     return {
       body: {
-        doc: this.doc(key), summary: summary(key, f.status), vehicle: summary(key, f.status), stale: false,
+        doc: this.doc(key), summary: this.summaryOf(key), vehicle: this.summaryOf(key), stale: false,
         prelabel_updated: false, warnings: [], selected_prelabel: this.withSf.has(key) ? SF_PRELABEL : null,
+        vehicle_class_proposal: f.proposal ? { vehicle_class: f.proposal, reason: 'trailer' } : null,
       },
       etag: `e${f.etag}`,
     };
@@ -302,7 +353,7 @@ class FakeApi {
     if (edit.ground_truth_incorrect === true && !f.mark) f.mark = 'user';
     if (edit.ground_truth_incorrect === false) f.mark = null;
     if (edit.uncertain_checked != null) f.checked = edit.uncertain_checked;
-    const s = summary(key, f.status);
+    const s = this.summaryOf(key);
     return Promise.resolve({ body: { doc: this.doc(key), summary: s, vehicle: s }, etag: `e${f.etag}` });
   }
 }
@@ -427,6 +478,60 @@ describe('ReviewSession', () => {
     expect(api.edits.map((e) => e.uncertain_checked)).toEqual([true, true, true, false]);
     expect(api.file(k(1)).checked).toBe(false);
     expect(api.file(k(2)).checked).toBe(true);
+  });
+
+  it('decides on the class only: keep the class, accept the proposal; undo puts the decision before back', async () => {
+    for (const n of [1, 2, 3]) Object.assign(api.file(k(n)), { db: 'Lkw', proposal: n === 3 ? null : 'LkwAnh' });
+    api.file(k(3)).checked = false;
+    session.begin('s', findScope('class-keep-accept', [])!, [k(1), k(2), k(3)], null);
+    await settle();
+    expect(session.canVerdict('right')).toBe(true);
+    session.verdict('right'); // accept
+    expect(session.index()).toBe(1);
+    expect(session.last()).toMatchObject({ key: k(1), text: 'Accept Lkw+A', state: 'saving' });
+    await settle();
+    session.verdict('left'); // keep
+    await settle();
+    // no open proposal: only keeping the class can be given
+    expect([session.canVerdict('left'), session.canVerdict('right')]).toEqual([true, false]);
+    expect(api.file(k(1)).cls).toMatchObject({ vehicle_class: 'LkwAnh', by: 'prelabeler', original: 'Lkw' });
+    expect(api.file(k(2)).cls).toMatchObject({ vehicle_class: 'Lkw', by: 'user' });
+    // nothing else is written: the review, the comment and the uncertainty check stay (a better
+    // prelabel may still replace these label files)
+    expect(api.edits).toEqual([]);
+    expect(api.file(k(1))).toMatchObject({ status: 'unreviewed', comment: '' });
+    expect(api.file(k(1)).checked).toBeUndefined();
+    expect(TestBed.inject(VehicleStore).all().find((v) => v.id === k(1))).toMatchObject({ vehicle_class_set: 'LkwAnh' });
+
+    session.undo();
+    session.undo();
+    expect(session.index()).toBe(0);
+    await settle();
+    expect(api.calls.filter((c) => c.startsWith('CLS'))).toEqual([
+      `CLS ${k(1)} LkwAnh accept e1`, `CLS ${k(2)} Lkw e1`, `CLS ${k(2)} none e2`, `CLS ${k(1)} none e2`,
+    ]);
+    expect([api.file(k(1)).cls, api.file(k(2)).cls]).toEqual([null, null]);
+    expect(session.canUndo()).toBe(false);
+  });
+
+  it('sets a class by hand without moving on; its undo restores the decision before it', async () => {
+    const before: VehicleClassReview = {
+      vehicle_class: 'Bus', original: 'Lkw', by: 'user', reason: 'a bus', proposal: null, at: '2000-01-01T10:00:00Z',
+    };
+    Object.assign(api.file(k(1)), { db: 'Lkw', cls: before });
+    session.begin('s', scope, [k(1), k(2)], null);
+    await settle();
+    session.setClass({ vehicle_class: 'Pkw' }, 'Class Pkw');
+    expect(session.index()).toBe(0);
+    await settle();
+    expect(api.file(k(1)).cls).toMatchObject({ vehicle_class: 'Pkw', by: 'user' });
+    expect(session.current()?.doc.vehicle_class_review).toMatchObject({ vehicle_class: 'Pkw' });
+    session.skip(); // decided here: not counted as a skip
+    expect(session.skips()).toEqual({});
+    session.undo();
+    await settle();
+    expect(api.file(k(1)).cls).toEqual(before);
+    expect(api.calls.filter((c) => c.startsWith('CLS'))).toEqual([`CLS ${k(1)} Pkw e1`, `CLS ${k(1)} restore e2`]);
   });
 
   it('marks Bad data with a comment in any scope', async () => {

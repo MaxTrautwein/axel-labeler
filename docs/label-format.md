@@ -8,6 +8,7 @@ export. It is the contract for every application that consumes the labels.
 | Label file, one per vehicle (aggregate) and per labeled single frame | `<day>/<vehicle_id>.axles.json`, `<day>/<vehicle_id>/frame_<n>.axles.json` | [`schema/axel-labels.v1.schema.json`](schema/axel-labels.v1.schema.json) |
 | Export manifest (version 2) | `manifest.json` | [`schema/axel-labels-export.v2.schema.json`](schema/axel-labels-export.v2.schema.json) |
 | Prelabel input (embedded copy) | see [prelabel-format.md](prelabel-format.md) | [`schema/axel-prelabel.v1.schema.json`](schema/axel-prelabel.v1.schema.json) |
+| Vehicle-class proposal (embedded copy) | see [vehicle-class-format.md](vehicle-class-format.md) | [`schema/axel-vehicle-class.v1.schema.json`](schema/axel-vehicle-class.v1.schema.json) |
 
 Examples: [`examples/example.axles.json`](examples/example.axles.json) (aggregate),
 [`examples/example.frame.axles.json`](examples/example.frame.axles.json) (single frame),
@@ -16,7 +17,7 @@ Examples: [`examples/example.axles.json`](examples/example.axles.json) (aggregat
 All files are UTF-8 JSON. Timestamps are ISO 8601 in UTC (`2000-01-01T10:00:00Z`, optionally with
 fractional seconds). Lengths are metres. Unknown keys are not allowed (the schemas use
 `additionalProperties: false`), except inside the verbatim copies `frame.transform`,
-`single_frame.metadata` and `prelabel.document.tool_meta`.
+`single_frame.metadata`, `prelabel.document.tool_meta` and `vehicle_class_review.proposal.tool_meta`.
 
 **Day folders.** The PCD, prelabel and label directories each hold one folder per recording day,
 named `YYYY-MM-DD` (`<day>`); everything of a vehicle is inside its day folder, and a vehicle is
@@ -49,7 +50,7 @@ Nothing else about the transform is assumed: in particular neither snapping to a
 particular origin is required. If the PCD came with a `<vehicle_id>.transform.json`, it is copied
 verbatim into `frame.transform`, so the labels can be mapped back to the original sensor frame with
 the transform step's own definition of that file. The labeler does not interpret it; it only reads
-its `vehicle_class` (if present) to filter the vehicle list.
+its `vehicle_class` (if present), the weighing station's class (section 4.2).
 
 Single frames (section 2.1) have the same PCD axes. A **selected** frame is registered to the
 aggregate's coordinates (exactly if the transform step gives the frames the aggregate's transform),
@@ -69,6 +70,8 @@ position along y. Their `frame.transform` is a verbatim copy of
   "frame": {"name": "side_view", "transform": {"params": {…}, "config": {…}}},
   "ground_truth": {"axle_space": "0;411;133", "source": "DB.Table", "weighing_data_id": 4711},
   "ground_truth_incorrect": null,
+  "vehicle_class_review": {"vehicle_class": "LkwAnh", "original": "Lkw", "by": "prelabeler",
+    "reason": "trailer behind the cab", "proposal": {…verbatim proposal file…}, "at": "2000-01-01T12:00:00Z"},
   "prelabel": {"imported_at": "…", "file_sha256": "…", "document": {…verbatim prelabel file…}},
   "axles": [
     {"type": "axle", "y": 9.12, "z": 0.505, "radius": 0.505, "x_min": 1.6201, "x_max": 2.0098, "prelabel_index": 1,
@@ -96,6 +99,7 @@ position along y. Their `frame.transform` is a verbatim copy of
 | `frame.transform` | object \| null | Verbatim copy of `<vehicle_id>.transform.json`, or null. |
 | `ground_truth` | object \| null | Weighing-station axle spacing (section 4); null if unknown. |
 | `ground_truth_incorrect` | object \| null | Set if the ground truth is marked incorrect (section 4.1); always null for a single frame. |
+| `vehicle_class_review` | object \| null | Set if a person decided on the vehicle class (section 4.2); always null for a single frame. |
 | `prelabel` | object \| null | Unchanged reference copy of the imported prelabel (section 5); null if labeled fully manually. |
 | `axles` | array | The labels (section 3), ordered **front to back** (descending y). |
 | `review` | object | Review result (section 6). |
@@ -134,8 +138,9 @@ was saved for it (axles or a review); merely viewing a frame leaves no file.
 | `single_frame.metadata` | object \| null | Verbatim copy of `<vehicle_id>/frame_<n>.json`, or null. |
 
 Without a prelabel of its own, a frame's `ground_truth` is the aggregate's (it is the same vehicle).
-A frame's `ground_truth_incorrect` is always null: the mark of the aggregate's label file applies
-to the whole vehicle (section 4.1).
+A frame's `ground_truth_incorrect` and `vehicle_class_review` are always null: the mark and the
+class decision of the aggregate's label file apply to the whole vehicle (sections 4.1, 4.2; the
+export manifest repeats the decision for each frame, section 7).
 Axles copied from the aggregate have `prelabel_index: null`.
 
 ## 3. Axles: "circle with depth"
@@ -215,6 +220,45 @@ applies to the vehicle's single frames too; null if nobody said so.
 Consumers that compare labels with the ground truth should skip vehicles with a mark. The labels
 themselves can still be correct (`review.status` tells).
 
+### 4.2 Vehicle class
+
+The weighing station's class is `frame.transform.vehicle_class` (the verbatim copy of
+`<vehicle_id>.transform.json`). It is sometimes wrong. A tool can propose another class
+([vehicle-class-format.md](vehicle-class-format.md)), and a person decides:
+
+```json
+"vehicle_class_review": {
+  "vehicle_class": "LkwAnh",
+  "original": "Lkw",
+  "by": "prelabeler",
+  "reason": "trailer behind the cab",
+  "proposal": {"format": "axel-vehicle-class", "format_version": 1, "vehicle_id": "UUID", "tool": {…}, "vehicle_class": "LkwAnh", …},
+  "at": "2000-01-01T12:00:00Z"
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `vehicle_class` | string | The class of the vehicle: one of `Pkw`, `PkwAnh`, `Lieferwagen`, `Lkw`, `LkwAnh`, `Sattelkraftfahrzeuge`, `Bus`, `Phantom`, or `original` verbatim (the person confirmed the weighing station's class, e.g. `Sonstige`). |
+| `original` | string \| null | The weighing station's class when the decision was made, verbatim; null if there was none. |
+| `by` | `"prelabeler"` \| `"user"` | `prelabeler`: a person accepted the proposal (`proposal.vehicle_class` equals `vehicle_class`). `user`: a person chose the class. Either way a person decided; a proposal alone never sets it. |
+| `reason` | string | The proposal's reason (`prelabeler`), else the person's; empty if none. |
+| `proposal` | object \| null | Verbatim copy of the proposal file there was when the decision was made (also when the person chose another class); null if there was none. |
+| `at` | timestamp | When the decision was made. |
+
+**The class of the vehicle** is `vehicle_class_review.vehicle_class` if it is set, else
+`frame.transform.vehicle_class`. The decision is a vehicle's, set in the aggregate's label file
+only, and applies to its single frames too.
+
+- It is independent of the labels: setting or changing it leaves the axles, the review and
+  `uncertain_checked_at` as they are, and it does not count as work done by hand on the labels. A
+  better prelabel can still replace an untouched label file (prelabel-format.md §3); the decision
+  stays.
+- Re-importing a prelabel and accepting a regenerated PCD keep it (`original` keeps the class it was
+  made against, also if `frame.transform` now holds another one).
+- Taking an export folder over (section 7) brings the decision along, also onto a changed PCD, unless
+  the current label file has one.
+
 ## 5. Prelabel reference
 
 `prelabel.document` is the complete, unmodified content of the prelabel file that was imported
@@ -282,7 +326,9 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
       "review_status": "ok",
       "axle_count": 3,
       "lift_axle_count": 1,
-      "reviewed_at": "2000-01-01T12:00:00.679280Z"
+      "reviewed_at": "2000-01-01T12:00:00.679280Z",
+      "vehicle_class": "Lkw",
+      "vehicle_class_review": {"vehicle_class": "LkwAnh", "original": "Lkw", "by": "prelabeler", …}
     },
     {
       "vehicle_id": "UUID",
@@ -294,7 +340,9 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
       "review_status": "bad_data",
       "axle_count": 3,
       "lift_axle_count": 1,
-      "reviewed_at": "2000-01-01T12:10:00.512000Z"
+      "reviewed_at": "2000-01-01T12:10:00.512000Z",
+      "vehicle_class": "Lkw",
+      "vehicle_class_review": {"vehicle_class": "LkwAnh", "original": "Lkw", "by": "prelabeler", …}
     }
   ],
   "skipped": [{"vehicle_id": "…", "day": "2000-01-01", "frame_index": null, "reason": "stale_pcd"}]
@@ -307,6 +355,10 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
 - `items[].frame_index` / `items[].selected` are `single_frame.frame_index` / `.selected` of the
   label file, null for an aggregate.
 - `items[].day` / `skipped[].day` is the day folder of the item (the recording day `YYYY-MM-DD`).
+- `items[].vehicle_class` is the weighing station's class (`<vehicle_id>.transform.json`, verbatim;
+  null if unknown), `items[].vehicle_class_review` the vehicle's class decision (section 4.2), from
+  its aggregate's label file, for its single frames too; null if nobody decided. The class of the
+  vehicle is `vehicle_class_review.vehicle_class`, else `vehicle_class`.
 - `items[].pcd` / `items[].labels` are absolute paths **as seen on the host** (not inside the
   container). `roots` gives the two base directories so a consumer with a different mount point can
   replace the prefix.
@@ -318,8 +370,9 @@ An export creates a new folder `<export_dir>/<YYYYMMDD-HHMMSS>/` containing
 
 An export folder can be imported again into another labels folder (for example after the PCDs were
 regenerated): label files whose PCD is unchanged come over whole, of the others only `bad_data`
-reviews and a person's ground-truth marks (if the ground truth is the same), matched by `day` and
-vehicle id. See the README, "Switching to fresh folders".
+reviews, a person's ground-truth marks (if the ground truth is the same) and class decisions,
+matched by `day` and vehicle id. A class decision of the current label file stays. See the README,
+"Switching to fresh folders".
 
 ## 8. Versioning
 
@@ -327,9 +380,11 @@ Any incompatible change increments `format_version` (and the schema file name). 
 check `format` and `format_version` and reject unknown versions.
 
 Version 1 was extended compatibly with single frames (`single_frame`, the export's `frame_index` /
-`selected`), the review status `bad_data`, `ground_truth_incorrect`, and the uncertain axles
+`selected`), the review status `bad_data`, `ground_truth_incorrect`, the uncertain axles
 (`axles[].uncertain_axle`, `axles[].uncertain_lift`, `uncertain_checked_at`; missing = `false` /
-null). Files written before stay valid; a consumer that only uses `status: "ok"` is not affected.
+null) and `vehicle_class_review` (missing = null). Files written before stay valid; a consumer that
+only uses `status: "ok"` is not affected. The export manifest (version 2) was extended compatibly
+with `items[].vehicle_class` and `items[].vehicle_class_review` (missing = null).
 
 The export manifest is at version 2 (label files stay at version 1): an export can take several
 review statuses and spans several days. Version 1 manifests have a single string

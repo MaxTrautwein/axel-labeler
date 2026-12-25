@@ -1,17 +1,18 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 
 import { AppState } from '../core/app-state';
 import { GT_WORD, compareGt } from '../core/gt';
 import { Icon, IconName } from '../core/icon';
 import { shortId, splitKey } from '../core/keys';
 import { AxelLabels, AxelPrelabel, GtState, LabelAxle, REVIEW_STATUS_TEXT, ReviewStatus, prelabelSourceOf } from '../core/models';
-import { Clouds } from '../core/review';
-import { CLASS_SHORT, REVIEW_ICON, VehicleStore, classOf } from '../core/vehicles';
+import { Clouds, Verdict } from '../core/review';
+import { REVIEW_ICON, VehicleStore, classCorrected, classShort, classTitle, effectiveClass } from '../core/vehicles';
 
 export type Tone = 'success' | 'danger' | 'warning' | 'neutral';
 
-export const STATUS_TONE: Record<ReviewStatus | 'gt_incorrect', Tone> = {
+export const STATUS_TONE: Record<Verdict, Tone> = {
   ok: 'success', not_ok: 'danger', bad_data: 'warning', unreviewed: 'neutral', gt_incorrect: 'warning',
+  class_keep: 'neutral', class_accept: 'neutral',
 };
 const GT_ICON: Record<GtState, IconName> = {
   match: 'check', gap_mismatch: 'x', count_mismatch: 'x', missing: 'circle-dashed', invalid: 'alert-triangle',
@@ -29,7 +30,14 @@ const GT_ICON: Record<GtState, IconName> = {
     @if (info(); as i) {
       <span class="mono id">{{ i.id }}</span>
       <span class="muted">{{ i.day }}</span>
-      @if (i.cls) { <span>{{ i.cls }}</span> }
+      @if (classEditable()) {
+        <button type="button" class="cls" [title]="i.clsTitle + ' (tap to change)'" (click)="classTap.emit()">{{ i.cls || 'Class?' }}</button>
+      } @else if (i.cls) {
+        <span [title]="i.clsTitle">{{ i.cls }}</span>
+      }
+      @if (i.proposal; as p) {
+        <span class="c-badge c-badge--info" [title]="p.title">{{ p.text }}</span>
+      }
       @if (i.axles) { <span>{{ i.axles }}</span> }
       @if (i.gt; as g) {
         <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
@@ -54,6 +62,11 @@ const GT_ICON: Record<GtState, IconName> = {
   styles: `
     :host { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 14px; line-height: 20px; }
     .id { font-weight: 700; }
+    .cls {
+      min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-strong);
+      background: var(--bg-raised); color: var(--fg); font: inherit;
+    }
+    .cls:hover { background: var(--bg-hover); }
     .comment { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
     /* a phone on its side: little height, one line */
     @media (orientation: landscape) and (max-height: 500px) { :host { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; } }
@@ -76,6 +89,9 @@ export class CardInfo {
   readonly sfNeeded = input(false);
   readonly skipped = input<{ text: string; title: string } | null>(null);
   readonly edited = input(false);
+  /** The class is a button (aggregates): a tap asks to change it (`classTap`). */
+  readonly classEditable = input(false);
+  readonly classTap = output<void>();
 
   private readonly summary = computed(() => this.vehicles.all().find((v) => v.id === this.key()) ?? null);
   /** The vehicle's GT is marked incorrect. */
@@ -90,11 +106,17 @@ export class CardInfo {
     const gt = compareGt(doc?.ground_truth?.axle_space, regular.map((a) => a.y), this.app.config().gt_tolerance_m);
     const gtState: GtState = this.gtMarked() ? 'incorrect' : gt.state;
     const status = doc?.review.status ?? s?.review_status ?? 'unreviewed';
-    const cls = s ? classOf(s) : 'none';
     return {
       id: shortId(k),
       day: splitKey(k).day,
-      cls: cls === 'none' ? (s?.vehicle_class ?? '') : CLASS_SHORT[cls],
+      cls: s ? classShort(effectiveClass(s)) + (classCorrected(s) ? '*' : '') : '',
+      clsTitle: s ? classTitle(s) : '',
+      proposal: s?.vehicle_class_proposal_open
+        ? {
+            text: `Proposal ${classShort(s.vehicle_class_proposal)}`,
+            title: `Class proposal: ${s.vehicle_class_proposal}${s.vehicle_class_proposal_reason ? ` (“${s.vehicle_class_proposal_reason}”)` : ''}`,
+          }
+        : null,
       axles: doc ? `${regular.length} axle${regular.length === 1 ? '' : 's'}${lift ? ` + ${lift} lift` : ''}` : '',
       gt: doc ? { text: gtState === 'missing' ? 'No GT' : `GT ${GT_WORD[gtState].text.toLowerCase()}`, tone: GT_WORD[gtState].tone, icon: GT_ICON[gtState] } : null,
       status: { text: REVIEW_STATUS_TEXT[status], tone: STATUS_TONE[status], icon: REVIEW_ICON[status] },

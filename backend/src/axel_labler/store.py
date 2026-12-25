@@ -8,6 +8,7 @@ Directory layout (each may be a CIFS share); every root holds one folder per rec
                          <id>/selected_frames.pcd (optional)                   read-only
     prelabel_dir/<day>/  <id>.prelabel.json, <id>/frame_<n>.prelabel.json      read-only
                          <id>/selected_frames.prelabel.json (optional, compared only)
+                         <id>.vehicle-class.json (optional class proposal, read live)
     labels_dir/<day>/    <id>.axles.json, <id>/frame_<n>.axles.json            written by us
 
 A vehicle is keyed `<day>/<id>` (`<id>` = `vehicle_id`, the PCD file stem), so `_rel` gives its
@@ -46,6 +47,7 @@ from axel_labler.fsio import (
 )
 from axel_labler.gt import apply_gt_mark, compare, depends_on_gt, prelabel_depends_on_gt
 from axel_labler.model import (
+    VEHICLE_CLASSES,
     BulkEdit,
     BulkFailure,
     BulkResult,
@@ -63,6 +65,9 @@ from axel_labler.model import (
     Review,
     ReviewStatus,
     SingleFrame,
+    VehicleClassDoc,
+    VehicleClassEdit,
+    VehicleClassReview,
     VehicleSummary,
     sort_axles,
     utc_now,
@@ -77,6 +82,8 @@ PCD_SUFFIX = ".pcd"
 RAW_PCD_SUFFIX = "_raw.pcd"
 LABEL_SUFFIX = ".axles.json"
 PRELABEL_SUFFIX = ".prelabel.json"
+# a proposal for the vehicle class, next to the prelabels; read live, never imported
+CLASS_SUFFIX = ".vehicle-class.json"
 TRANSFORM_SUFFIX = ".transform.json"
 FRAME_META_SUFFIX = ".json"
 FRAMES_TRANSFORM = "transform.json"
@@ -96,10 +103,11 @@ IMPORT_CHUNK = 4 * READ_THREADS
 ETA_MIN_S = 3  # a step's time left is told once it has run this long
 IMPORT_STEP = "importing prelabels"
 BULK_STEP = "editing vehicles"
-# version of the cached label and prelabel infos: a cached info of another version is read again
-INFO_VERSION = 3
-# the same for the cached transform infos
+# versions of the cached file infos: a cached info of another version is read again
+LABEL_INFO_VERSION = 4
+PRELABEL_INFO_VERSION = 3
 TRANSFORM_INFO_VERSION = 1
+CLASS_INFO_VERSION = 1
 VEHICLES_STEP = "building the vehicle list"
 
 Key = tuple[str, int | None]
@@ -442,24 +450,37 @@ def _scan_frames(
 
 
 def _scan_items(
-    directory: Path | None, suffix: str, act: Activity | None = None
+    directory: Path | None,
+    suffix: str,
+    act: Activity | None = None,
+    also: dict[str, dict[str, os.DirEntry]] | None = None,
 ) -> dict[Key, os.DirEntry]:
-    """Aggregate files `<id><suffix>` and frame files `<id>/frame_<n><suffix>`."""
+    """Aggregate files `<id><suffix>` and frame files `<id>/frame_<n><suffix>`. `also`: suffix ->
+    dict to fill with the aggregate files `<id><suffix>` of the same listing."""
     entries = _entries(directory)  # one listing for the files and the vehicle folders
+    for extra, found in (also or {}).items():
+        found |= _pick(entries, extra)
     out: dict[Key, os.DirEntry] = {(vid, None): e for vid, e in _pick(entries, suffix).items()}
     subdirs = [e for e in entries if ID_RE.match(e.name) and e.is_dir()]
     return out | _scan_frames(subdirs, suffix, act)
 
 
 def _scan_days(
-    root: Path | None, suffix: str, act: Activity | None = None
+    root: Path | None,
+    suffix: str,
+    act: Activity | None = None,
+    also: dict[str, dict[str, os.DirEntry]] | None = None,
 ) -> dict[Key, os.DirEntry]:
-    """`_scan_items` of every day folder of `root`, keyed `<day>/<id>`; `act` counts the vehicle
-    folders listed."""
+    """`_scan_items` of every day folder of `root`, keyed `<day>/<id>` (also those of `also`);
+    `act` counts the vehicle folders listed."""
     out: dict[Key, os.DirEntry] = {}
     for d in _day_dirs(root):
-        for (vid, frame), e in _scan_items(Path(d.path), suffix, act).items():
+        found: dict[str, dict[str, os.DirEntry]] = {extra: {} for extra in also or {}}
+        for (vid, frame), e in _scan_items(Path(d.path), suffix, act, found).items():
             out[(f"{d.name}/{vid}", frame)] = e
+        for extra, picked in found.items():
+            assert also is not None
+            also[extra] |= {f"{d.name}/{vid}": e for vid, e in picked.items()}
     return out
 
 
@@ -489,8 +510,9 @@ def from_selected_frames(doc: LabelDoc) -> bool:
 def _label_info(doc: LabelDoc) -> dict[str, Any]:
     mark = doc.ground_truth_incorrect
     review = doc.review
+    cls = doc.vehicle_class_review
     return {
-        "v": INFO_VERSION,
+        "v": LABEL_INFO_VERSION,
         "valid": True,
         "axles": [[a.type, a.y] for a in doc.axles],
         "uncertain": [
@@ -500,6 +522,10 @@ def _label_info(doc: LabelDoc) -> dict[str, Any]:
         "checked": doc.uncertain_checked_at is not None,
         "gt": doc.ground_truth.axle_space if doc.ground_truth else None,
         "gt_incorrect": [mark.by, mark.reason] if mark else None,
+        # the class decision: class, by, reason, and the class of the proposal it was made on
+        "class_review": (
+            [cls.vehicle_class, cls.by, cls.reason, proposal_class(cls)] if cls else None
+        ),
         "depends": prelabel_depends_on_gt(doc.prelabel.document if doc.prelabel else None),
         "unchanged": unchanged_from_prelabel(doc),
         "prelabel_sha": doc.prelabel.file_sha256 if doc.prelabel else None,
@@ -509,6 +535,35 @@ def _label_info(doc: LabelDoc) -> dict[str, Any]:
         "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
         "updated_at": doc.updated_at.isoformat(),
     }
+
+
+def proposal_class(review: VehicleClassReview) -> str | None:
+    """The class of the proposal a class decision was made on (None: there was none)."""
+    value = (review.proposal or {}).get("vehicle_class")
+    return value if isinstance(value, str) else None
+
+
+def proposal_open(proposal: str | None, db_class: str | None, review: list[Any] | None) -> bool:
+    """The proposal (its class) differs from the class in effect and nobody decided on it yet;
+    `review`: the `class_review` of the label info."""
+    if proposal is None:
+        return False
+    if review is None:
+        return proposal != db_class
+    return proposal != review[0] and proposal != review[3]
+
+
+def _read_class_doc(raw: bytes, vid: str) -> VehicleClassDoc:
+    try:
+        cdoc = VehicleClassDoc.model_validate_json(raw)
+    except ValidationError as exc:
+        raise InvalidError(f"vehicle-class proposal invalid: {_short(exc)}") from exc
+    if cdoc.vehicle_id != vid:
+        raise InvalidError(
+            f"vehicle-class proposal vehicle_id {cdoc.vehicle_id!r} does not match file name "
+            f"{vid!r}"
+        )
+    return cdoc
 
 
 def _read_prelabel(raw: bytes, key: Key) -> PrelabelDoc:
@@ -551,6 +606,7 @@ class Store:
         self._labels: dict[Key, dict[str, Any]] = {}
         self._prelabels: dict[Key, dict[str, Any]] = {}
         self._transforms: dict[str, dict[str, Any]] = {}  # vid -> info of <id>.transform.json
+        self._classes: dict[str, dict[str, Any]] = {}  # vid -> info of <id>.vehicle-class.json
         self._frame_labels: dict[str, set[int]] = {}  # vid -> frames with a label file
         self._stale: dict[Key, bool] = {}
         self._summaries: dict[str, VehicleSummary] = {}
@@ -678,6 +734,11 @@ class Store:
             return None
         return self.cfg.prelabel_dir / _rel((vid, frame), PRELABEL_SUFFIX)
 
+    def class_path(self, vid: str) -> Path | None:
+        if self.cfg.prelabel_dir is None:
+            return None
+        return self.cfg.prelabel_dir / f"{vid}{CLASS_SUFFIX}"
+
     def health(self) -> dict[str, Any]:
         cfg = self.cfg
 
@@ -714,6 +775,9 @@ class Store:
             if what != "transform":
                 steps.append(f"listing {what} folders")
             steps += [f"checking {what} files", f"reading {what} files"]
+        if self.cfg.prelabel_dir:
+            # the class proposals are picked from the listings of the prelabel day folders
+            steps += ["checking class files", "reading class files"]
         return [*steps, VEHICLES_STEP]
 
     def rescan(self) -> None:
@@ -757,13 +821,17 @@ class Store:
                 self._read_label_info,
                 seen,
                 "label files",
-                INFO_VERSION,
+                LABEL_INFO_VERSION,
             )
             prelabels: dict[Key, dict[str, Any]] = {}
+            classes: dict[Key, dict[str, Any]] = {}
             if cfg.prelabel_dir is not None:
                 log.info("rescan: indexing prelabel files in %s", cfg.prelabel_dir)
                 act.step_to("listing prelabel folders")
-                prelabel_files = _scan_days(cfg.prelabel_dir, PRELABEL_SUFFIX, act)
+                class_files: dict[str, os.DirEntry] = {}
+                prelabel_files = _scan_days(
+                    cfg.prelabel_dir, PRELABEL_SUFFIX, act, {CLASS_SUFFIX: class_files}
+                )
                 prelabels = self._index(
                     prelabel_files,
                     "P",
@@ -771,7 +839,16 @@ class Store:
                     self._read_prelabel_info,
                     seen,
                     "prelabel files",
-                    INFO_VERSION,
+                    PRELABEL_INFO_VERSION,
+                )
+                classes = self._index(
+                    {(vid, None): e for vid, e in class_files.items()},
+                    "C",
+                    CLASS_SUFFIX,
+                    self._read_class_info,
+                    seen,
+                    "class files",
+                    CLASS_INFO_VERSION,
                 )
             act.step_to(VEHICLES_STEP)
             self._cache.prune(seen)
@@ -779,6 +856,7 @@ class Store:
             self._days = [d.name for d in days]
             self._pcd_ids = set(pcds)
             self._transforms = {vid: info for (vid, _), info in transforms.items()}
+            self._classes = {vid: info for (vid, _), info in classes.items()}
             self._labels = labels
             self._prelabels = prelabels
             self._frame_labels = {}
@@ -874,21 +952,35 @@ class Store:
             return _label_info(LabelDoc.model_validate_json(path.read_bytes()))
         except (OSError, ValidationError) as exc:
             error = f"label file invalid: {_short(exc, 200)}"
-            return {"v": INFO_VERSION, "valid": False, "error": error}
+            return {"v": LABEL_INFO_VERSION, "valid": False, "error": error}
 
-    def _read_prelabel_info(self, path: Path, key: Key) -> dict[str, Any]:
+    def _read_class_info(self, path: Path, key: Key) -> dict[str, Any]:
+        """The class and reason of a class proposal file."""
+        v = CLASS_INFO_VERSION
         try:
             raw = path.read_bytes()
         except OSError as exc:
-            return {"v": INFO_VERSION, "valid": False, "error": f"prelabel unreadable: {exc}"}
+            return {"v": v, "valid": False, "error": f"vehicle-class proposal unreadable: {exc}"}
+        try:
+            cdoc = _read_class_doc(raw, split_key(key[0])[1])
+        except InvalidError as exc:
+            return {"v": v, "valid": False, "error": str(exc)}
+        return {"v": v, "valid": True, "class": cdoc.vehicle_class, "reason": cdoc.reason}
+
+    def _read_prelabel_info(self, path: Path, key: Key) -> dict[str, Any]:
+        v = PRELABEL_INFO_VERSION
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            return {"v": v, "valid": False, "error": f"prelabel unreadable: {exc}"}
         sha = sha256_bytes(raw)
         try:
             pdoc = _read_prelabel(raw, key)
         except InvalidError as exc:
-            return {"v": INFO_VERSION, "valid": False, "sha": sha, "error": str(exc)}
+            return {"v": v, "valid": False, "sha": sha, "error": str(exc)}
         claim = pdoc.ground_truth_incorrect
         return {
-            "v": INFO_VERSION,
+            "v": v,
             "valid": True,
             "sha": sha,
             "axles": [[a.type, a.y] for a in pdoc.axles],
@@ -920,9 +1012,11 @@ class Store:
             speed=ti.get("speed"),
             data_source_identifier=ti.get("data_source_identifier"),
         )
-        errors = [i["error"] for i in (li, pi) if i and not i["valid"]]
+        ci = self._classes.get(vid)
+        errors = [i["error"] for i in (li, pi, ci) if i and not i["valid"]]
         if errors:
             s.error = "; ".join(errors)
+        self._class_state(s, vid, ci)
         valid_label = li is not None and li["valid"]
         axles: list[list[Any]] = []
         gt: str | None = None
@@ -963,6 +1057,19 @@ class Store:
                 if self._labels[(vid, n)].get("review", "unreviewed") != "unreviewed":
                     s.frames_reviewed += 1
         return s
+
+    def _class_state(self, s: VehicleSummary, vid: str, ci: dict[str, Any] | None) -> None:
+        """The vehicle's class decision (from the aggregate's label file) and proposal."""
+        agg = self._labels.get((vid, None))
+        review = agg.get("class_review") if agg and agg["valid"] else None
+        if review is not None:
+            s.vehicle_class_set, s.vehicle_class_by, s.vehicle_class_reason = review[:3]
+        if ci is not None and ci["valid"]:
+            s.vehicle_class_proposal = ci["class"]
+            s.vehicle_class_proposal_reason = ci["reason"]
+        s.vehicle_class_proposal_open = proposal_open(
+            s.vehicle_class_proposal, s.vehicle_class, review
+        )
 
     def _gt_mark(self, vid: str) -> tuple[Any, str] | None:
         """The vehicle's GT mark (by, reason), from the index: the aggregate's label file, or the
@@ -1406,14 +1513,102 @@ class Store:
             self._write_doc(key, doc)
             return self.open(vid, frame)
 
+    def _load_class(self, vid: str) -> tuple[bytes, VehicleClassDoc] | None:
+        """The validated `<id>.vehicle-class.json`, None if there is none.
+
+        Raises InvalidError for an invalid file, OSError if it cannot be read.
+        """
+        path = self.class_path(vid)
+        if path is None:
+            return None
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            return None
+        return raw, _read_class_doc(raw, split_key(vid)[1])
+
+    def class_proposal(self, vid: str) -> tuple[VehicleClassDoc | None, list[str]]:
+        """The vehicle's class proposal (its current file), and warnings."""
+        self.check_key(vid)
+        try:
+            pre = self._load_class(vid)
+        except OSError as exc:
+            return None, [f"vehicle-class proposal unreadable: {exc}"]
+        except InvalidError as exc:
+            return None, [str(exc)]
+        return (pre[1] if pre else None), []
+
+    def db_class(self, vid: str) -> str | None:
+        """`vehicle_class` of the vehicle's transform.json, read now (None if unknown)."""
+        return self._read_transform_info(self.transform_path(vid))["vehicle_class"]
+
+    def set_vehicle_class(
+        self, vid: str, edit: VehicleClassEdit, if_match: str | None = None
+    ) -> LabelDoc:
+        """A person decides on the vehicle class (aggregates only), or removes the decision.
+
+        Only `vehicle_class_review` changes; a vehicle without a label file gets one, as on
+        opening it. `if_match` (optional): the label file's ETag as the caller read it."""
+        self.check_key(vid)
+        with self.lock:
+            doc = self.read_doc(vid)
+            if if_match is not None and (doc is None or _normalize_etag(if_match) != etag(doc)):
+                raise ConflictError("the label file was changed elsewhere; reload it first")
+            if doc is None:
+                doc = self.open(vid).doc
+            review = self._class_review(vid, edit)
+            if review == doc.vehicle_class_review:
+                return doc
+            doc.vehicle_class_review = review
+            doc.updated_at = utc_now()
+            self._write_doc((vid, None), doc)
+            return doc
+
+    def _class_review(self, vid: str, edit: VehicleClassEdit) -> VehicleClassReview | None:
+        """The decision `edit` asks for, from the current transform.json and proposal file."""
+        if edit.restore is not None:
+            return edit.restore
+        if edit.vehicle_class is None:
+            return None
+        original = self.db_class(vid)
+        try:
+            pre = self._load_class(vid)
+        except OSError as exc:
+            raise StoreError(f"vehicle-class proposal unreadable: {exc}") from exc
+        except InvalidError:
+            if edit.accept_proposal:
+                raise
+            pre = None
+        proposal = json.loads(pre[0]) if pre else None
+        if edit.accept_proposal:
+            if pre is None or pre[1].vehicle_class != edit.vehicle_class:
+                raise ConflictError("the vehicle-class proposal changed; reload it first")
+            reason, by = pre[1].reason, "prelabeler"
+        else:
+            if edit.vehicle_class not in VEHICLE_CLASSES and edit.vehicle_class != original:
+                raise InvalidError(
+                    f"vehicle class {edit.vehicle_class!r} is neither one of "
+                    f"{', '.join(VEHICLE_CLASSES)} nor the weighing station's"
+                )
+            reason, by = edit.reason, "user"
+        return VehicleClassReview(
+            vehicle_class=edit.vehicle_class,
+            original=original,
+            by=by,
+            reason=reason,
+            proposal=proposal,
+            at=utc_now(),
+        )
+
     def take_over(self, key: Key, src: LabelDoc) -> Literal["labels", "review"] | ImportSkipReason:
         """Take over an exported label file into this labels folder as item `key`
         (`export.run_import`, which matched it by day, vehicle id and frame).
 
-        The PCD is identical (same SHA-256): the whole label file, if the current one is untouched.
-        The PCD changed: only a bad-data review, if the current label file is unreviewed, and a
-        person's GT mark, if the current one has none and the ground truth is the same. Nothing is
-        overwritten. Returns "labels", "review" or the reason the item was skipped.
+        The PCD is identical (same SHA-256): the whole label file, if the current one is untouched
+        (a class decision of the current one stays). The PCD changed: only a bad-data review, if
+        the current label file is unreviewed, a person's GT mark, if the current one has none and
+        the ground truth is the same, and the class decision, if the current one has none. Nothing
+        is overwritten. Returns "labels", "review" or the reason the item was skipped.
         """
         vid, frame = key
         self.check_key(vid, frame)
@@ -1422,7 +1617,13 @@ class Store:
             if not pcd.is_file():
                 return "missing_pcd"
             same_pcd = sha256_file(pcd) == src.pcd.sha256
-            if not same_pcd and src.review.status != "bad_data" and not user_marked(src):
+            src_class = src.vehicle_class_review
+            if (
+                not same_pcd
+                and src.review.status != "bad_data"
+                and not user_marked(src)
+                and src_class is None
+            ):
                 return "pcd_changed"
             try:
                 current = self.read_doc(vid, frame)
@@ -1434,24 +1635,31 @@ class Store:
                 doc = src.model_copy(deep=True)
                 doc.frame = Frame(transform=_read_json(self.transform_path(vid, frame)))
                 doc.single_frame = self._single_frame(key)
+                if current is not None and current.vehicle_class_review is not None:
+                    doc.vehicle_class_review = current.vehicle_class_review
                 outcome: Literal["labels", "review"] = "labels"
             else:
                 take_review = src.review.status == "bad_data" and (
                     current is None or current.review.status == "unreviewed"
                 )
                 take_mark = user_marked(src) and (current is None or not user_marked(current))
-                if not take_review and not take_mark:
+                take_class = src_class is not None and (
+                    current is None or current.vehicle_class_review is None
+                )
+                if not take_review and not take_mark and not take_class:
                     return "already_labeled"
                 # a new label file is made as on opening the item (with its prelabel)
                 doc = self.open(vid, frame).doc
                 if take_mark and axle_space(doc.ground_truth) != axle_space(src.ground_truth):
                     take_mark = False  # the mark was for another spacing
-                if not take_review and not take_mark:
+                if not take_review and not take_mark and not take_class:
                     return "pcd_changed"
                 if take_review:
                     doc.review = src.review.model_copy()
                 if take_mark:
                     doc.ground_truth_incorrect = src.ground_truth_incorrect
+                if take_class:
+                    doc.vehicle_class_review = src_class
                 outcome = "review"
             doc.updated_at = utc_now()
             self._write_doc(key, doc)
@@ -1655,7 +1863,10 @@ class Store:
             if doc is not None:
                 item.seen = etag(doc)
             if doc is None or item.replaced:
+                # a class decision is about the vehicle, not the prelabel: it stays
+                kept = doc.vehicle_class_review if doc is not None else None
                 doc = self._new_doc(key, pcd_sha, points)
+                doc.vehicle_class_review = kept
             self._apply_prelabel(key, doc, *pre, points=points)
             doc.updated_at = utc_now()
             item.doc, item.stale = doc, doc.pcd.sha256 != pcd_sha

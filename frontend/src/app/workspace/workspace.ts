@@ -8,9 +8,10 @@ import { Icon } from '../core/icon';
 import { itemCommands, splitKey } from '../core/keys';
 import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
-import { VehicleFilter, VehicleStore, filterFromParams, filterToParams } from '../core/vehicles';
+import { VehicleFilter, VehicleStore, effectiveClass, filterFromParams, filterToParams } from '../core/vehicles';
 import { AxleTable } from '../panels/axle-table';
 import { ComparePanel } from '../panels/compare-panel';
+import { ClassPanel } from '../panels/class-panel';
 import { GtPanel } from '../panels/gt-panel';
 import { PrelabelPanel } from '../panels/prelabel-panel';
 import { ReviewPanel } from '../panels/review-panel';
@@ -21,7 +22,7 @@ import { View3d } from '../view-3d/view-3d';
 
 @Component({
   selector: 'app-workspace',
-  imports: [Icon, VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, ComparePanel, GtPanel, PrelabelPanel, ReviewPanel],
+  imports: [Icon, VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, ClassPanel, ComparePanel, GtPanel, PrelabelPanel, ReviewPanel],
   host: { '(window:keydown)': 'key($event)' },
   templateUrl: './workspace.html',
   styleUrl: './workspace.css',
@@ -61,7 +62,8 @@ export class Workspace {
     const s = this.ed.summary();
     const f = this.ed.frame();
     const parts = [splitKey(this.ed.id()!).day, f === null ? 'Aggregate' : `Frame ${f} · ${s?.selected ? 'selected' : 'unselected'}`];
-    if (s?.vehicle_class) parts.push(s.vehicle_class);
+    const cls = s ? effectiveClass(s) : null;
+    if (cls) parts.push(s!.vehicle_class_set !== null && cls !== s!.vehicle_class ? `${cls} (DB: ${s!.vehicle_class ?? 'none'})` : cls);
     const p = this.ed.points();
     if (p) parts.push(`${p.count.toLocaleString('en-US')} points` + (this.ed.showsSelectedFrames() ? ' (selected frames)' : ''));
     return parts.join(' · ');

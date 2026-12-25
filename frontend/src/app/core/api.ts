@@ -19,6 +19,7 @@ import {
   ReviewStatus,
   STRIDE,
   SaveResponse,
+  VehicleClassEdit,
   VehicleResponse,
   VehicleSummary,
 } from './models';
@@ -133,6 +134,18 @@ export class Api {
     const headers = new HttpHeaders({ 'If-Match': etag });
     const r = await firstValueFrom(
       this.http.put<SaveResponse>(this.url(id), edit, { headers, params: this.params(frame), observe: 'response' }),
+    );
+    return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
+  }
+
+  /**
+   * A person's decision on the vehicle class (aggregates only), saved at once; only the decision
+   * changes. `etag`: the label file as read (409 if it changed since); null: no check.
+   */
+  async setVehicleClass(id: string, edit: VehicleClassEdit, etag: string | null): Promise<WithEtag<SaveResponse>> {
+    const headers = etag === null ? undefined : new HttpHeaders({ 'If-Match': etag });
+    const r = await firstValueFrom(
+      this.http.put<SaveResponse>(this.url(id, '/vehicle-class'), edit, { headers, observe: 'response' }),
     );
     return { body: r.body!, etag: r.headers.get('ETag') ?? '' };
   }

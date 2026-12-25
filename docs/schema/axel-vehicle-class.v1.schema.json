@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "axel-vehicle-class.v1.schema.json",
+  "$defs": {
+    "PrelabelTool": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Tool name, e.g. 'my-prelabeler'.",
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool version, e.g. a git commit.",
+          "title": "Version"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "PrelabelTool",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One proposal file `<day>/<vehicle_id>.vehicle-class.json` next to the prelabels: a tool's\nproposal for the vehicle class. It only suggests; a person accepts it or not.",
+  "properties": {
+    "format": {
+      "const": "axel-vehicle-class",
+      "default": "axel-vehicle-class",
+      "title": "Format",
+      "type": "string"
+    },
+    "format_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Format Version",
+      "type": "integer"
+    },
+    "vehicle_id": {
+      "title": "Vehicle Id",
+      "type": "string"
+    },
+    "tool": {
+      "$ref": "#/$defs/PrelabelTool"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "vehicle_class": {
+      "description": "The proposed class.",
+      "enum": [
+        "Pkw",
+        "PkwAnh",
+        "Lieferwagen",
+        "Lkw",
+        "LkwAnh",
+        "Sattelkraftfahrzeuge",
+        "Bus",
+        "Phantom"
+      ],
+      "title": "Vehicle Class",
+      "type": "string"
+    },
+    "reason": {
+      "default": "",
+      "description": "Short free text, shown in the labeler.",
+      "title": "Reason",
+      "type": "string"
+    },
+    "score": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Tool-specific confidence score.",
+      "title": "Score"
+    },
+    "tool_meta": {
+      "additionalProperties": true,
+      "description": "Free-form tool data (fit parameters, debug values).",
+      "title": "Tool Meta",
+      "type": "object"
+    }
+  },
+  "required": [
+    "format",
+    "format_version",
+    "vehicle_id",
+    "tool",
+    "created_at",
+    "vehicle_class",
+    "reason",
+    "score",
+    "tool_meta"
+  ],
+  "title": "AxelVehicleClass",
+  "type": "object"
+}

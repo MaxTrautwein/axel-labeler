@@ -18,7 +18,8 @@
           -10.25
         ]
       },
-      "config": {}
+      "config": {},
+      "vehicle_class": "Lkw"
     }
   },
   "ground_truth": {
@@ -27,6 +28,27 @@
     "weighing_data_id": 4711
   },
   "ground_truth_incorrect": null,
+  "vehicle_class_review": {
+    "vehicle_class": "LkwAnh",
+    "original": "Lkw",
+    "by": "prelabeler",
+    "reason": "trailer behind the cab",
+    "proposal": {
+      "format": "axel-vehicle-class",
+      "format_version": 1,
+      "vehicle_id": "UUID",
+      "tool": {
+        "name": "my-prelabeler",
+        "version": "abc1234"
+      },
+      "created_at": "2000-01-01T10:00:00Z",
+      "vehicle_class": "LkwAnh",
+      "reason": "trailer behind the cab",
+      "score": 0.93,
+      "tool_meta": {}
+    },
+    "at": "2000-01-01T12:00:00.679280Z"
+  },
   "prelabel": {
     "imported_at": "2000-01-01T12:00:00.675894Z",
     "file_sha256": "71be02aaeeb110d9c7cdbf08ed5aedefb354c0e559f94e16512f3f0992c3d96c",

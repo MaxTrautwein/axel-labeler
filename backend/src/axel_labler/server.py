@@ -22,6 +22,8 @@ from axel_labler.model import (
     LabelEdit,
     PrelabelDoc,
     ReviewStatus,
+    VehicleClassDoc,
+    VehicleClassEdit,
     VehicleSummary,
 )
 from axel_labler.store import NEW_ETAG, OpenResult, Store, StoreError, etag, make_key
@@ -39,6 +41,10 @@ class VehicleResponse(BaseModel):
     selected_prelabel: PrelabelDoc | None = Field(
         default=None,
         description="Aggregate only: the prelabel of `<id>/selected_frames.pcd`, for comparison.",
+    )
+    vehicle_class_proposal: VehicleClassDoc | None = Field(
+        default=None,
+        description="The vehicle's class proposal (`<id>.vehicle-class.json`, read now).",
     )
     labels_on_disk: bool = Field(
         default=True,
@@ -110,14 +116,16 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         tag = etag(result.doc) if result.exists else NEW_ETAG
         response.headers["ETag"] = f'"{tag}"'
         selected, selected_warnings = store.selected_prelabel(vid) if frame is None else (None, [])
+        proposal, class_warnings = store.class_proposal(vid)
         return VehicleResponse(
             doc=result.doc,
             summary=store.summary(vid, frame),
             vehicle=store.summary(vid),
             stale=result.stale,
             prelabel_updated=result.prelabel_updated,
-            warnings=result.warnings + selected_warnings,
+            warnings=result.warnings + selected_warnings + class_warnings,
             selected_prelabel=selected,
+            vehicle_class_proposal=proposal,
             labels_on_disk=result.on_disk,
         )
 
@@ -174,6 +182,21 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         doc = store.save(key, edit, if_match, frame)
         response.headers["ETag"] = f'"{etag(doc)}"'
         return SaveResponse(doc=doc, summary=store.summary(key, frame), vehicle=store.summary(key))
+
+    @app.put("/api/vehicles/{day}/{vid}/vehicle-class")
+    def put_vehicle_class(
+        day: str,
+        vid: str,
+        edit: VehicleClassEdit,
+        response: Response,
+        if_match: str | None = Header(None),
+    ) -> SaveResponse:
+        """A person's decision on the vehicle class (aggregates only); saved at once, only the
+        decision changes. `If-Match` (optional): refuse (409) if the label file changed."""
+        key = make_key(day, vid)
+        doc = store.set_vehicle_class(key, edit, if_match)
+        response.headers["ETag"] = f'"{etag(doc)}"'
+        return SaveResponse(doc=doc, summary=store.summary(key), vehicle=store.summary(key))
 
     @app.get("/api/vehicles/{day}/{vid}/frames")
     def frames(day: str, vid: str) -> list[VehicleSummary]:
