@@ -23,10 +23,12 @@ import { PhoneTabs } from '../review/phone-tabs';
 
       <section aria-labelledby="cs-what">
         <h2 id="cs-what">Vehicle class</h2>
-        <p class="muted">One vehicle at a time, with its side view. A tap on a class saves it and opens the next vehicle:
-          the weighing station's class (tagged <b>DB</b>) to keep it, another one to correct it, or <b>Accept</b> for an
-          open proposal. <b>Undo</b> takes it back.</p>
+        <p class="muted">One vehicle at a time, with its side view. A tap saves the class and opens the next vehicle:
+          <b>Keep</b> for the weighing station's class (tagged <b>DB</b>), another class to correct it, or <b>Accept</b> for
+          an open proposal. <b>Undo</b> takes it back.</p>
         <p class="muted small">Only the class decision is saved: the axles, the review and its comment stay as they are.</p>
+        <button type="button" class="btn btn-link px-0 guide" (click)="app.classGuideOpen.set(true)">
+          <app-icon name="help-circle" [size]="20" />How to choose the class</button>
       </section>
 
       <section aria-labelledby="cs-vehicles">
@@ -80,6 +82,7 @@ import { PhoneTabs } from '../review/phone-tabs';
     section { display: flex; flex-direction: column; gap: 8px; }
     section > p { margin: 0; }
     .btn { min-height: 40px; --bs-btn-font-size: 16px; }
+    .guide { align-self: flex-start; }
     .skips { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .skips p { margin: 0; }
     .check { display: flex; align-items: center; gap: 12px; min-height: 40px; margin: 0; }

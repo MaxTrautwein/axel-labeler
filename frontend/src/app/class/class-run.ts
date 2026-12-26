@@ -12,7 +12,7 @@ import { Icon } from '../core/icon';
 import { shortId } from '../core/keys';
 import { LastAction, SidePoints, cardPoints, loadReviewPrefs, orderQueue, saveReviewPrefs } from '../core/review';
 import { SettingsStore } from '../core/settings';
-import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
+import { VehicleFilter, VehicleStore, filterFromParams, keepChoice, matches } from '../core/vehicles';
 import { CardInfo } from '../review/card-info';
 import { ClassPick, ClassPicker } from '../review/class-picker';
 import { ReviewView } from '../review/review-view';
@@ -33,6 +33,7 @@ const PICK_GUARD_MS = 600;
   host: {
     '(window:keydown)': 'keydown($event)',
     '(contextmenu)': '$event.preventDefault()',
+    '(click)': 'clicked($event)',
   },
 })
 export class ClassRun {
@@ -60,6 +61,8 @@ export class ClassRun {
   /** The open item's summary (null: not loaded yet): the picker needs it. */
   readonly summary = computed(() => this.session.current()?.summary ?? null);
   readonly proposal = computed(() => this.session.current()?.proposal ?? null);
+  /** What Keep (Enter) does on the open vehicle (null: no class to keep, or not loaded yet). */
+  readonly keepIt = computed(() => keepChoice(this.summary()));
   readonly clouds = this.session.currentClouds;
   readonly noFrames = computed(() => this.clouds() !== null && !this.clouds()?.frames);
   readonly sideShown = computed<SidePoints>(() => (this.noFrames() ? 'aggregate' : this.sidePoints()));
@@ -152,6 +155,31 @@ export class ClassRun {
     if (!this.session.current() || this.tooSoon()) return;
     this.session.pick(p.edit, p.text);
     this.buzz(15);
+  }
+
+  /** Keep the class in effect and open the next vehicle; a decided one only goes on (nothing written). */
+  keep(): void {
+    const k = this.keepIt();
+    if (!k || !this.session.current() || this.tooSoon()) return;
+    if (k.save) {
+      this.session.pick({ vehicle_class: k.cls }, k.text);
+      this.buzz(15);
+    } else {
+      this.session.go(this.session.index() + 1);
+    }
+  }
+
+  openGuide(): void {
+    this.app.classGuideOpen.set(true);
+  }
+
+  /**
+   * A button clicked with a pointer gives its focus up: Enter means Keep, not that button again
+   * (keyboard focus and Tab + Enter work as ever).
+   */
+  clicked(e: MouseEvent): void {
+    const f = document.activeElement;
+    if (e.detail > 0 && f instanceof HTMLElement && f.closest('button, a')) f.blur();
   }
 
   private tooSoon(): boolean {
@@ -249,10 +277,16 @@ export class ClassRun {
       e.preventDefault();
       if (!e.repeat && this.session.current()) this.picker()?.setNth(Number(k));
     } else if (k === 'Enter') {
-      // a focused button takes Enter itself
+      // a button focused by the keyboard takes Enter itself
       if (t.closest('button, a')) return;
       e.preventDefault();
+      if (!e.repeat) this.keep();
+    } else if (k === 'a' || k === 'A') {
+      e.preventDefault();
       if (!e.repeat && this.session.current()) this.picker()?.acceptOpen();
+    } else if (k === '?') {
+      e.preventDefault();
+      this.openGuide();
     } else if (k === 'ArrowRight' || k === 'PageDown') {
       e.preventDefault();
       if (!e.repeat) this.skip();

@@ -13,6 +13,8 @@
   @if (app.status(); as st) {
     <span class="task-status" [title]="st.text"><span class="spinner" aria-hidden="true"></span><span class="task-text">{{ st.text }}</span></span>
   }
+  <button type="button" class="btn btn-outline-secondary ib" (click)="openGuide()" aria-label="How to choose the class"
+    title="How to choose the class (?)"><app-icon name="help-circle" [size]="20" /></button>
 </header>
 
 <section class="card" aria-label="Vehicle">
@@ -32,7 +34,7 @@
   } @else {
     @if (key(); as k) {
       <app-card-info class="info" [key]="k" [doc]="doc()" [axles]="axles()" [clouds]="clouds()"
-        [stale]="session.current()?.stale ?? false" [skipped]="skipInfo()" />
+        [stale]="session.current()?.stale ?? false" [skipped]="skipInfo()" [weight]="true" />
     }
     @if (error(); as err) {
       <div class="msg">
@@ -84,9 +86,24 @@
 @if (ready() && !session.done()) {
   <app-class-picker class="pick" [summary]="summary()" [proposalFile]="proposal()" [keys]="true" (pick)="pick($event)" />
 }
+<!-- Back | Keep | Skip: Keep has the same place on every vehicle (Enter) -->
 <div class="actions">
-  <button type="button" class="btn btn-outline-secondary nav" [disabled]="session.index() === 0" (click)="back()"
-    title="Back to the previous vehicle (←)"><app-icon name="chevron-left" />Back</button>
-  <button type="button" class="btn btn-outline-secondary nav" [disabled]="session.done()" (click)="skip()"
-    title="Skip to the next vehicle without a class (→)">Skip<app-icon name="chevron-right" /></button>
+  <button type="button" class="btn btn-outline-secondary step back" [disabled]="session.index() === 0" (click)="back()"
+    aria-label="Back" title="Back to the previous vehicle (←)"><app-icon name="chevron-left" /><span class="step-text">Back</span></button>
+  @if (ready() && !session.done()) {
+    @if (keepIt(); as k) {
+      <button type="button" class="btn keep" [class.btn-primary]="k.primary" [class.btn-outline-secondary]="!k.primary"
+        [attr.aria-label]="k.label + (k.tag === 'DB' ? ', the DB class' : ', already decided')" [title]="k.title + ' (Enter)'"
+        (click)="keep()">
+        <span class="kname">{{ k.label }}</span>
+        <span class="tag" aria-hidden="true">{{ k.tag }}</span><kbd aria-hidden="true">Enter</kbd>
+      </button>
+    } @else if (summary()) {
+      <span class="keep none" title="The weighing station gave no class: choose one">No class to keep</span>
+    } @else {
+      <button type="button" class="btn btn-outline-secondary keep" disabled>Keep</button>
+    }
+  }
+  <button type="button" class="btn btn-outline-secondary step skip" [disabled]="session.done()" (click)="skip()"
+    aria-label="Skip" title="Skip to the next vehicle without a class (→)"><span class="step-text">Skip</span><app-icon name="chevron-right" /></button>
 </div>

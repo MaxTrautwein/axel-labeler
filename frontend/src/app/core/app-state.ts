@@ -74,6 +74,8 @@ export class AppState {
   readonly healthError = signal<string | null>(null);
   /** The keyboard shortcut sheet is open (top bar button, or ? in the workspace). */
   readonly shortcutsOpen = signal(false);
+  /** The guide on choosing the vehicle class (TLS 8+1) is open (class view, class sheet, class panel). */
+  readonly classGuideOpen = signal(false);
   /**
    * The long task this tab started (rescan, import, export). It holds the lock of the backend, so
    * the buttons that start another one are off until it is done.

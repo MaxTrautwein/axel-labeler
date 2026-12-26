@@ -16,11 +16,12 @@ import { Notify } from './core/notify';
 import { SettingsStore } from './core/settings';
 import { VehicleStore, filterToParams, prelabelReplaceable } from './core/vehicles';
 import { viewCommands } from './core/viewer';
+import { ClassGuide } from './review/class-guide';
 import { ShortcutsDialog } from './workspace/shortcuts-dialog';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog, ImportDialog],
+  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog, ClassGuide, ImportDialog],
   host: {
     '(window:beforeunload)': 'beforeUnload($event)',
   },

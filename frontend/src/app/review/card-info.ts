@@ -6,7 +6,9 @@ import { Icon, IconName } from '../core/icon';
 import { shortId, splitKey } from '../core/keys';
 import { AxelLabels, AxelPrelabel, GtState, LabelAxle, REVIEW_STATUS_TEXT, ReviewStatus, prelabelSourceOf } from '../core/models';
 import { Clouds, Verdict } from '../core/review';
-import { REVIEW_ICON, VehicleStore, classCorrected, classShort, classTitle, effectiveClass } from '../core/vehicles';
+import {
+  REVIEW_ICON, VehicleStore, WEIGHT_TITLE, classCorrected, classShort, classTitle, effectiveClass, weightHint, weightText,
+} from '../core/vehicles';
 
 export type Tone = 'success' | 'danger' | 'warning' | 'neutral';
 
@@ -20,8 +22,9 @@ const GT_ICON: Record<GtState, IconName> = {
 };
 
 /**
- * The info line of a phone card: id, day, class, axles, GT and review state, then notes (skipped,
- * selected-frames prelabel, PCD changed, selected frames, edited) and the comment.
+ * The info line of a phone card: id, day, class, axles (the weight, if asked for), GT and review
+ * state, then notes (skipped, selected-frames prelabel, PCD changed, selected frames, edited) and the
+ * comment.
  */
 @Component({
   selector: 'app-card-info',
@@ -39,6 +42,12 @@ const GT_ICON: Record<GtState, IconName> = {
         <span class="c-badge c-badge--info" [title]="p.title">{{ p.text }}</span>
       }
       @if (i.axles) { <span>{{ i.axles }}</span> }
+      @if (weightInfo(); as w) {
+        <span class="wt" [title]="weightTitle">{{ w.text }}</span>
+        @if (w.hint; as h) {
+          <span class="c-badge c-badge--icon c-badge--warning" [title]="h.text"><app-icon name="alert-triangle" [size]="14" [stroke]="2.5" />{{ h.badge }}</span>
+        }
+      }
       @if (i.gt; as g) {
         <span class="c-badge c-badge--icon c-badge--{{ g.tone }}"><app-icon [name]="g.icon" [size]="14" [stroke]="2.5" />{{ g.text }}</span>
       }
@@ -62,6 +71,7 @@ const GT_ICON: Record<GtState, IconName> = {
   styles: `
     :host { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 14px; line-height: 20px; }
     .id { font-weight: 700; }
+    .wt { font-variant-numeric: tabular-nums; }
     .cls {
       min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-strong);
       background: var(--bg-raised); color: var(--fg); font: inherit;
@@ -92,6 +102,9 @@ export class CardInfo {
   /** The class is a button (aggregates): a tap asks to change it (`classTap`). */
   readonly classEditable = input(false);
   readonly classTap = output<void>();
+  /** Show the measured weight after the axles, with a hint when it is above the class's usual maximum (class view). */
+  readonly weight = input(false);
+  readonly weightTitle = WEIGHT_TITLE;
 
   private readonly summary = computed(() => this.vehicles.all().find((v) => v.id === this.key()) ?? null);
   /** The vehicle's GT is marked incorrect. */
@@ -123,6 +136,14 @@ export class CardInfo {
       comment: doc?.review.comment ?? '',
       stale: this.stale(),
     };
+  });
+
+  /** `3,900 kg` and the hint for the class in effect (null: not asked for, or no weight). */
+  readonly weightInfo = computed(() => {
+    const s = this.summary();
+    const w = s?.total_weight ?? null;
+    if (!this.weight() || !s || w === null) return null;
+    return { text: weightText(w), hint: weightHint(w, effectiveClass(s)) };
   });
 
   /** `2 uncertain`, with the marked axles (numbered front first, as drawn) in the tooltip; null: none. */

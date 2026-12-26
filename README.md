@@ -213,11 +213,15 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    **Vehicle class.** The class comes from the weighing station (`vehicle_class` of
    `<uuid>.transform.json`) and is sometimes wrong. The **Vehicle class** panel (aggregate only)
    shows it and lets you set the right one: one of Pkw, PkwAnh, Lieferwagen, Lkw, LkwAnh,
-   Sattelkraftfahrzeuge, Bus, Phantom, with an optional reason. A tap on the class in effect
-   confirms it; *Confirm …* does so for a class that has no button (e.g. Sonstige); **Remove** takes
-   the decision back. A tool can propose a class in `PRELABEL_DIR/<day>/<uuid>.vehicle-class.json`
+   Sattelkraftfahrzeuge, Bus, Phantom, with an optional reason. **Keep …** confirms the class in
+   effect, also one that has no button (e.g. Sonstige); **Remove** takes the decision back. The
+   panel shows the weight the weighing station measured (`total_weight`, the whole vehicle with any
+   trailer) and a hint when it is above the usual maximum of the class (e.g. a Pkw over 3.5 t).
+   **?** opens a short guide on choosing the class after TLS 2012 "8+1" (BASt) as far as a side
+   view can tell; for vehicles no button fits (motorcycles, tractors, work machines) keep the DB
+   class, else set Phantom. A tool can propose a class in `PRELABEL_DIR/<day>/<uuid>.vehicle-class.json`
    ([vehicle-class-format.md](docs/vehicle-class-format.md)); the panel then shows the proposal with
-   its reason, **Accept** and **Keep**. A proposal never changes the class by itself. The
+   its reason and **Accept**. A proposal never changes the class by itself. The
    decision is saved at once, on its own: the axles, the review and the comment stay as they are,
    and a better prelabel can still replace the label file (see 1). It is stored in the label file
    with the weighing station's class, who it came from (`prelabeler`: the proposal accepted, `user`:
@@ -299,8 +303,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    - **Bad data…** (the warning button at the top right, `B`) marks the vehicle *Bad data* in any
      scope, with a comment, as in the phone edit (see 6).
    - **The class** on the card (Review and Edit tabs) is a button: it opens the class sheet with the
-     open proposal (**Accept**) and all classes (a tap on the class in effect confirms it), and
-     **Remove decision**. The choice is saved at once and stays on the vehicle (it does not move
+     open proposal (**Accept**), all classes, **Keep …** (confirms the class in effect), the weight,
+     the class guide (**?**) and **Remove decision**. The choice is saved at once and stays on the vehicle (it does not move
      on); **Undo** takes it back like a verdict. A badge **Proposal …** shows an open proposal.
    - **Undo** (the button under the card, or `Ctrl+Z`) takes the verdicts back one after another and
      returns to each vehicle. The status and comment come back exactly, and a GT mark the verdict
@@ -389,15 +393,20 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
      default back.
    - **The card** shows the side view of the whole vehicle with its axles and the GT guide (no
      close-ups), with **Aggregate | Selected frames** (`S`) as on the review card. Pinch zooms it,
-     one finger pans it, a double tap fits it again. The info line shows the class in effect and
-     a badge **Proposal …** for an open proposal.
+     one finger pans it, a double tap fits it again. The info line shows the class in effect, the
+     measured weight (the whole vehicle with any trailer) with a badge **Over …** when it is above
+     the usual maximum of the class, and a badge **Proposal …** for an open proposal.
    - **The classes** are always on screen under the card (at the right on a phone on its side and
      on a PC): the 8 settable classes, with the weighing station's tagged **DB**, and **Accept …**
-     for an open proposal. A tap saves the class and opens the next vehicle. The DB class keeps
-     the weighing station's class (*DB confirmed*); another one corrects it (*Corrected*).
-     *Confirm …* keeps a DB class that has no button (e.g. Sonstige), and **Remove decision** takes
-     a decision back. A tap counts only once the vehicle has been shown for a moment, so the second
-     tap of a double tap never decides on the next vehicle unseen.
+     (`A`) for an open proposal. A tap saves the class and opens the next vehicle. The DB class
+     keeps the weighing station's class (*DB confirmed*); another one corrects it (*Corrected*).
+     **Remove decision** takes a decision back. A tap counts only once the vehicle has been shown
+     for a moment, so the second tap of a double tap never decides on the next vehicle unseen.
+   - **Keep …** (`Enter`), between **Back** and **Skip**, is in the same place on every vehicle: it
+     keeps the class in effect and opens the next vehicle, also a DB class that has no button (e.g.
+     Sonstige). On a vehicle already decided it only goes on and writes nothing.
+   - **?** (top right) opens the guide on choosing the class after TLS 2012 "8+1" (BASt), as far
+     as a side view can tell, with the role of the weight.
    - **Only the class decision is saved**, in the background, as with the review's verdicts. The
      axles, the review and its comment stay as they are, and a better prelabel can still replace
      the label file (see 1). **Undo** takes the last class back and returns to the vehicle;
@@ -546,9 +555,11 @@ In the phone class view (**Class**):
 | Key | Action |
 |---|---|
 | `1`–`8` | the classes in the order of the buttons (Pkw … Phantom): saves, then the next vehicle |
-| `Enter` | accept the open proposal |
+| `Enter` | keep the class in effect, then the next vehicle |
+| `A` | accept the open proposal |
 | `→` `←`, `PageDown` `PageUp` | skip, back |
 | `Ctrl+Z`, `Backspace` | undo the last class |
+| `?` | the guide on choosing the class |
 | `S` | the side view with the aggregate's points or with the selected frames |
 | `F`, `Esc` | fit the view, end the class view |
 

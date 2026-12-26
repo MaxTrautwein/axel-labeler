@@ -122,6 +122,10 @@
   <app-shortcuts-dialog (closed)="app.shortcutsOpen.set(false)" />
 }
 
+@if (app.classGuideOpen()) {
+  <app-class-guide (closed)="app.classGuideOpen.set(false)" />
+}
+
 <app-confirm-dialog />
 
 <div class="toasts" [class.top]="onPhone()">

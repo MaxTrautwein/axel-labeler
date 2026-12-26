@@ -125,6 +125,88 @@ export function classTitle(v: VehicleSummary): string {
   return parts.join('; ');
 }
 
+/** One line per settable class, after TLS 2012 "8+1" as a side view shows it (for tooltips). */
+export const CLASS_HINT: Record<SettableClass, string> = {
+  Pkw: 'car, SUV, pick-up, small box van; no trailer',
+  PkwAnh: 'car or van (up to 3.5 t) with a trailer',
+  Lieferwagen: 'van up to 3.5 t, one shell from front to back; no trailer',
+  Lkw: 'truck over 3.5 t, cab over the engine; no trailer. Also a tractor unit alone',
+  LkwAnh: 'truck over 3.5 t with a drawbar trailer',
+  Sattelkraftfahrzeuge: 'tractor unit with a semi-trailer',
+  Bus: 'more than 9 seats, also with a trailer',
+  Phantom: 'nothing fits, or you cannot decide',
+};
+
+/** The class hint of a class name ('' for a class no button stands for). */
+export function classHint(c: string): string {
+  return (CLASS_HINT as Record<string, string>)[c] ?? '';
+}
+
+/**
+ * What Keep does on a vehicle: keep the class in effect. `DB`: nobody decided yet, Keep confirms the
+ * weighing station's class (any name, Sonstige too); `Decided`: a person decided, Keep only goes on
+ * (`save` false: the decision and who it came from stay), unless a newer proposal is open (then
+ * keeping closes it). `primary`: the plain case, the DB class with no proposal open. Null: no class
+ * in effect (or the vehicle is not loaded).
+ */
+export interface KeepChoice {
+  cls: string;
+  tag: 'DB' | 'Decided';
+  save: boolean;
+  primary: boolean;
+  /** The button: `Keep Lkw`. */
+  label: string;
+  /** Its name in the bar under the card: `Keep Lkw` or `Keep Lkw, not Lkw+A`. */
+  text: string;
+  title: string;
+}
+
+export function keepChoice(s: VehicleSummary | null): KeepChoice | null {
+  const cls = s ? effectiveClass(s) : null;
+  if (!s || cls === null) return null;
+  const label = `Keep ${classShort(cls)}`;
+  const open = s.vehicle_class_proposal_open ? s.vehicle_class_proposal : null;
+  const decided = s.vehicle_class_set !== null;
+  const tag = decided ? 'Decided' : 'DB';
+  if (open !== null) {
+    const title = `Keep ${decided ? cls : `the weighing station's ${cls}`}, not the proposal ${open}`;
+    return { cls, tag, save: true, primary: false, label, text: `${label}, not ${classShort(open)}`, title };
+  }
+  if (decided) return { cls, tag, save: false, primary: false, label, text: label, title: `Already decided: ${cls} stays; go on without saving` };
+  return { cls, tag, save: true, primary: true, label, text: label, title: `${cls} is right: keep the weighing station's class` };
+}
+
+/** Tooltip of the weight. */
+export const WEIGHT_TITLE = 'Measured by the weighing station: the whole vehicle, any trailer included';
+
+/** `12,340 kg` ('' if unknown). */
+export function weightText(w: number | null): string {
+  return w === null ? '' : `${Math.round(w).toLocaleString('en-US')} kg`;
+}
+
+/** The usual maximum weight per class (kg; TLS 2012 table 2-12, Lkw with 4 axles): not a class boundary. */
+const WEIGHT_MAX: Record<Exclude<VehicleClass, 'none'>, number> = {
+  Pkw: 3500, Lieferwagen: 3500, PkwAnh: 7000, Lkw: 32000, LkwAnh: 40000, Sattelkraftfahrzeuge: 44000, Bus: 40000,
+};
+
+/**
+ * A hint when the measured weight (the whole vehicle, any trailer included) is above the usual
+ * maximum of the class. At or under it the weight proves nothing (an empty truck can weigh 3 t);
+ * null too for no weight, Phantom, Sonstige and other names.
+ */
+export function weightHint(w: number | null, cls: string | null): { badge: string; text: string } | null {
+  const c = classOfName(cls);
+  if (w === null || c === 'none' || w <= WEIGHT_MAX[c]) return null;
+  const t = `${(WEIGHT_MAX[c] / 1000).toLocaleString('en-US')} t`;
+  if (c === 'Pkw' || c === 'Lieferwagen') {
+    return { badge: `Over ${t}`, text: `Over ${t}: look for a truck cab or a trailer. A clear car or van shape stays Pkw or Liefer.` };
+  }
+  return {
+    badge: `Over ${t}`,
+    text: `Above the usual maximum of ${CLASS_SHORT[c]} (${t}): check the shape. If it fits, this is an overload or a wrong reading, not another class.`,
+  };
+}
+
 /** Chip filters: values within a category are OR-ed, categories are AND-ed; empty = all. */
 export interface VehicleFilter {
   search: string;

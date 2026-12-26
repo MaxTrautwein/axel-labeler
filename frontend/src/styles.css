@@ -112,6 +112,8 @@ b, strong, th { font-weight: 700; }
 /* one focus ring for everything; Bootstrap's focus shadows would double it */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .btn:focus-visible, .form-control:focus, .form-select:focus, .btn-close:focus { box-shadow: none; }
+/* Bootstrap's .btn:focus-visible sets outline: 0 and would win over the ring above */
+.btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--accent); }
 input[type='checkbox'], input[type='radio'] { width: 16px; height: 16px; margin: 0; flex: none; }
 /* a checkbox with its text */

@@ -4,8 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { VehicleSummary } from './models';
 import {
   EMPTY_FILTER, FILTER_OPTIONS, VehicleFilter, VehicleStore, classOf, classTitle, effectiveClass, facetCounts, filterFromParams,
-  filterToParams, groupFrames,
-  matches, prelabelReplaceable, sameFilter, stepOrder, uncertainText,
+  filterToParams, groupFrames, keepChoice,
+  matches, prelabelReplaceable, sameFilter, stepOrder, uncertainText, weightHint, weightText,
 } from './vehicles';
 
 function vehicle(id: string, p: Partial<VehicleSummary> = {}): VehicleSummary {
@@ -237,5 +237,59 @@ describe('facetCounts', () => {
     // within its own category a chip counts as if it were the only one chosen
     expect(counts.gt).toMatchObject({ match: 2, mismatch: 1 });
     expect(counts.days).toEqual({ '2000-01-01': 2 });
+  });
+});
+
+describe('keepChoice', () => {
+  it('keeps the DB class of an undecided vehicle, the main button without a proposal', () => {
+    const k = keepChoice(vehicle('a', { vehicle_class: 'Lkw' }));
+    expect(k).toMatchObject({ cls: 'Lkw', tag: 'DB', save: true, primary: true, label: 'Keep Lkw', text: 'Keep Lkw' });
+  });
+
+  it('keeps a DB class no button stands for verbatim', () => {
+    expect(keepChoice(vehicle('a', { vehicle_class: 'Sonstige' }))).toMatchObject({ cls: 'Sonstige', tag: 'DB', save: true, label: 'Keep Sonstige' });
+  });
+
+  it('is not the main button while a proposal is open', () => {
+    const k = keepChoice(vehicle('a', { vehicle_class: 'Lkw', vehicle_class_proposal: 'LkwAnh', vehicle_class_proposal_open: true }));
+    expect(k).toMatchObject({ cls: 'Lkw', tag: 'DB', save: true, primary: false, text: 'Keep Lkw, not Lkw+A' });
+  });
+
+  it('only goes on for a decided vehicle, unless a newer proposal is open', () => {
+    const decided = { vehicle_class: 'Lkw', vehicle_class_set: 'LkwAnh', vehicle_class_by: 'prelabeler' } as const;
+    expect(keepChoice(vehicle('a', decided))).toMatchObject({ cls: 'LkwAnh', tag: 'Decided', save: false, primary: false, label: 'Keep Lkw+A' });
+    const k = keepChoice(vehicle('a', { ...decided, vehicle_class_proposal: 'Sattelkraftfahrzeuge', vehicle_class_proposal_open: true }));
+    expect(k).toMatchObject({ cls: 'LkwAnh', tag: 'Decided', save: true, primary: false });
+  });
+
+  it('has nothing to keep without a class or a vehicle', () => {
+    expect(keepChoice(vehicle('a'))).toBeNull();
+    expect(keepChoice(null)).toBeNull();
+  });
+});
+
+describe('weight', () => {
+  it('formats kg', () => {
+    expect(weightText(12340.4)).toBe('12,340 kg');
+    expect(weightText(null)).toBe('');
+  });
+
+  it('hints above the usual maximum of the class only', () => {
+    expect(weightHint(3500, 'Pkw')).toBeNull();
+    expect(weightHint(3501, 'Pkw')?.badge).toBe('Over 3.5 t');
+    expect(weightHint(3600, 'Lieferwagen')?.text).toContain('truck cab or a trailer');
+    expect(weightHint(7000, 'PkwAnh')).toBeNull();
+    expect(weightHint(7001, 'PkwAnh')?.badge).toBe('Over 7 t');
+    expect(weightHint(20000, 'Lkw')).toBeNull();
+    expect(weightHint(45000, 'Sattelkraftfahrzeuge')?.text).toContain('overload or a wrong reading');
+    // up to 3.5 t proves nothing: no hint for a light Lkw
+    expect(weightHint(2900, 'Lkw')).toBeNull();
+  });
+
+  it('has no hint without a weight or for classes without a maximum', () => {
+    expect(weightHint(null, 'Pkw')).toBeNull();
+    expect(weightHint(9000, 'Phantom')).toBeNull();
+    expect(weightHint(9000, 'Sonstige')).toBeNull();
+    expect(weightHint(9000, null)).toBeNull();
   });
 });
