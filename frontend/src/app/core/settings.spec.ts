@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
+import { buildDepthLut, buildLut } from './colors';
 import { BUILTIN_SETTINGS, STORAGE_KEY, SettingsStore, parseSettings } from './settings';
 
 describe('parseSettings', () => {
@@ -38,6 +39,16 @@ describe('parseSettings', () => {
     expect(parseSettings({ aggregatePoints: 'frames' }).aggregatePoints).toBe('aggregate');
   });
 
+  it('colours by depth with a window that is never empty', () => {
+    // settings stored before depth existed
+    expect(parseSettings({ scales: { x: { mode: 'fixed' } } }).scales.depth).toEqual(BUILTIN_SETTINGS.scales.depth);
+    const s = parseSettings({ colorBy: 'depth', scales: { depth: { min: 0, max: 0.3 } } });
+    expect(s.colorBy).toBe('depth');
+    expect([s.scales.depth.min, s.scales.depth.max]).toEqual([0, 0.3]);
+    const bad = parseSettings({ scales: { depth: { min: 0.3, max: 0.1 } } }).scales.depth;
+    expect([bad.min, bad.max]).toEqual([BUILTIN_SETTINGS.scales.depth.min, BUILTIN_SETTINGS.scales.depth.max]);
+  });
+
   it('opens table rows in the labeling view unless the viewer is chosen', () => {
     // settings stored before the option existed
     expect(parseSettings({ theme: 'light' }).tableOpens).toBe('labeling');
@@ -66,6 +77,17 @@ describe('SettingsStore', () => {
     store.saveViewAsDefault();
     expect(store.modified()).toBe(false);
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).colorBy).toBe('reflectivity');
+  });
+
+  it('colours by depth with its own table and window', () => {
+    const store = TestBed.inject(SettingsStore);
+    expect(store.lut()).toBe(buildLut(BUILTIN_SETTINGS.colormap));
+    store.patchView({ colorBy: 'depth', colormap: 'plasma', reverseColormap: true });
+    expect(store.lut()).toBe(buildDepthLut('dark'));
+    expect(store.colorSpec().scale).toEqual(BUILTIN_SETTINGS.scales.depth);
+    store.patchView({ theme: 'light' });
+    expect(store.lut()).toBe(buildDepthLut('light'));
+    expect(store.lutFor('x', 'light')).toBe(buildLut('plasma', true));
   });
 
   it('follows the system theme when asked to', () => {

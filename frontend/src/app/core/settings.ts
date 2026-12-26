@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
 
-import { COLORMAP_NAMES, ChannelScale, ColorBy, ColormapName, PALETTES, Theme, buildLut } from './colors';
+import { COLORMAP_NAMES, ChannelScale, ColorBy, ColormapName, Lut, PALETTES, Theme, buildDepthLut, buildLut } from './colors';
 
 /** `system`: follow the operating system (prefers-color-scheme). */
 export type ThemeSetting = Theme | 'system';
@@ -10,7 +10,8 @@ export interface ViewSettings {
   colormap: ColormapName;
   reverseColormap: boolean;
   colorBy: ColorBy;
-  scales: { x: ChannelScale; reflectivity: ChannelScale };
+  /** depth: only min/max count, the window in metres behind the near side. */
+  scales: { x: ChannelScale; reflectivity: ChannelScale; depth: ChannelScale };
   /** Multiplier on the adaptive point size, for the aggregate. */
   pointSize: number;
   /** The same for single frames (they have far more points). */
@@ -44,6 +45,7 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   scales: {
     x: { mode: 'auto', log: false, lowPct: 0, highPct: 100, min: 0, max: 3 },
     reflectivity: { mode: 'auto', log: true, lowPct: 1, highPct: 99, min: 0, max: 500 },
+    depth: { mode: 'fixed', log: false, lowPct: 0, highPct: 100, min: -0.02, max: 0.2 },
   },
   pointSize: 1,
   framePointSize: 0.5,
@@ -58,6 +60,11 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   minFramePoints: 2000,
   tableOpens: 'labeling',
 };
+
+/** The scale that colours by `colorBy` (x for none). */
+export function scaleFor(scales: ViewSettings['scales'], colorBy: ColorBy | 'frame'): ChannelScale {
+  return colorBy === 'reflectivity' ? scales.reflectivity : colorBy === 'depth' ? scales.depth : scales.x;
+}
 
 export const STORAGE_KEY = 'axel-labler.view-settings.v1';
 
@@ -86,6 +93,12 @@ function parseScale(raw: Raw, d: ChannelScale): ChannelScale {
   };
 }
 
+/** The depth window must not be empty or inverted (else the default window). */
+function depthWindow(s: ChannelScale): ChannelScale {
+  const d = BUILTIN_SETTINGS.scales.depth;
+  return s.max > s.min ? s : { ...s, min: d.min, max: d.max };
+}
+
 /** Stored JSON merged field by field over the built-in defaults; invalid values fall back. */
 export function parseSettings(raw: unknown): ViewSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -95,10 +108,11 @@ export function parseSettings(raw: unknown): ViewSettings {
     theme: oneOf(r['theme'], ['dark', 'light', 'system'] as const, d.theme),
     colormap: oneOf(r['colormap'], COLORMAP_NAMES, d.colormap),
     reverseColormap: bool(r['reverseColormap'], d.reverseColormap),
-    colorBy: oneOf(r['colorBy'], ['x', 'reflectivity', 'none'] as const, d.colorBy),
+    colorBy: oneOf(r['colorBy'], ['x', 'reflectivity', 'depth', 'none'] as const, d.colorBy),
     scales: {
       x: parseScale(scales?.['x'], d.scales.x),
       reflectivity: parseScale(scales?.['reflectivity'], d.scales.reflectivity),
+      depth: depthWindow(parseScale(scales?.['depth'], d.scales.depth)),
     },
     pointSize: num(r['pointSize'], d.pointSize, 0.25, 5),
     framePointSize: num(r['framePointSize'], d.framePointSize, 0.25, 5),
@@ -149,11 +163,12 @@ export class SettingsStore {
   readonly colorSpec = computed(
     () => {
       const v = this.view();
-      return { colorBy: v.colorBy, scale: v.colorBy === 'reflectivity' ? v.scales.reflectivity : v.scales.x };
+      return { colorBy: v.colorBy, scale: scaleFor(v.scales, v.colorBy) };
     },
     { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
-  readonly lut = computed(() => buildLut(this.view().colormap, this.view().reverseColormap));
+  /** The colour table of the view's colouring (depth has its own; it depends on the theme). */
+  readonly lut = computed(() => this.lutFor(this.view().colorBy, this.theme()));
 
   constructor() {
     const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -164,6 +179,12 @@ export class SettingsStore {
     effect(() => {
       document.documentElement.dataset['bsTheme'] = this.theme();
     });
+  }
+
+  /** The colour table for colouring by `colorBy` on a canvas of `theme`. */
+  lutFor(colorBy: ColorBy | 'frame', theme: Theme): Lut {
+    const v = this.view();
+    return colorBy === 'depth' ? buildDepthLut(theme) : buildLut(v.colormap, v.reverseColormap);
   }
 
   /** Change the live view only (until saved as default). */

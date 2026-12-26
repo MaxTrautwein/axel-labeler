@@ -73,6 +73,20 @@ export class Settings {
     this.settings.patchDefaultScale(channel, patch);
   }
 
+  /** Centimetres (rounded to 0.1) of a value in metres. */
+  cm(m: number): number {
+    return Math.round(m * 1000) / 10;
+  }
+
+  /** One end of the depth window, typed in cm; ignored unless far stays beyond near. */
+  depthWindow(end: 'min' | 'max', e: Event): void {
+    const v = this.num(e) / 100;
+    const cur = this.d().scales.depth;
+    const ok = Number.isFinite(v) && (end === 'min' ? v < cur.max : v > cur.min);
+    if (ok) this.settings.patchDefaultScale('depth', end === 'min' ? { min: v } : { max: v });
+    else (e.target as HTMLInputElement).value = String(this.cm(cur[end]));
+  }
+
   num(e: Event): number {
     return parseFloat((e.target as HTMLInputElement).value);
   }

@@ -9,8 +9,8 @@ import { SettingsStore } from '../core/settings';
 import { EditAxle, STRIDE, isUncertain } from '../core/models';
 import { Viewport } from '../core/viewport';
 
-const OUT = 255; // bucket of points outside the lateral filter
-const PLAIN = 254; // bucket for "no colouring"
+const OUT = -1; // bucket of points outside the lateral filter (other buckets are colour indices)
+const PLAIN = -2; // bucket for "no colouring"
 const HANDLE_PX = 8;
 
 interface Drag {
@@ -82,6 +82,7 @@ interface Drag {
               <select class="form-select form-select-sm" aria-label="Colour points by" [value]="settings.view().colorBy" (change)="setColor($event)">
                 <option value="x">Lateral x</option>
                 <option value="reflectivity">Reflectivity</option>
+                <option value="depth">Depth (wheel shape)</option>
                 <option value="none">None</option>
               </select>
             </label>
@@ -208,11 +209,20 @@ export class SideView extends CanvasView {
   readonly colorbar = computed(() => {
     const c = this.ed.pointColors();
     if (!c.index) return null;
-    const x = this.settings.view().colorBy === 'x';
+    const by = this.settings.view().colorBy;
+    const gradient = this.settings.lut().gradient;
+    if (by === 'depth') {
+      const cm = (v: number) => String(Math.round(v * 100)).replace('-', '−');
+      return {
+        label: 'Depth behind near side', lo: cm(c.lo), hi: cm(c.hi) + ' cm', gradient,
+        title: "Colour = depth behind the vehicle's near side (cm); grey = deeper than the window",
+      };
+    }
+    const x = by === 'x';
     const fmt = (v: number) => (x ? this.fmtX(v) : String(Math.round(v)));
     const label = x ? 'x' : c.log ? 'Reflectivity (log)' : 'Reflectivity';
     return {
-      label, lo: fmt(c.lo), hi: fmt(c.hi) + (x ? ' m' : ''), gradient: this.settings.lut().gradient,
+      label, lo: fmt(c.lo), hi: fmt(c.hi) + (x ? ' m' : ''), gradient,
       title: `Colour = ${x ? 'lateral x (m)' : 'reflectivity'}; values outside the range get the end colours`,
     };
   });

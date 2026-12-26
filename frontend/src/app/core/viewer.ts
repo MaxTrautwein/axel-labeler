@@ -15,7 +15,7 @@ export const CAMERAS = ['side', 'top', 'front', 'iso'] as const;
 export type CameraPreset = (typeof CAMERAS)[number];
 /** The point colours: a channel of the colour settings, none, or by frame (selected frames only). */
 export type ViewColor = ColorBy | 'frame';
-export const VIEW_COLORS: readonly ViewColor[] = ['x', 'reflectivity', 'none', 'frame'];
+export const VIEW_COLORS: readonly ViewColor[] = ['x', 'reflectivity', 'depth', 'none', 'frame'];
 export const OVERLAYS = ['labels', 'pre', 'sfpre', 'gt'] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 

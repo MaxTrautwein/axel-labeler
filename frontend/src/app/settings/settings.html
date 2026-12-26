@@ -40,6 +40,8 @@
           Lateral x <span class="muted">(across the vehicle)</span></label>
         <label class="check"><input type="radio" name="colorBy" [checked]="d().colorBy === 'reflectivity'" (change)="set('colorBy', 'reflectivity')" />
           Reflectivity</label>
+        <label class="check"><input type="radio" name="colorBy" [checked]="d().colorBy === 'depth'" (change)="set('colorBy', 'depth')" />
+          Depth <span class="muted">(behind the near side: shows the shape of the wheels)</span></label>
         <label class="check"><input type="radio" name="colorBy" [checked]="d().colorBy === 'none'" (change)="set('colorBy', 'none')" />
           One colour</label>
       </fieldset>
@@ -57,12 +59,13 @@
       </fieldset>
       <label class="check"><input type="checkbox" [checked]="d().reverseColormap" (change)="set('reverseColormap', checked($event))" />
         Reverse the colour map</label>
-      <p class="muted">On the light theme the bright end of Viridis and Plasma is hard to see. Use Turbo, or reverse the map.</p>
+      <p class="muted">On the light theme the bright end of Viridis and Plasma is hard to see. Use Turbo, or reverse the map.
+        Depth has colours of its own (turbo, near red to far blue, grey deeper).</p>
     </section>
 
     <section id="scales" class="panel" tabindex="-1" aria-labelledby="h-scales">
       <h2 id="h-scales">Colour scales</h2>
-      @for (ch of channels; track ch.key; let last = $last) {
+      @for (ch of channels; track ch.key) {
         @let sc = d().scales[ch.key];
         <div class="scale">
           <h3>{{ ch.label }}</h3>
@@ -107,10 +110,23 @@
               p99 {{ fmt(ch.key, st[ch.key].p99) }} · max {{ fmt(ch.key, st[ch.key].max) }} {{ ch.unit }}</span>
           }
         </div>
-        @if (!last) {
-          <hr />
-        }
+        <hr />
       }
+      @let dw = d().scales.depth;
+      <div class="scale">
+        <h3>Depth</h3>
+        <div class="inline">
+          <label for="depth-near" class="fw-bold">Window</label>
+          <input id="depth-near" type="number" class="form-control form-control-sm w-num" step="1" [value]="cm(dw.min)"
+            (change)="depthWindow('min', $event)" />
+          <span>to</span>
+          <input type="number" class="form-control form-control-sm w-num" step="1" [value]="cm(dw.max)"
+            aria-label="Depth window far end" (change)="depthWindow('max', $event)" />
+          <span>cm</span>
+        </div>
+        <span class="muted">Behind the vehicle's near side, which is found along the vehicle from the points up to 0.8 m high.
+          Deeper points are grey.</span>
+      </div>
     </section>
 
     <section id="frames" class="panel" tabindex="-1" aria-labelledby="h-frames">

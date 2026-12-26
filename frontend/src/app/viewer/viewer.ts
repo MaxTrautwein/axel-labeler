@@ -13,7 +13,7 @@ import { itemCommands, shortId, splitKey } from '../core/keys';
 import { mediaSignal } from '../core/media';
 import { GtState, REVIEW_STATUS_TEXT, ReviewStatus, VehicleSummary, isUncertain } from '../core/models';
 import { Notify } from '../core/notify';
-import { SettingsStore } from '../core/settings';
+import { SettingsStore, scaleFor } from '../core/settings';
 import { LABEL_BADGE, REVIEW_ICON, VehicleFilter, VehicleStore, classShort, effectiveClass, filterFromParams, filterToParams } from '../core/vehicles';
 import {
   CameraPreset, Overlay, VIEW_COLORS, ViewBase, ViewColor, ViewMode, ViewSnapshot, ViewState, ViewerStore, exportName, frameColorIndex,
@@ -31,7 +31,9 @@ const STATUS_TONE: Record<ReviewStatus, Tone> = { ok: 'success', not_ok: 'danger
 const GT_ICON: Record<GtState, IconName> = {
   match: 'check', gap_mismatch: 'x', count_mismatch: 'x', missing: 'circle-dashed', invalid: 'alert-triangle', incorrect: 'alert-triangle',
 };
-export const COLOR_TEXT: Record<ViewColor, string> = { x: 'Lateral x', reflectivity: 'Reflectivity', none: 'None', frame: 'By frame' };
+export const COLOR_TEXT: Record<ViewColor, string> = {
+  x: 'Lateral x', reflectivity: 'Reflectivity', depth: 'Depth (wheel shape)', none: 'None', frame: 'By frame',
+};
 export const CAMERA_TEXT: Record<CameraPreset, string> = { side: 'Side', top: 'Top', front: 'Front', iso: 'Iso' };
 const CAMERA_TITLE: Record<CameraPreset, string> = {
   side: 'From the sensor side, front to the right', top: 'From above, front to the right', front: 'From the front',
@@ -161,10 +163,7 @@ export class Viewer {
     this.colorChoice() === 'frame' && this.shownBase() !== 'selected_frames' ? 'x' : this.colorChoice(),
   );
   private readonly scale = computed(
-    () => {
-      const s = this.settings.view().scales;
-      return this.color() === 'reflectivity' ? s.reflectivity : s.x;
-    },
+    () => scaleFor(this.settings.view().scales, this.color()),
     { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
   readonly coloring = computed(() => {
@@ -175,11 +174,14 @@ export class Viewer {
     }
     return colorize(this.cloud(), c, this.scale());
   });
-  readonly table = computed(() => (this.color() === 'frame' ? frameColors(this.settings.theme()) : this.settings.lut().css));
+  /** The colormap's table (depth: its own, per theme). */
+  private readonly lut = computed(() => this.settings.lutFor(this.color(), this.settings.theme()));
+  readonly table = computed(() => (this.color() === 'frame' ? frameColors(this.settings.theme()) : this.lut().css));
   /** The palette and colour table of an image: the screen's, or (print) the light ones. */
   readonly look = (print: boolean): { palette: Palette; table: readonly string[] } => {
     const theme = print ? 'light' : this.settings.theme();
-    return { palette: PALETTES[theme], table: this.color() === 'frame' ? frameColors(theme) : this.settings.lut().css };
+    const c = this.color();
+    return { palette: PALETTES[theme], table: c === 'frame' ? frameColors(theme) : this.settings.lutFor(c, theme).css };
   };
   /** Changes with the item shown: the views fit to it. */
   readonly fitKey = computed(() => this.store.shownFor());
@@ -226,9 +228,14 @@ export class Viewer {
     const c = this.coloring();
     const by = this.color();
     if (!c.index || by === 'frame' || by === 'none') return null;
+    const gradient = this.lut().gradient;
+    if (by === 'depth') {
+      const cm = (v: number) => String(Math.round(v * 100)).replace('-', '−');
+      return { label: 'Depth behind near side', lo: cm(c.lo), hi: cm(c.hi) + ' cm', gradient };
+    }
     const x = by === 'x';
     const f = (v: number) => (x ? v.toFixed(2).replace('-', '−') : String(Math.round(v)));
-    return { label: x ? 'x' : c.log ? 'Reflectivity (log)' : 'Reflectivity', lo: f(c.lo), hi: f(c.hi) + (x ? ' m' : ''), gradient: this.settings.lut().gradient };
+    return { label: x ? 'x' : c.log ? 'Reflectivity (log)' : 'Reflectivity', lo: f(c.lo), hi: f(c.hi) + (x ? ' m' : ''), gradient };
   });
   /** By frame: the frames shown with their colour. */
   readonly frameLegend = computed(() => {

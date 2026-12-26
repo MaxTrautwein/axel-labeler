@@ -163,6 +163,13 @@ on a phone, use Review, Edit or Class. Table rows open in the viewer.
      transform. If it did not (older output), the side-view legend warns **Other transform**: the
      labels can then be off by a few cm on the selected frames. The choice is a view setting
      (**Keep**, under the view tools, makes it the default).
+   - **Colour** (view tools) colours the points by lateral x, reflectivity, **Depth (wheel shape)** or
+     not at all. *Depth* spends the whole colour map on the 22 cm just behind the vehicle's near
+     side (−2 to 20 cm: red near, blue far, grey deeper), so tyre, rim recess and hub opening come
+     apart where lateral x shows a wheel in one colour. The near side is the 99th percentile of x of
+     the points up to 0.8 m high, taken along the vehicle (±0.75 m), so a trailer that runs further
+     from the sensor than its tractor gets its own. Nearer points are drawn over deeper ones. It
+     works on the aggregate, the selected frames and single frames; the window is in **Settings**.
 3. **Single frames.** If the vehicle has single frames, its row in the vehicle list unfolds into
    the aggregate and the frames worth labeling: those with at least the minimum of points (2000 by
    default; **Settings**) and every selected frame, marked **Selected**. The rest, mostly frames with only
@@ -452,7 +459,7 @@ on a phone, use Review, Edit or Class. Table rows open in the viewer.
    - **2D** (the side view) or **3D**, with the camera presets *Side*, *Top*, *Front*, *Iso* and
      *Orthographic* (no perspective);
    - **Overlays**: labels, prelabel, selected-frames prelabel, GT guide; **Colour** by lateral x,
-     reflectivity, none, or by frame (selected frames).
+     reflectivity, depth, none, or by frame (selected frames).
 
    The info line shows the review, class, weight, speed, the label gaps against the GT and the
    warnings. **Export image…** (`E`) downloads the view as a PNG on this device: 1×, 2× or 4× its
@@ -499,7 +506,8 @@ on a phone, use Review, Edit or Class. Table rows open in the viewer.
 **Settings** (top bar) holds the defaults of the view, stored per browser: dark, light or the
 system's theme, colormap, point size (one for the aggregate, one for single frames), and the colour scale for lateral x and reflectivity: *auto* stretches
 over the percentiles of each vehicle (reflectivity: logarithmic by default, so a few retroreflectors
-don't wash out the rest); *fixed* uses one range for all vehicles. Changes made with the view tools
+don't wash out the rest); *fixed* uses one range for all vehicles. Depth has its own colours (the
+colormap does not apply) and a window, −2 to 20 cm behind the near side by default. Changes made with the view tools
 of the labeling view last for the session unless you click **Keep** under them. The minimum of
 points for the frame list and the layout (hidden columns, unfolded filters, where table rows open)
 are set there as well.

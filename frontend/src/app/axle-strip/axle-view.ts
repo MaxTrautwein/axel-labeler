@@ -199,8 +199,10 @@ export class AxleView extends CanvasView {
     const lut = this.settings.lut().css;
     const frameCss = frameColors(this.settings.theme());
     const data = set.points.data;
-    // points grouped by colour (filtered-out ones first, underneath); frames stay in their order
+    // points grouped by colour (filtered-out ones first, underneath); frames stay in their order, colour
+    // indices go in ascending order (depth: nearer points cover deeper ones)
     const buckets = new Map<string, number[]>([[pal.filteredOut, []]]);
+    if (index && !view.colorFrames) for (const c of lut) if (!buckets.has(c)) buckets.set(c, []);
     for (const i of this.near) {
       const f = set.frameOf[i];
       if (hidden.size > 0 && hidden.has(set.frames[f])) continue;
