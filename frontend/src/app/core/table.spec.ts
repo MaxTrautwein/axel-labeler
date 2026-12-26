@@ -19,6 +19,7 @@ import {
   pageOf,
   rangeIds,
   removeAll,
+  rowLink,
   sortRows,
   tableMatches,
   toCsv,
@@ -54,6 +55,13 @@ describe('table filter', () => {
     expect(ids(rows.filter((v) => tableMatches(v, tf({ comment: 'incorrect gt', review: ['bad_data'] }))))).toEqual(['1']);
     expect(ids(rows.filter((v) => tableMatches(v, tf({ gtText: '360' }))))).toEqual(['3']);
     expect(ids(rows.filter((v) => tableMatches(v, EMPTY_TABLE_FILTER)))).toEqual(['1', '2', '3']);
+  });
+});
+
+describe('table row link', () => {
+  it('opens the labeling view or the viewer', () => {
+    expect(rowLink(`${DAY}/veh-0001`, false)).toEqual(['/v', DAY, 'veh-0001']);
+    expect(rowLink(`${DAY}/veh-0001`, true)).toEqual(['/view', DAY, 'veh-0001']);
   });
 });
 

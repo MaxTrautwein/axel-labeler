@@ -4,8 +4,10 @@ import { RouterLink } from '@angular/router';
 import { AppState } from '../core/app-state';
 import { DialogShell } from '../core/dialog';
 import { Icon } from '../core/icon';
-import { itemCommands, shortId } from '../core/keys';
+import { shortId } from '../core/keys';
+import { PHONE_QUERY, mediaSignal } from '../core/media';
 import { BulkResult, REVIEW_STATUS_TEXT, ReviewStatus, VehicleSummary } from '../core/models';
+import { SettingsStore } from '../core/settings';
 import {
   BulkPlan,
   EMPTY_PLAN,
@@ -16,6 +18,7 @@ import {
   TableState,
   bulkEditOf,
   bulkPreview,
+  rowLink,
 } from '../core/table';
 import {
   Badge, FILTER_CATEGORIES, GT_BADGE, LABEL_BADGE, REVIEW_ICON, classCorrected, classShort, classTitle, effectiveClass,
@@ -62,7 +65,7 @@ function classMark(v: VehicleSummary): string {
   return (classCorrected(v) ? '*' : '') + (v.vehicle_class_proposal_open ? '?' : '');
 }
 
-function rowOf(v: VehicleSummary): Row {
+function rowOf(v: VehicleSummary, viewer: boolean): Row {
   const lift = v.lift_axle_count;
   const flags: Flag[] = [];
   if (v.stale) flags.push({ text: 'PCD changed', tone: 'warning', title: 'The PCD changed since it was labeled' });
@@ -83,7 +86,7 @@ function rowOf(v: VehicleSummary): Row {
   return {
     v,
     short: shortId(v.id),
-    link: itemCommands(v.id, null),
+    link: rowLink(v.id, viewer),
     cls: (classShort(effectiveClass(v)) || '–') + classMark(v),
     clsTitle: classTitle(v),
     weight: v.total_weight === null ? '–' : fmt(Math.round(v.total_weight)),
@@ -149,8 +152,17 @@ export class Table {
   readonly labelBadge = LABEL_BADGE;
   readonly gtBadge = GT_BADGE;
 
-  readonly filterOpen = signal(true);
-  readonly rows = computed(() => this.state.pageRows().map(rowOf));
+  private readonly settings = inject(SettingsStore);
+  private readonly phone = mediaSignal(PHONE_QUERY);
+  /** Rows open in the viewer on a phone (the labeling view is made for a PC), elsewhere as set. */
+  private readonly openViewer = computed(() => this.phone() || this.settings.view().tableOpens === 'viewer');
+
+  /** Folded on a phone, where it would take the whole screen. */
+  readonly filterOpen = signal(!this.phone());
+  readonly rows = computed(() => {
+    const viewer = this.openViewer();
+    return this.state.pageRows().map((v) => rowOf(v, viewer));
+  });
   /** Chosen chips and text filters (for the filter button). */
   readonly activeFilters = computed(() => {
     const f = this.state.filter();

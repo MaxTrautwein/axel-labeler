@@ -273,6 +273,24 @@ kbd {
 .seg > button:disabled { opacity: 0.5; }
 .seg > button:focus-visible { outline-offset: -2px; }
 
+/* popovers under a button (the viewer's), and menus of links or buttons in them (the viewer's and the top bar's More) */
+.pop-wrap { position: relative; }
+.pop {
+  position: absolute; top: calc(100% + var(--space-2)); z-index: 20; display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3); background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+}
+.pop.menu { right: 0; min-width: 220px; padding: var(--space-1); gap: 0; }
+.pop.menu a, .pop.menu button {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); padding: 0 var(--space-3);
+  border-radius: var(--radius-md); color: var(--fg); text-decoration: none;
+}
+.pop.menu button { width: 100%; border: 0; background: none; text-align: left; }
+.pop.menu a:hover, .pop.menu button:hover:not(:disabled) { background: var(--bg-hover); }
+.pop.menu button:disabled { opacity: 0.5; pointer-events: none; }
+/* a line of text above the items (e.g. the running task) */
+.pop.menu .menu-note { margin: 0; padding: var(--space-1) var(--space-3); font-size: 12px; line-height: 16px; color: var(--muted); }
+
 /* dialogs (Bootstrap modal markup, see core/dialog.ts) */
 .modal {
   --bs-modal-bg: var(--bg-raised); --bs-modal-color: var(--fg); --bs-modal-border-color: var(--border);
@@ -286,6 +304,11 @@ kbd {
 .modal-header { justify-content: space-between; gap: 16px; }
 .modal-footer { padding: 16px 24px; gap: 8px; }
 .modal-footer > * { margin: 0; }
+/* a phone: less padding, more room for the content */
+@media (max-width: 576px) {
+  .modal { --bs-modal-padding: var(--space-4); --bs-modal-header-padding: var(--space-3) var(--space-4); }
+  .modal-footer { padding: var(--space-3) var(--space-4); }
+}
 .modal-backdrop { --bs-backdrop-opacity: 0.6; }
 .dlg-title { margin: 0; font-size: 20px; line-height: 28px; }
 .btn.ghost { --bs-btn-border-color: transparent; --bs-btn-bg: transparent; --bs-btn-hover-border-color: transparent; }
@@ -302,3 +325,13 @@ kbd {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* a finger (touch screens) */
+@media (pointer: coarse) {
+  /* 16 px: iOS zooms into a text field with smaller text */
+  .form-control, .form-select { font-size: 16px; }
+  /* key hints only help with a keyboard */
+  .btn kbd { display: none; }
+  /* the filter chips (filter-chips.ts, the vehicle list) */
+  :root { --chip-h: var(--touch-min); }
+}

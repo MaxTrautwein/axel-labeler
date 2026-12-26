@@ -136,10 +136,6 @@ import { Icon } from '../core/icon';
       h3 { font-size: 16px; line-height: 24px; }
       .grid-table { font-size: 14px; line-height: 20px; }
     }
-    @media (max-width: 576px) {
-      .modal-header { padding: var(--space-3) var(--space-4); }
-      .modal-body { padding: var(--space-4); }
-    }
     /* a phone on its side: little height, more of it for the text */
     @media (orientation: landscape) and (max-height: 500px) {
       .modal-header { padding: var(--space-2) var(--space-4); }

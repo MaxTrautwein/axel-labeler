@@ -30,6 +30,8 @@ export interface ViewSettings {
   aggregatePoints: 'aggregate' | 'selected_frames';
   /** Single frames with fewer points are folded away in the list (selected frames never are). */
   minFramePoints: number;
+  /** Where a row of the table page opens the vehicle (on a phone always the viewer). */
+  tableOpens: 'labeling' | 'viewer';
 }
 
 export type ScaleChannel = keyof ViewSettings['scales'];
@@ -54,6 +56,7 @@ export const BUILTIN_SETTINGS: ViewSettings = {
   colorFrames: false,
   aggregatePoints: 'aggregate',
   minFramePoints: 2000,
+  tableOpens: 'labeling',
 };
 
 export const STORAGE_KEY = 'axel-labler.view-settings.v1';
@@ -108,6 +111,7 @@ export function parseSettings(raw: unknown): ViewSettings {
     colorFrames: bool(r['colorFrames'], d.colorFrames),
     aggregatePoints: oneOf(r['aggregatePoints'], ['aggregate', 'selected_frames'] as const, d.aggregatePoints),
     minFramePoints: Math.round(num(r['minFramePoints'], d.minFramePoints, 0, 10_000_000)),
+    tableOpens: oneOf(r['tableOpens'], ['labeling', 'viewer'] as const, d.tableOpens),
   };
 }
 

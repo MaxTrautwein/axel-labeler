@@ -55,10 +55,6 @@ import { ClassPick, ClassPicker } from './class-picker';
     .hint { display: flex; align-items: flex-start; gap: 6px; font-size: 14px; line-height: 20px; }
     .hint app-icon { flex: none; margin-top: 2px; }
     .btn { min-height: var(--touch-min); }
-    @media (max-width: 576px) {
-      .modal-body { padding: var(--space-4); }
-      .modal-footer { padding: var(--space-3) var(--space-4); }
-    }
     /* a phone on its side: little height */
     @media (orientation: landscape) and (max-height: 500px) {
       .modal-body { padding: var(--space-3) var(--space-4); gap: var(--space-3); }

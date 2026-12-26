@@ -71,10 +71,36 @@ th.num .sort { flex-direction: row-reverse; }
 .pager { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .pager .range { margin-right: auto; }
 
-/* a narrow window: the filter goes above the table */
-@media (max-width: 760px) {
+/* a finger: 40 px targets */
+@media (pointer: coarse) {
+  .pick { width: var(--touch-min); height: var(--touch-min); }
+  .lead a { display: inline-flex; align-items: center; min-height: var(--touch-min); }
+  .bar .btn-sm, .pager .btn-sm { min-height: var(--touch-min); }
+}
+
+/* a phone (core/media.ts PHONE_QUERY), upright or on its side: the filter is folded at first, the bar is one row
+   that scrolls sideways, the table takes the rest of the height */
+@media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
+  .head { padding: var(--space-2) var(--space-3); }
+  .head .desc { display: none; }
+  .main { padding: var(--space-2) var(--space-3); }
+  .bar { flex-wrap: nowrap; overflow-x: auto; }
+  .bar > *, .bar .end > * { flex: none; }
+  .grp, .export, .bar .end { flex-wrap: nowrap; }
+  .bar .end { margin-left: 0; }
+  /* inside the button: the scrolling row would cut a ring around it */
+  .bar .btn:focus-visible { outline-offset: -2px; }
+  .box { flex: 1 1 auto; min-height: 160px; }
+}
+/* narrow: the filter goes above the table. With little height (a phone on its side) it stays a column next to it:
+   under the bar, the table and the pager there would be no height left for it. */
+@media (max-width: 767px) and (min-height: 501px) {
   .body { flex-direction: column; }
   .filter { flex: 0 1 auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--border); }
+}
+/* on its side: a narrower filter column */
+@media (orientation: landscape) and (max-height: 500px) {
+  .filter { flex-basis: 260px; }
 }
 
 /* bulk edit dialog */

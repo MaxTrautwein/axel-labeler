@@ -1,7 +1,7 @@
 @if (!onPhone()) {
 <header class="topbar">
   <span class="brand">Axel Labler</span>
-  <span class="muted small">{{ app.config().version ? 'v' + app.config().version : '' }}</span>
+  <span class="ver muted small">{{ app.config().version ? 'v' + app.config().version : '' }}</span>
   <nav class="nav-main" aria-label="Main">
     <a [routerLink]="labelingLink().commands" [queryParams]="labelingLink().queryParams"
       [attr.aria-current]="onSettings() || onTable() || onViewer() ? null : 'page'">Labeling</a>
@@ -23,20 +23,42 @@
       @if (st.progress) { <span class="task-progress" aria-hidden="true">{{ st.progress }}</span> }
     }
   </span>
-  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="rescan()" [disabled]="busy()"
+  <!-- .act: on a phone screen these are in the More menu (Shortcuts need a keyboard) -->
+  <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="rescan()" [disabled]="busy()"
     title="Re-read the folders on the share (there is no file watching)"><app-icon name="refresh" />{{ app.busy() === 'rescan' ? 'Rescanning…' : 'Rescan' }}</button>
   @if (app.config().prelabel_enabled) {
-    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="importPrelabels()" [disabled]="busy()"
+    <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="importPrelabels()" [disabled]="busy()"
       title="Import all prelabel files that are not imported yet">{{ app.busy() === 'import_prelabels' ? 'Importing prelabels…' : 'Import prelabels' }}</button>
   }
   @if (app.config().export_enabled) {
-    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export…</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="importOpen.set(true)" [disabled]="busy()"
+    <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export…</button>
+    <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="importOpen.set(true)" [disabled]="busy()"
       title="Take the labels of an earlier export over, e.g. after switching to fresh folders"><app-icon name="upload" />Import…</button>
   }
-  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="app.shortcutsOpen.set(true)" title="Keyboard shortcuts (?)">
+  <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="app.shortcutsOpen.set(true)" title="Keyboard shortcuts (?)">
     <app-icon name="keyboard" />Shortcuts <kbd>?</kbd>
   </button>
+  @if (onPhoneScreen()) {
+    <div #moreWrap class="pop-wrap more">
+      <button #moreBtn type="button" class="btn btn-sm btn-outline-secondary ib" (click)="moreOpen.set(!moreOpen())"
+        [attr.aria-expanded]="moreOpen()" aria-controls="tb-more" aria-label="More"><app-icon name="more-horizontal" /></button>
+      @if (moreOpen()) {
+        <div class="pop menu" id="tb-more" role="group" aria-label="Tasks">
+          @if (app.status(); as st) { <p class="menu-note">{{ st.text }}</p> }
+          <button type="button" (click)="closeMore(); rescan()" [disabled]="busy()">
+            <app-icon name="refresh" />{{ app.busy() === 'rescan' ? 'Rescanning…' : 'Rescan the share' }}</button>
+          @if (app.config().prelabel_enabled) {
+            <button type="button" (click)="closeMore(); importPrelabels()" [disabled]="busy()">
+              <app-icon name="layers" />{{ app.busy() === 'import_prelabels' ? 'Importing prelabels…' : 'Import prelabels' }}</button>
+          }
+          @if (app.config().export_enabled) {
+            <button type="button" (click)="closeMore(); exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export labels…</button>
+            <button type="button" (click)="closeMore(); importOpen.set(true)" [disabled]="busy()"><app-icon name="upload" />Import an export…</button>
+          }
+        </div>
+      }
+    </div>
+  }
 </header>
 }
 

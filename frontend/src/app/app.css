@@ -31,3 +31,22 @@ fieldset.field legend { float: none; margin: 0 0 4px; font-size: inherit; }
 .toasts.top { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
 .toast-msg { align-items: center; background: var(--bg-raised); box-shadow: var(--shadow-raised); }
 .topbar > .task-status { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+
+/* a phone (core/media.ts PHONE_QUERY): name, spinner and More in the first row, the links in a row of their own that
+   scrolls sideways, problems under them; the tasks are in the More menu */
+@media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
+  .topbar { gap: var(--space-1) var(--space-2); padding: var(--space-1) var(--space-2); }
+  /* in line with the text of the links under it */
+  .brand { margin-right: 0; padding-left: var(--space-2); }
+  .ver, .act, .task-text { display: none; }
+  .nav-main { order: 1; flex: 1 0 100%; min-width: 0; overflow-x: auto; gap: var(--space-1); }
+  .nav-main a { flex: none; height: var(--touch-min); padding: 0 var(--space-2); }
+  /* inside the link: the scrolling row would cut a ring around it */
+  .nav-main a:focus-visible { outline-offset: -2px; }
+  .problem { order: 2; flex: 1 1 100%; }
+  .more .btn { width: var(--touch-min); min-height: var(--touch-min); }
+}
+/* a phone on its side: the links fit into the first row */
+@media (orientation: landscape) and (max-height: 500px) {
+  .nav-main { order: 0; flex: 0 1 auto; }
+}

@@ -7,9 +7,10 @@ import { AppState } from './app-state';
 import { downloadBlob } from './download';
 import { EditorStore } from './editor';
 import { statusAfterGtMark } from './gt';
-import { splitKey } from './keys';
+import { itemCommands, splitKey } from './keys';
 import { BulkEdit, BulkResult, ReviewStatus, VehicleSummary } from './models';
 import { Notify } from './notify';
+import { viewCommands } from './viewer';
 import { EMPTY_FILTER, VehicleFilter, VehicleStore, effectiveClass, facetCounts, matches } from './vehicles';
 
 /** The chips and the id search of the vehicle list, plus text in the review comment and the GT. */
@@ -94,6 +95,11 @@ export function nextSort(cur: Sort, key: SortKey): Sort {
 }
 
 export const PAGE_SIZE = 200;
+
+/** Where a table row opens its vehicle: the labeling view or the viewer. */
+export function rowLink(key: string, viewer: boolean): (string | number)[] {
+  return viewer ? viewCommands(key, null) : itemCommands(key, null);
+}
 
 export function pageCount(rows: number, size = PAGE_SIZE): number {
   return Math.max(1, Math.ceil(rows / size));

@@ -167,7 +167,7 @@ const PARSED = GROUPS.map((g) => ({ name: g.name, rows: g.rows.map((r) => ({ wha
     </app-dialog>
   `,
   styles: `
-    .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px 32px; }
+    .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 24px 32px; }
     h3 { margin: 0 0 8px; font-size: 14px; line-height: 20px; }
     dl { margin: 0; display: flex; flex-direction: column; gap: 6px; }
     .kr { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }

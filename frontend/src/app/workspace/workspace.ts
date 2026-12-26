@@ -1,14 +1,16 @@
-import { Component, computed, effect, inject, input, untracked } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { AxleStrip } from '../axle-strip/axle-strip';
 import { AppState } from '../core/app-state';
 import { EditorStore } from '../core/editor';
 import { Icon } from '../core/icon';
 import { itemCommands, splitKey } from '../core/keys';
+import { PHONE_QUERY, mediaSignal } from '../core/media';
 import { ReviewStatus } from '../core/models';
 import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, effectiveClass, filterFromParams, filterToParams } from '../core/vehicles';
+import { viewCommands } from '../core/viewer';
 import { AxleTable } from '../panels/axle-table';
 import { ComparePanel } from '../panels/compare-panel';
 import { ClassPanel } from '../panels/class-panel';
@@ -20,9 +22,12 @@ import { SideView } from '../side-view/side-view';
 import { VehicleList } from '../vehicle-list/vehicle-list';
 import { View3d } from '../view-3d/view-3d';
 
+/** The panes of a phone screen: the vehicle list, the views, the label panels. */
+type Pane = 'list' | 'view' | 'labels';
+
 @Component({
   selector: 'app-workspace',
-  imports: [Icon, VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, ClassPanel, ComparePanel, GtPanel, PrelabelPanel, ReviewPanel],
+  imports: [RouterLink, Icon, VehicleList, SideView, SectionView, View3d, AxleStrip, AxleTable, ClassPanel, ComparePanel, GtPanel, PrelabelPanel, ReviewPanel],
   host: { '(window:keydown)': 'key($event)' },
   templateUrl: './workspace.html',
   styleUrl: './workspace.css',
@@ -35,6 +40,21 @@ export class Workspace {
   readonly view = this.settings.view;
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+
+  /** A phone screen: one pane at a time (the collapse settings of the columns do not apply). */
+  readonly onPhone = mediaSignal(PHONE_QUERY);
+  readonly panes = [
+    { id: 'list', label: 'Vehicles' },
+    { id: 'view', label: 'View' },
+    { id: 'labels', label: 'Labels' },
+  ] as const;
+  /** The pane shown on a phone: the views if a vehicle is open, else the list. */
+  readonly phonePane = signal<Pane>(this.route.snapshot.paramMap.has('id') || this.ed.id() ? 'view' : 'list');
+  /** The open vehicle in the viewer (the link keeps the list filter of the address). */
+  readonly viewerLink = computed(() => {
+    const id = this.ed.id();
+    return id ? viewCommands(id, this.ed.frame()) : ['/view'];
+  });
 
   /** Route parameters (`/v/:day/:id`, `/v/:day/:id/f/:frame`). */
   readonly day = input<string | undefined>();
@@ -118,7 +138,10 @@ export class Workspace {
 
   /** Navigate to a vehicle (frame null) or one of its frames; pending changes are saved first. */
   async go(id: string | null, frame: number | null = null): Promise<void> {
-    if (!id || (id === this.ed.id() && frame === this.ed.frame())) return;
+    if (!id) return;
+    // on a phone a vehicle picked in the list is shown at once
+    if (this.onPhone()) this.phonePane.set('view');
+    if (id === this.ed.id() && frame === this.ed.frame()) return;
     if (this.ed.dirty() && !(await this.ed.save())) return;
     await this.router.navigate(this.commands(id, frame), { queryParamsHandling: 'preserve' });
   }

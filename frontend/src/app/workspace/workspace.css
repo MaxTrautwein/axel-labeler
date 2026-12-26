@@ -53,3 +53,48 @@
 .bview { flex: 1; min-height: 0; }
 .loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; color: var(--muted); }
 .bview.loading { position: static; }
+
+/* a finger: 40 px targets */
+@media (pointer: coarse) {
+  .item-head .btn-sm, .col-head .btn-sm { min-height: var(--touch-min); }
+  .item-head .btn-sm.ib, .col-head .btn-sm.ib { width: var(--touch-min); }
+  .tab { min-height: var(--touch-min); }
+}
+/* what the mouse does in the lower view */
+@media (hover: none) {
+  .tab-caption { display: none; }
+}
+
+/* a phone (core/media.ts PHONE_QUERY): one pane at a time, picked in the bar on top. The others are hidden but keep
+   their size and scroll position (visibility, not display), so the list stays where it was and the canvases need no refit. */
+@media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
+  .ws { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+  .panes { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); background: var(--bg-raised); }
+  .panes .seg { display: flex; width: 100%; }
+  .panes .seg > button { flex: 1; min-height: var(--touch-min); padding: 0 var(--space-3); }
+  .left, .center, .right { grid-area: 2 / 1; height: auto; max-width: none; border: 0; visibility: hidden; }
+  .ws[data-pane='list'] .left, .ws[data-pane='view'] .center, .ws[data-pane='labels'] .right { visibility: visible; }
+  /* the bar names the pane (the hidden heading still names the region) */
+  .col-head { display: none; }
+  .item-head { gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+  .item-head kbd, .long { display: none; }
+  .save-state { flex: 1 1 auto; min-width: 0; }
+  .save-state .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .banner { margin: var(--space-2) var(--space-2) 0; }
+  .hint { gap: var(--space-2); padding: var(--space-2) var(--space-3); font-size: 12px; line-height: 16px; }
+  .tablist { flex: 0 1 auto; min-width: 0; overflow-x: auto; }
+}
+/* phone upright: the ID gets a line of its own */
+@media (max-width: 767px) and (orientation: portrait) {
+  .item-head { flex-wrap: wrap; row-gap: var(--space-1); }
+  .item-title { order: -1; flex: 1 0 100%; }
+}
+/* phone on its side: little height; the side view and the lower view next to each other */
+@media (orientation: landscape) and (max-height: 500px) {
+  .views { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr); }
+  .bottom { border-left: 1px solid var(--border); }
+  .tabs-bar { border-top: 0; }
+  /* every pixel of height counts: a slimmer pane bar, and the hint only upright */
+  .panes .seg > button { min-height: 32px; }
+  .hint { display: none; }
+}

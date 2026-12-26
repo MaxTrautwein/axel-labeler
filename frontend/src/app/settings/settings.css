@@ -56,3 +56,31 @@ hr { margin: 0; border-color: var(--border); opacity: 1; }
 @media (min-width: 1200px) {
   .toc, .preview { position: sticky; top: 0; }
 }
+
+/* a finger: 40 px targets */
+@media (pointer: coarse) {
+  .toc a { display: flex; align-items: center; min-height: var(--touch-min); }
+  .segr span { display: flex; align-items: center; justify-content: center; min-height: var(--touch-min); }
+}
+
+/* a phone (core/media.ts PHONE_QUERY): one column, the section menu a row that scrolls sideways */
+@media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
+  .page { padding: var(--space-4); gap: var(--space-4); }
+  .toc { flex: 1 0 100%; min-width: 0; flex-direction: row; gap: var(--space-1); overflow-x: auto; }
+  .toc a { flex: none; white-space: nowrap; }
+  /* inside the link: the scrolling row would cut a ring around it */
+  .toc a:focus-visible { outline-offset: -2px; }
+  .panel { padding: var(--space-4); }
+  /* the name above its slider */
+  .sizes { grid-template-columns: minmax(0, 1fr) 56px; }
+  .sizes label { grid-column: 1 / -1; }
+  .maps { grid-template-columns: minmax(0, 1fr); }
+  .segr { display: flex; width: auto; }
+  .segr label { flex: 1; min-width: 0; }
+  .segr span { padding: 6px var(--space-2); text-align: center; }
+  .pv-box { height: min(40vh, 320px); }
+}
+/* a phone on its side: too little height for the preview */
+@media (orientation: landscape) and (max-height: 500px) {
+  .preview { display: none; }
+}

@@ -37,6 +37,13 @@ describe('parseSettings', () => {
     expect(parseSettings({ aggregatePoints: 'selected_frames' }).aggregatePoints).toBe('selected_frames');
     expect(parseSettings({ aggregatePoints: 'frames' }).aggregatePoints).toBe('aggregate');
   });
+
+  it('opens table rows in the labeling view unless the viewer is chosen', () => {
+    // settings stored before the option existed
+    expect(parseSettings({ theme: 'light' }).tableOpens).toBe('labeling');
+    expect(parseSettings({ tableOpens: 'viewer' }).tableOpens).toBe('viewer');
+    expect(parseSettings({ tableOpens: 'popup' }).tableOpens).toBe('labeling');
+  });
 });
 
 describe('SettingsStore', () => {

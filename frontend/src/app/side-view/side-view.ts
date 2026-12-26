@@ -180,6 +180,21 @@ interface Drag {
     @container (max-width: 1240px) { .tools kbd { display: none; } }
     @container (max-width: 1040px) { .tools .t { display: none; } .tools .btn { width: 32px; padding: 0; } }
     @container (max-width: 640px) { .colour .t { display: none; } }
+    /* a small view: no room for "View settings changed" (the defaults are on the Settings page) */
+    @container (max-width: 480px) { .modified { display: none; } }
+    /* on a phone (core/media.ts PHONE_QUERY) the legend may take the whole width of a small view (not in the PC's
+       settings preview, which can be as small) */
+    @media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
+      @container (max-width: 480px) { .legend { max-width: calc(100% - var(--space-4)); } }
+    }
+    /* a finger: 40 px targets, as in the viewer */
+    @media (pointer: coarse) {
+      .fbar .btn-sm { min-height: var(--touch-min); }
+      .fbar .btn-sm.ib { width: var(--touch-min); }
+      .fbar .seg > button { min-height: var(--touch-min); padding: 0 var(--space-3); }
+      .fbar .form-select-sm { min-height: var(--touch-min); }
+      @container (max-width: 1040px) { .tools .btn { width: var(--touch-min); } }
+    }
   `,
 })
 export class SideView extends CanvasView {
@@ -224,6 +239,8 @@ export class SideView extends CanvasView {
   private buckets = new Map<number, number[]>();
   private fitted = false;
   private drag: Drag | null = null;
+  /** The pointer type of the last press (mouse, pen or touch). */
+  private lastPointer = 'mouse';
 
   constructor() {
     super();
@@ -400,6 +417,7 @@ export class SideView extends CanvasView {
   }
 
   down(e: PointerEvent): void {
+    this.lastPointer = e.pointerType;
     const [px, py] = this.local(e);
     const [u, v] = this.vp.toWorld(px, py);
     const target = e.button === 0 ? this.hit(px, py) : null;
@@ -465,6 +483,8 @@ export class SideView extends CanvasView {
   }
 
   dbl(e: MouseEvent): void {
+    // a double tap on a phone is too easy to do by accident (dblclick tells no pointer type)
+    if (this.lastPointer === 'touch') return;
     const [px, py] = this.local(e);
     if (this.hit(px, py)) return;
     const [u] = this.vp.toWorld(px, py);

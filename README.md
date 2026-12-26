@@ -116,6 +116,12 @@ without publishing anything:
 The review vibrates on each verdict, and the edit on each save, where the phone allows it. Motion sensors (shake) and keeping
 the screen on would need HTTPS, so they are not used; set the phone's screen timeout instead.
 
+The other pages are made for a PC, but they can still be used on a phone to get around. The top
+bar becomes one row of links that you can swipe, and its actions (Rescan, Import prelabels,
+Export, Import) move into **More**. The labeling view shows the list, the views and the label
+panels one at a time (*Vehicles · View · Labels*). A touch double tap adds no axle there; to work
+on a phone, use Review, Edit or Class. Table rows open in the viewer.
+
 ## Workflow
 
 1. **Prelabels (optional).** The prelabeler writes `<day>/<uuid>.prelabel.json` into `PRELABEL_DIR`. A
@@ -420,7 +426,8 @@ the screen on would need HTTPS, so they are not used; set the phone's screen tim
    class, weight, speed, labels, axles, the GT value and state, the GT mark, whether the prelabel
    uses the GT, review, comment, times and flags. Source, weight (kg) and speed (km/h) are
    `data_source_identifier`, `total_weight` and `speed` of `<uuid>.transform.json`. Click a column
-   to sort; the id opens the vehicle.
+   to sort; the id opens the vehicle in the labeling view, or in the viewer if **Settings** says so
+   (on a phone always in the viewer).
    - **Find in steps.** Filter with the chips of the list, the vehicle id, *Comment contains* and *GT
      axle space contains*. **Add all shown** puts the rows into the selection, which stays when the
      filter changes: filter again and add more, **Remove shown**, or **Keep only shown** (the
@@ -494,7 +501,8 @@ system's theme, colormap, point size (one for the aggregate, one for single fram
 over the percentiles of each vehicle (reflectivity: logarithmic by default, so a few retroreflectors
 don't wash out the rest); *fixed* uses one range for all vehicles. Changes made with the view tools
 of the labeling view last for the session unless you click **Keep** under them. The minimum of
-points for the frame list and the layout (hidden columns, unfolded filters) are set there as well.
+points for the frame list and the layout (hidden columns, unfolded filters, where table rows open)
+are set there as well.
 
 Changes are saved with `Ctrl+S`, and automatically when you switch vehicles. If a label file was
 changed elsewhere (for example by the CLI), saving reports a conflict. You can then reload the file

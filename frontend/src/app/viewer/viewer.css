@@ -51,20 +51,12 @@
 .touch-chips { display: none; }
 .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 
-/* popovers: the x-range popover's style */
-.pop-wrap { position: relative; }
-.pop {
-  position: absolute; top: calc(100% + 8px); z-index: 20; display: flex; flex-direction: column; gap: 8px; padding: 12px;
-  background: var(--bg-raised); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-raised);
-}
+/* popovers: .pop-wrap, .pop and .pop.menu are in styles.css */
 .overlays { right: 0; width: 330px; max-width: calc(100vw - 24px); }
 .overlays .check { align-items: flex-start; gap: 8px; min-height: 32px; cursor: pointer; }
 .overlays .check svg { flex: none; margin-top: 5px; }
 .overlays .check input { margin-top: 2px; }
 .overlays .na { opacity: 0.6; }
-.menu { right: 0; min-width: 220px; padding: 4px; gap: 0; }
-.menu a { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px; color: var(--fg); text-decoration: none; }
-.menu a:hover { background: var(--bg-hover); }
 .frames { left: 0; width: 260px; max-height: 60vh; overflow-y: auto; }
 .frow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; }
 .frow .check { flex: 1; min-height: 48px; }

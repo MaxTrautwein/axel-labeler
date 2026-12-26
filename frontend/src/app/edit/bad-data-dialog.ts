@@ -57,10 +57,6 @@ import { Icon } from '../core/icon';
     .clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .form-control { min-height: 40px; font-size: 16px; }
     .btn { min-height: 40px; }
-    @media (max-width: 576px) {
-      .modal-body { padding: 16px; }
-      .modal-footer { padding: 12px 16px; }
-    }
     /* a phone on its side: little height */
     @media (orientation: landscape) and (max-height: 500px) {
       .modal-body { padding: 12px 16px; gap: 12px; }

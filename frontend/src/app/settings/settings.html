@@ -144,6 +144,15 @@
           <option value="axles">Axle close-ups</option>
         </select>
       </div>
+      <div class="inline">
+        <label for="table-opens" class="fw-bold">Table rows open in</label>
+        <select id="table-opens" class="form-select form-select-sm w-auto" [value]="d().tableOpens"
+          (change)="set('tableOpens', $any($event.target).value)">
+          <option value="labeling">Labeling</option>
+          <option value="viewer">Viewer</option>
+        </select>
+      </div>
+      <p class="muted small m-0">On a phone, table rows always open in the viewer.</p>
     </section>
 
     <div class="foot">

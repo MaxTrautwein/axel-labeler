@@ -1,5 +1,17 @@
-<div class="ws" [class.no-left]="view().leftCollapsed" [class.no-right]="view().rightCollapsed">
-  <aside class="left" aria-labelledby="col-vehicles">
+@let phone = onPhone();
+<div class="ws" [class.no-left]="!phone && view().leftCollapsed" [class.no-right]="!phone && view().rightCollapsed"
+  [attr.data-pane]="phone ? phonePane() : null">
+  @if (phone) {
+    <div class="panes">
+      <div class="seg" role="group" aria-label="Pane shown">
+        @for (p of panes; track p.id) {
+          <button type="button" [attr.aria-pressed]="phonePane() === p.id" [attr.aria-controls]="'ws-' + p.id"
+            (click)="phonePane.set(p.id)">{{ p.label }}</button>
+        }
+      </div>
+    </div>
+  }
+  <aside class="left" id="ws-list" aria-labelledby="col-vehicles">
     <div class="col-head">
       <h2 id="col-vehicles">Vehicles</h2>
       <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleLeft()"
@@ -8,9 +20,9 @@
     <app-vehicle-list [currentId]="ed.id()" [currentFrame]="ed.frame()" (open)="go($event.id, $event.frame)" (filterChange)="filterChanged($event)" />
   </aside>
 
-  <main class="center">
+  <main class="center" id="ws-view">
     <div class="item-head">
-      @if (view().leftCollapsed) {
+      @if (!phone && view().leftCollapsed) {
         <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleLeft()"
           aria-label="Show the vehicle list" title="Show the vehicle list (L)"><app-icon name="panel-left-open" /></button>
       }
@@ -27,11 +39,11 @@
       @if (ed.doc()) {
         <span class="save-state" [class.dirty]="ed.dirty()" role="status">
           @if (ed.saving()) {
-            Saving…
+            <span class="txt">Saving…</span>
           } @else if (ed.dirty()) {
-            <app-icon name="alert-circle" />Unsaved changes
+            <app-icon name="alert-circle" /><span class="txt">Unsaved changes</span>
           } @else {
-            <app-icon name="check" />All changes saved
+            <app-icon name="check" /><span class="txt">All changes saved</span>
           }
         </span>
       }
@@ -42,13 +54,22 @@
           aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><app-icon name="redo" /></button>
       </div>
       <button type="button" class="btn btn-sm btn-primary" (click)="ed.save()" [disabled]="!ed.dirty() || ed.saving()" title="Save (Ctrl+S)">
-        Save changes <kbd>Ctrl S</kbd>
+        <span>Save<span class="long"> changes</span></span> <kbd>Ctrl S</kbd>
       </button>
-      @if (view().rightCollapsed) {
+      @if (!phone && view().rightCollapsed) {
         <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleRight()"
           aria-label="Show the label panels" title="Show the label panels (R)"><app-icon name="panel-right-open" /></button>
       }
     </div>
+
+    @if (phone) {
+      <div class="c-alert c-alert--info banner hint">
+        <app-icon name="info" />
+        <p class="c-alert__body"><b>Made for a PC. </b><a [routerLink]="viewerLink()" queryParamsHandling="preserve">Open in viewer</a>
+          to look around, or use <a routerLink="/review">Review</a>, <a routerLink="/edit">Edit</a> or <a routerLink="/class">Class</a>
+          to work on a phone.</p>
+      </div>
+    }
 
     @if (ed.error()) {
       <div class="c-alert c-alert--danger banner" role="alert">
@@ -93,7 +114,7 @@
         <div class="loading">Loading…</div>
       }
       @if (!ed.id()) {
-        <div class="loading muted">Select a vehicle on the left (or press ↓).</div>
+        <div class="loading muted">{{ phone ? 'Pick a vehicle under Vehicles.' : 'Select a vehicle on the left (or press ↓).' }}</div>
       }
       <app-side-view class="side" />
       <div class="bottom">
@@ -125,7 +146,7 @@
     </div>
   </main>
 
-  <aside class="right" aria-labelledby="col-labels">
+  <aside class="right" id="ws-labels" aria-labelledby="col-labels">
     <div class="col-head">
       <h2 id="col-labels">Labels</h2>
       <button type="button" class="btn btn-sm btn-outline-secondary ib" (click)="toggleRight()"
@@ -139,6 +160,8 @@
         <app-axle-table />
         <app-prelabel-panel />
         <app-compare-panel />
+      } @else if (phone) {
+        <p class="muted m-0">Pick a vehicle under Vehicles to see its labels.</p>
       }
     </div>
   </aside>

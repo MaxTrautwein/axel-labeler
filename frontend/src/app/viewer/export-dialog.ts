@@ -86,10 +86,6 @@ const THUMB_H = 240;
       .form-control { font-size: 16px; }
       .seg > button { padding: 0 16px; }
     }
-    @media (max-width: 576px) {
-      .modal-body { padding: 16px; }
-      .modal-footer { padding: 12px 16px; }
-    }
     @media (orientation: landscape) and (max-height: 500px) {
       .modal-body { padding: 12px 16px; gap: 12px; }
       .modal-footer { padding: 8px 16px; }

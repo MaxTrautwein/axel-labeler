@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -24,6 +24,8 @@ import { ShortcutsDialog } from './workspace/shortcuts-dialog';
   imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog, ClassGuide, ImportDialog],
   host: {
     '(window:beforeunload)': 'beforeUnload($event)',
+    '(document:pointerdown)': 'outsideMore($event)',
+    '(document:keydown.escape)': 'escapeMore()',
   },
   templateUrl: './app.html',
   styleUrl: './app.css',
@@ -63,9 +65,14 @@ export class App {
   readonly onSettings = computed(() => this.url().startsWith('/settings'));
   readonly onTable = computed(() => this.url().startsWith('/table'));
   readonly onViewer = computed(() => /^\/view(\/|\?|$)/.test(this.url()));
-  private readonly phoneScreen = mediaSignal(PHONE_QUERY);
+  /** A phone-sized screen: the top bar puts its tasks into the More menu. */
+  readonly onPhoneScreen = mediaSignal(PHONE_QUERY);
   /** The phone screens (review, edit, class; the viewer on a phone): they have their own header instead of the top bar. */
-  readonly onPhone = computed(() => /^\/(review|edit|class)(\/|\?|$)/.test(this.url()) || (this.onViewer() && this.phoneScreen()));
+  readonly onPhone = computed(() => /^\/(review|edit|class)(\/|\?|$)/.test(this.url()) || (this.onViewer() && this.onPhoneScreen()));
+  /** The More menu of the top bar (phone screens) is open. */
+  readonly moreOpen = signal(false);
+  private readonly moreWrap = viewChild<ElementRef<HTMLElement>>('moreWrap');
+  private readonly moreBtn = viewChild<ElementRef<HTMLElement>>('moreBtn');
   /** Back to the open vehicle with the current list filter (the workspace reads the filter from the URL). */
   readonly labelingLink = computed(() => {
     const id = this.ed.id();
@@ -193,5 +200,20 @@ export class App {
   closeExport(): void {
     this.exportOpen.set(false);
     this.exportResult.set(null);
+  }
+
+  /** Close the More menu; the focus goes back to its button (so a dialog opened from the menu returns it there). */
+  closeMore(): void {
+    this.moreOpen.set(false);
+    this.moreBtn()?.nativeElement.focus();
+  }
+
+  /** Close the More menu on a press elsewhere. */
+  outsideMore(e: Event): void {
+    if (this.moreOpen() && !this.moreWrap()?.nativeElement.contains(e.target as Node)) this.moreOpen.set(false);
+  }
+
+  escapeMore(): void {
+    if (this.moreOpen()) this.closeMore();
   }
 }
