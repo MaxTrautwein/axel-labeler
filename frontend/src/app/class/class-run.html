@@ -7,12 +7,10 @@
       <span class="n"><b>{{ position() }}</b> / {{ total() }}</span>
       <span class="scope">Vehicle class</span>
     </div>
-    <div class="bar" role="progressbar" aria-label="Progress" [attr.aria-valuenow]="session.index()" aria-valuemin="0"
+    <div class="pbar" role="progressbar" aria-label="Progress" [attr.aria-valuenow]="session.index()" aria-valuemin="0"
       [attr.aria-valuemax]="total()"><span [style.width.%]="percent()"></span></div>
   </div>
-  @if (app.status(); as st) {
-    <span class="task-status" [title]="st.text"><span class="spinner" aria-hidden="true"></span><span class="task-text">{{ st.text }}</span></span>
-  }
+  <app-task-indicator variant="header" />
   <button type="button" class="btn btn-outline-secondary ib" (click)="openGuide()" aria-label="How to choose the class"
     title="How to choose the class (?)"><app-icon name="help-circle" [size]="20" /></button>
 </header>

@@ -15,14 +15,8 @@
   @for (p of problems(); track p) {
     <span class="c-badge c-badge--warning c-badge--icon problem"><app-icon name="alert-triangle" />{{ p }}</span>
   }
-  <!-- also the spacer before the buttons; its text is cut short rather than wrap the bar -->
-  <span class="task-status" role="status" [title]="app.status()?.steps ?? ''">
-    @if (app.status(); as st) {
-      <span class="spinner" aria-hidden="true"></span>
-      <span class="task-text">{{ st.text }}</span>
-      @if (st.progress) { <span class="task-progress" aria-hidden="true">{{ st.progress }}</span> }
-    }
-  </span>
+  <!-- desktop: also the spacer before the buttons; its step is cut short rather than wrap the bar -->
+  <app-task-indicator [variant]="onPhoneScreen() ? 'header' : 'bar'" />
   <!-- .act: on a phone screen these are in the More menu (Shortcuts need a keyboard) -->
   <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="rescan()" [disabled]="busy()"
     title="Re-read the folders on the share (there is no file watching)"><app-icon name="refresh" />{{ app.busy() === 'rescan' ? 'Rescanning…' : 'Rescan' }}</button>
@@ -31,8 +25,8 @@
       title="Import all prelabel files that are not imported yet">{{ app.busy() === 'import_prelabels' ? 'Importing prelabels…' : 'Import prelabels' }}</button>
   }
   @if (app.config().export_enabled) {
-    <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export…</button>
-    <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="importOpen.set(true)" [disabled]="busy()"
+    <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="app.exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export…</button>
+    <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="app.importOpen.set(true)" [disabled]="busy()"
       title="Take the labels of an earlier export over, e.g. after switching to fresh folders"><app-icon name="upload" />Import…</button>
   }
   <button type="button" class="act btn btn-sm btn-outline-secondary" (click)="app.shortcutsOpen.set(true)" title="Keyboard shortcuts (?)">
@@ -44,7 +38,6 @@
         [attr.aria-expanded]="moreOpen()" aria-controls="tb-more" aria-label="More"><app-icon name="more-horizontal" /></button>
       @if (moreOpen()) {
         <div class="pop menu" id="tb-more" role="group" aria-label="Tasks">
-          @if (app.status(); as st) { <p class="menu-note">{{ st.text }}</p> }
           <button type="button" (click)="closeMore(); rescan()" [disabled]="busy()">
             <app-icon name="refresh" />{{ app.busy() === 'rescan' ? 'Rescanning…' : 'Rescan the share' }}</button>
           @if (app.config().prelabel_enabled) {
@@ -52,8 +45,8 @@
               <app-icon name="layers" />{{ app.busy() === 'import_prelabels' ? 'Importing prelabels…' : 'Import prelabels' }}</button>
           }
           @if (app.config().export_enabled) {
-            <button type="button" (click)="closeMore(); exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export labels…</button>
-            <button type="button" (click)="closeMore(); importOpen.set(true)" [disabled]="busy()"><app-icon name="upload" />Import an export…</button>
+            <button type="button" (click)="closeMore(); app.exportOpen.set(true)" [disabled]="busy()"><app-icon name="download" />Export labels…</button>
+            <button type="button" (click)="closeMore(); app.importOpen.set(true)" [disabled]="busy()"><app-icon name="upload" />Import an export…</button>
           }
         </div>
       }
@@ -63,95 +56,136 @@
 }
 
 <div class="content">
-  <router-outlet />
+  <!-- the pages wait for the first health answer: during a startup the list would only arrive at its end -->
+  @if (app.startupPage()) {
+    <main class="startup" aria-labelledby="su-title">
+      <div class="panel">
+        <h1 id="su-title" class="su-title"><span class="spinner" aria-hidden="true"></span>Starting up</h1>
+        <p>The server reads the share to build its index. The vehicle list loads when this is done.</p>
+        @if (app.activity(); as a) { <app-task-steps [activity]="a" /> }
+      </div>
+    </main>
+  } @else if (app.checked()) {
+    <router-outlet />
+  }
 </div>
 
-@if (exportOpen()) {
-  <!-- while the export runs, a stray tap on the backdrop must not hide it; the ✕ hides it on purpose -->
-  <app-dialog labelledBy="ex-title" [dismissable]="!exporting()" (close)="closeExport()">
+@if (app.exportOpen()) {
+  @let screen = exportScreen();
+  <!-- while the export runs, a stray tap on the backdrop must not hide it; Hide and the ✕ hide it on purpose -->
+  <app-dialog id="ex-dialog" labelledBy="ex-title" [dismissable]="!exporting()" (close)="closeExport()">
     <div class="modal-header">
       <h2 id="ex-title" class="dlg-title">Export labels</h2>
-      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeExport()"
-        [title]="exporting() ? 'Hide: the export goes on, and Export… shows its result' : ''"><app-icon name="x" /></button>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" [attr.aria-label]="exporting() ? 'Hide' : 'Close'"
+        (click)="closeExport()" [title]="exporting() ? 'Hide: the export goes on' : ''"><app-icon name="x" /></button>
     </div>
-    @if (exportResult(); as r) {
-      <div class="modal-body">
-        <div class="c-alert c-alert--success" role="status">
-          <app-icon name="check" [size]="20" [stroke]="2.5" />
-          <div class="c-alert__body">
-            <span class="c-alert__title">{{ r.manifest.count }} {{ r.manifest.count === 1 ? 'file' : 'files' }} exported</span>
-            manifest.json lists the PCD and the copied label file of each aggregate and single frame.
-          </div>
-        </div>
-        <div class="pathbox">
-          <code #path>{{ r.folder }}</code>
-          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="copyPath(path)"><app-icon name="copy" />Copy path</button>
-        </div>
-        @if (r.manifest.skipped.length) {
-          <div class="c-alert c-alert--warning">
-            <app-icon name="alert-triangle" [size]="20" />
+    @switch (screen) {
+      @case ('result') {
+        @let r = exportResult()!;
+        <div class="modal-body">
+          <div class="c-alert c-alert--success" role="status">
+            <app-icon name="check" [size]="20" [stroke]="2.5" />
             <div class="c-alert__body">
-              <span class="c-alert__title">{{ r.manifest.skipped.length }} {{ r.manifest.skipped.length === 1 ? 'file' : 'files' }} skipped</span>
-              <ul class="skipped">
-                @for (s of r.manifest.skipped; track $index) {
-                  <li>{{ s.day }} <code>{{ s.vehicle_id.slice(0, 8) }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }}: {{ skipReason[s.reason] ?? s.reason }}</li>
-                }
-              </ul>
+              <span class="c-alert__title">{{ r.manifest.count }} {{ r.manifest.count === 1 ? 'file' : 'files' }} exported</span>
+              manifest.json lists the PCD and the copied label file of each aggregate and single frame.
             </div>
           </div>
-        }
-      </div>
-      <div class="modal-footer">
-        <button type="button" id="ex-done" class="btn btn-sm btn-primary" data-autofocus (click)="closeExport()">Done</button>
-      </div>
-    } @else {
-      <div class="modal-body">
-        <p>Copies the label files (aggregates and single frames) with the chosen review statuses into a new folder and
-          writes <code>manifest.json</code> next to them.</p>
-        <fieldset class="field">
-          <legend class="fw-bold">Review status</legend>
-          <div class="checks">
-            @for (s of statuses; track s) {
-              <label class="check"><input type="checkbox" [attr.data-autofocus]="$first ? '' : null" [checked]="exportStatuses().includes(s)"
-                (change)="toggleExportStatus(s, $any($event.target).checked)" />{{ statusText[s] }}</label>
-            }
+          <div class="pathbox">
+            <code #path>{{ r.folder }}</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="copyPath(path)"><app-icon name="copy" />Copy path</button>
           </div>
-        </fieldset>
-        @if (ed.dirty()) {
-          <div class="c-alert c-alert--info">
-            <app-icon name="info" [size]="20" />
-            <div class="c-alert__body">Your unsaved changes to {{ shortId(ed.id() ?? '') }} are saved first.</div>
-          </div>
-        }
-        @if (exportConnectionLost()) {
-          <div class="c-alert c-alert--warning" role="status">
-            <app-icon name="alert-triangle" [size]="20" />
-            <div class="c-alert__body">
-              <span class="c-alert__title">Connection lost</span>
-              The export goes on on the server. This page asks again until it gets through.
+          @if (r.manifest.skipped.length) {
+            <div class="c-alert c-alert--warning">
+              <app-icon name="alert-triangle" [size]="20" />
+              <div class="c-alert__body">
+                <span class="c-alert__title">{{ r.manifest.skipped.length }} {{ r.manifest.skipped.length === 1 ? 'file' : 'files' }} skipped</span>
+                <ul class="skipped">
+                  @for (s of r.manifest.skipped; track $index) {
+                    <li>{{ s.day }} <code>{{ s.vehicle_id.slice(0, 8) }}</code>{{ s.frame_index === null ? '' : ' frame ' + s.frame_index }}: {{ skipReason[s.reason] ?? s.reason }}</li>
+                  }
+                </ul>
+              </div>
             </div>
+          }
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-primary" data-autofocus (click)="closeExport()">Done</button>
+        </div>
+      }
+      @case ('progress') {
+        @let a = app.activity();
+        <div class="modal-body">
+          @if (app.jobLost()) {
+            <div class="c-alert c-alert--warning" role="status">
+              <app-icon name="alert-triangle" [size]="20" />
+              <div class="c-alert__body">
+                <span class="c-alert__title">Connection lost</span>
+                The export goes on on the server. This page asks again until it gets through.
+              </div>
+            </div>
+          }
+          @if (a?.task === 'export') {
+            <app-task-steps [activity]="a!" />
+          } @else {
+            <p class="wait-line"><span class="spinner" aria-hidden="true"></span>Starting the export…</p>
+          }
+          <p class="small muted">Opening and saving wait until it is done. Hide lets it run on; the status at the top shows how
+            far it is and its result.</p>
+        </div>
+        <div class="modal-footer">
+          <!-- nothing cancels a running export -->
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-autofocus (click)="closeExport()">Hide</button>
+        </div>
+      }
+      @case ('failed') {
+        <div class="modal-body">
+          <div class="c-alert c-alert--danger" role="alert">
+            <app-icon name="alert-circle" [size]="20" />
+            <div class="c-alert__body"><span class="c-alert__title">Export failed</span>{{ exportError() ?? 'Unknown error.' }}</div>
           </div>
-        }
-      </div>
-      <div class="modal-footer">
-        @if (app.status(); as st) {
-          <span class="task-status" [title]="st.steps"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
-            <span class="task-progress">{{ st.progress }}</span></span>
-        }
-        <!-- nothing cancels a running export -->
-        @if (!exporting()) {
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Close</button>
+          <button type="button" class="btn btn-sm btn-primary" data-autofocus (click)="retryExport()">Try again</button>
+        </div>
+      }
+      @default {
+        <div class="modal-body">
+          <p>Copies the label files (aggregates and single frames) with the chosen review statuses into a new folder and
+            writes <code>manifest.json</code> next to them.</p>
+          <fieldset class="field">
+            <legend class="fw-bold">Review status</legend>
+            <div class="checks">
+              @for (s of statuses; track s) {
+                <label class="check"><input type="checkbox" [attr.data-autofocus]="$first ? '' : null" [checked]="exportStatuses().includes(s)"
+                  (change)="toggleExportStatus(s, $any($event.target).checked)" />{{ statusText[s] }}</label>
+              }
+            </div>
+          </fieldset>
+          @if (ed.dirty()) {
+            <div class="c-alert c-alert--info">
+              <app-icon name="info" [size]="20" />
+              <div class="c-alert__body">Your unsaved changes to {{ shortId(ed.id() ?? '') }} are saved first.</div>
+            </div>
+          }
+          @if (busy()) {
+            <p class="wait-line small"><span class="spinner" aria-hidden="true"></span>{{ app.view()?.title ?? 'A task runs' }}.
+              Export can start once it is done.</p>
+          }
+        </div>
+        <div class="modal-footer">
           <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>
-        }
-        <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy() || !exportStatuses().length">
-          <app-icon name="download" />{{ busy() ? 'Exporting…' : 'Export' }}
-        </button>
-      </div>
+          <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy() || !exportStatuses().length">
+            <app-icon name="download" />Export
+          </button>
+        </div>
+      }
     }
   </app-dialog>
 }
 
-@if (importOpen()) {
-  <app-import-dialog (closed)="importOpen.set(false)" />
+@if (app.importOpen()) {
+  <app-import-dialog (closed)="app.importOpen.set(false)" />
 }
 
 @if (app.shortcutsOpen()) {
@@ -163,6 +197,11 @@
 }
 
 <app-confirm-dialog />
+
+<!-- the task indicator for screen readers: each step and outcome once (never the counts), a failure as an alert -->
+@let live = app.chip();
+<div class="visually-hidden" role="status">{{ live && live.state !== 'failed' ? live.announce : '' }}</div>
+<div class="visually-hidden" role="alert">{{ live?.state === 'failed' ? live?.announce : '' }}</div>
 
 <div class="toasts" [class.top]="onPhone()">
   @for (t of notify.toasts(); track t.id) {

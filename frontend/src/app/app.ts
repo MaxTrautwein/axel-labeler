@@ -1,16 +1,15 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 
-import { Api, errorMessage, isNotFound } from './core/api';
+import { Api } from './core/api';
 import { Icon } from './core/icon';
 import { itemCommands, shortId } from './core/keys';
 import { AppState, formatDuration } from './core/app-state';
 import { ConfirmDialog, ConfirmService, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
-import { EXPORT_JOB_KEY, waitForExport } from './core/export-job';
-import { ExportJob, ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
+import { ExportResponse, ImportReport, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
 import { ImportDialog } from './import-dialog/import-dialog';
 import { PHONE_QUERY, mediaSignal } from './core/media';
 import { Notify } from './core/notify';
@@ -18,11 +17,13 @@ import { SettingsStore } from './core/settings';
 import { VehicleStore, filterToParams, prelabelReplaceable } from './core/vehicles';
 import { viewCommands } from './core/viewer';
 import { ClassGuide } from './review/class-guide';
+import { TaskIndicator } from './task-indicator/task-indicator';
+import { TaskSteps } from './task-indicator/task-steps';
 import { ShortcutsDialog } from './workspace/shortcuts-dialog';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog, ClassGuide, ImportDialog],
+  imports: [RouterOutlet, RouterLink, Icon, DialogShell, ConfirmDialog, ShortcutsDialog, ClassGuide, ImportDialog, TaskIndicator, TaskSteps],
   host: {
     '(window:beforeunload)': 'beforeUnload($event)',
     '(document:pointerdown)': 'outsideMore($event)',
@@ -42,17 +43,28 @@ export class App {
 
   /** A long task runs (the backend holds its lock): no button starts another one. */
   readonly busy = computed(() => this.app.running());
-  readonly exportOpen = signal(false);
-  readonly importOpen = signal(false);
   readonly statuses = REVIEW_STATUSES;
   readonly statusText = REVIEW_STATUS_TEXT;
   /** The review statuses to export, in the order of `statuses`. */
   readonly exportStatuses = signal<ReviewStatus[]>(['ok']);
-  readonly exportResult = signal<ExportResponse | null>(null);
+  /** This tab's export job (until its outcome is acknowledged). */
+  private readonly exportJob = computed(() => {
+    const job = this.app.job();
+    return job?.kind === 'export' ? job : null;
+  });
   /** This tab waits for its export (it runs in the API): the dialog is only hidden, not closed. */
   readonly exporting = computed(() => this.app.busy() === 'export');
-  /** The API is not reachable while the export runs (it goes on there): asked again until it is. */
-  readonly exportConnectionLost = signal(false);
+  /** What the export dialog shows: the options, the progress, the result or why it failed. */
+  readonly exportScreen = computed<'options' | 'progress' | 'result' | 'failed'>(() => {
+    if (this.exporting()) return 'progress';
+    const job = this.exportJob();
+    return job?.state === 'done' ? 'result' : job?.state === 'failed' ? 'failed' : 'options';
+  });
+  readonly exportResult = computed(() => {
+    const job = this.exportJob();
+    return job?.state === 'done' ? (job.result as ExportResponse) : null;
+  });
+  readonly exportError = computed(() => (this.exportJob()?.state === 'failed' ? this.exportJob()?.error : null) ?? null);
   readonly shortId = shortId;
   readonly skipReason: Record<string, string> = {
     stale_pcd: 'the PCD changed since it was labeled',
@@ -97,7 +109,8 @@ export class App {
 
   readonly problems = computed(() => {
     const err = this.app.healthError();
-    if (err) return [`The API is not reachable: ${err}`];
+    // while a job of this tab can't be asked about, its chip says so
+    if (err) return this.app.jobLost() ? [] : [`The API is not reachable: ${err}`];
     const h = this.app.health();
     if (!h) return [];
     const out: string[] = [];
@@ -115,12 +128,26 @@ export class App {
   constructor() {
     inject(SettingsStore); // applies the theme on every page
     void this.app.init();
-    // the tab was reloaded while it waited for an export: wait on
-    const job = sessionStorage.getItem(EXPORT_JOB_KEY);
-    if (job) {
-      this.exportOpen.set(true);
-      void this.app.track('export', () => this.waitExport(job));
-    }
+    // the tab was reloaded while it waited for a job: wait on (the chip shows it)
+    this.app.resumeJob();
+    // an import changed label files: the open item may be one of them (the list is read again by AppState)
+    let seen = '';
+    effect(() => {
+      const job = this.app.job();
+      if (job?.kind !== 'import' || job.state !== 'done' || job.id === seen) return;
+      seen = job.id;
+      const r = job.result as ImportReport;
+      untracked(() => {
+        if (this.ed.id() !== null && r.labels + r.reviews > 0) void this.ed.reloadFromDisk();
+      });
+    });
+    // the open export dialog shows another screen (its buttons are gone): the focus goes to the new one's
+    effect(() => {
+      this.exportScreen();
+      if (untracked(() => this.app.exportOpen())) {
+        setTimeout(() => document.querySelector<HTMLElement>('#ex-dialog [data-autofocus]')?.focus());
+      }
+    });
   }
 
   /** `The last rescan took 1 min 40 s.` (empty if none ran yet). */
@@ -153,67 +180,18 @@ export class App {
       check: { label: `Also replace changed prelabels in untouched label files (${n} at the last rescan)`, value: replace },
     });
     if (!ok) return;
-    await this.app.track('import_prelabels', () => this.runImportPrelabels(replace()));
-  }
-
-  private async runImportPrelabels(replaceUpdated: boolean): Promise<void> {
-    try {
-      const r = await this.api.importPrelabels(replaceUpdated);
-      const replaced = replaceUpdated ? `, replaced ${r.replaced}` : '';
-      this.notify.info(`Imported ${r.imported}${replaced} prelabel(s)` + (r.failed.length ? `, ${r.failed.length} failed` : ''));
-      if (r.updated_left) {
-        this.notify.info(`${r.updated_left} vehicle(s) keep an older prelabel (reviewed or edited): filter New prelabel`);
-      }
-      for (const f of r.failed.slice(0, 3)) {
-        const frame = f.frame_index === null ? '' : ` frame ${f.frame_index}`;
-        this.notify.error(`${shortId(f.id)}${frame}: ${f.error}`);
-      }
-      await this.vehicles.refresh();
-    } catch (err) {
-      this.notify.error(`Import failed: ${errorMessage(err)}`);
-    }
+    // the counts and the first failures show in the task indicator
+    await this.app.runJob('import_prelabels', () => this.api.importPrelabels(replace()));
   }
 
   async runExport(): Promise<void> {
     if (!(await this.ed.save())) return;
-    await this.app.track('export', async () => {
-      let job: ExportJob;
-      try {
-        job = await this.api.startExport(this.exportStatuses());
-      } catch (err) {
-        this.notify.error(`Export failed: ${errorMessage(err)}`);
-        return;
-      }
-      sessionStorage.setItem(EXPORT_JOB_KEY, job.id);
-      await this.waitExport(job.id);
-    });
+    await this.app.runJob('export', () => this.api.startExport(this.exportStatuses()));
   }
 
-  /** Wait for the export `id` to end (it runs in the API) and show how it went. */
-  private async waitExport(id: string): Promise<void> {
-    try {
-      const job = await waitForExport(() => this.api.exportJob(id), (lost) => this.exportConnectionLost.set(lost));
-      if (job.state === 'done' && job.result) this.showExportResult(job.result);
-      else this.notify.error(`Export failed: ${job.error ?? 'unknown error'}`);
-    } catch (err) {
-      const why = isNotFound(err)
-        ? 'the API does not know it any more (did it restart?). A finished export is listed under Import…'
-        : errorMessage(err);
-      this.notify.error(`Export failed: ${why}`);
-    } finally {
-      this.exportConnectionLost.set(false);
-      sessionStorage.removeItem(EXPORT_JOB_KEY);
-    }
-  }
-
-  private showExportResult(r: ExportResponse): void {
-    this.exportResult.set(r);
-    if (this.exportOpen()) {
-      setTimeout(() => document.getElementById('ex-done')?.focus()); // the Export button is gone
-    } else {
-      const n = r.manifest.count;
-      this.notify.info(`Export done: ${n} ${n === 1 ? 'file' : 'files'}. Export… shows the folder.`);
-    }
+  /** The export failed: back to its options, to try again. */
+  retryExport(): void {
+    this.app.dismissJob();
   }
 
   toggleExportStatus(status: ReviewStatus, on: boolean): void {
@@ -238,10 +216,10 @@ export class App {
     }
   }
 
-  /** While the export runs, the dialog is only hidden: its result shows when it is opened again. */
+  /** While the export runs, the dialog is only hidden (the chip shows the export); else its outcome has been seen. */
   closeExport(): void {
-    this.exportOpen.set(false);
-    if (!this.exporting()) this.exportResult.set(null);
+    this.app.exportOpen.set(false);
+    if (!this.exporting() && this.exportJob()) this.app.dismissJob();
   }
 
   /** Close the More menu; the focus goes back to its button (so a dialog opened from the menu returns it there). */

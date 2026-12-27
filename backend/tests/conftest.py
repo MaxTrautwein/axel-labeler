@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -184,3 +185,22 @@ def selected_prelabel_doc(sha256: str | None = None, **extra) -> dict:
     ]
     pcd = {"file": "selected_frames.pcd", "sha256": sha256}
     return prelabel_doc(pcd=pcd, axles=axles, **extra)
+
+
+def run_job(client, url: str, body: dict | None = None) -> dict:
+    """POST `url`, which starts a job (202), and wait for it to end: the job."""
+    r = client.post(url, json=body if body is not None else {})
+    assert r.status_code == 202 and r.json()["state"] == "running", r.text
+    job_url = f"/api/jobs/{r.json()['id']}"
+    deadline = time.monotonic() + 10
+    while (job := client.get(job_url).json())["state"] == "running":
+        assert time.monotonic() < deadline, f"the job of {url} still runs"
+        time.sleep(0.02)
+    return job
+
+
+def job_result(client, url: str, body: dict | None = None):
+    """Run the job that `url` starts: its result (it must succeed)."""
+    job = run_job(client, url, body)
+    assert job["state"] == "done" and job["error"] is None, job
+    return job["result"]

@@ -39,6 +39,7 @@ import { SettingsStore } from '../core/settings';
 import { VehicleFilter, VehicleStore, filterFromParams, matches } from '../core/vehicles';
 import { badDataReasons } from '../core/edit';
 import { BadDataDialog } from '../edit/bad-data-dialog';
+import { TaskIndicator } from '../task-indicator/task-indicator';
 import { ClassPick } from './class-picker';
 import { ClassSheet } from './class-sheet';
 import { CardInfo, STATUS_TONE, Tone } from './card-info';
@@ -58,7 +59,7 @@ const MOTION_MS = 150;
  */
 @Component({
   selector: 'app-review',
-  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog, ClassSheet],
+  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog, ClassSheet, TaskIndicator],
   templateUrl: './review.html',
   styleUrl: './review.css',
   host: {

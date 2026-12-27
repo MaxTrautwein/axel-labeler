@@ -400,6 +400,8 @@ export class VehicleStore {
   readonly all = signal<VehicleSummary[]>([]);
   readonly filter = signal<VehicleFilter>(EMPTY_FILTER);
   readonly loading = signal(false);
+  /** When the list was last read (ms since the epoch; 0: not yet). */
+  loadedAt = 0;
   readonly filtered = computed(() => {
     const f = this.filter();
     return this.all().filter((v) => matches(v, f));
@@ -459,6 +461,7 @@ export class VehicleStore {
     this.loading.set(true);
     try {
       this.all.set(await this.api.vehicles(rescan));
+      this.loadedAt = Date.now();
     } catch (err) {
       this.notify.error(`Loading vehicles failed: ${errorMessage(err)}`);
     } finally {

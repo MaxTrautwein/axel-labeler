@@ -4,7 +4,7 @@ import json
 import logging
 
 import pytest
-from conftest import DAY, KEY, SELECTED, UNSELECTED, VID, make_points, write_pcd
+from conftest import DAY, KEY, SELECTED, UNSELECTED, VID, make_points, run_job, write_pcd
 from fastapi.testclient import TestClient
 
 from axel_labler.cli import main
@@ -206,9 +206,9 @@ def test_api(old, cfg, roots, tmp_path):
     assert info["name"] == name and info["format_version"] == 2
     assert (info["review_status"], info["count"], info["days"]) == (["ok", "bad_data"], 2, [DAY])
 
-    r = client.post(f"/api/exports/{name}/import")
-    assert r.status_code == 200
-    assert r.json() == {"labels": 2, "reviews": 0, "skipped": []}
+    job = run_job(client, f"/api/exports/{name}/import")
+    assert (job["kind"], job["state"]) == ("import", "done"), job
+    assert job["result"] == {"labels": 2, "reviews": 0, "skipped": []}
     assert client.get(f"/api/vehicles/{OTHER_KEY}").json()["doc"]["review"]["status"] == "ok"
     for bad in ("junk", ".junk", f"junk/{old.name}", f"{DAY}/{DAY}/{old.name}"):
         assert client.post(f"/api/exports/{bad}/import").status_code == 404

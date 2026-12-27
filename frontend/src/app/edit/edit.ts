@@ -26,6 +26,7 @@ import { ReviewView } from '../review/review-view';
 import { BadDataDialog } from './bad-data-dialog';
 import { ClassPick } from '../review/class-picker';
 import { ClassSheet } from '../review/class-sheet';
+import { TaskIndicator } from '../task-indicator/task-indicator';
 
 /** On the side view a drag starting this close to an axle's rim (px) moves it (or all); elsewhere it pans. */
 const REACH_PX = 32;
@@ -53,7 +54,7 @@ type Gesture =
  */
 @Component({
   selector: 'app-edit',
-  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog, ClassSheet],
+  imports: [RouterLink, Icon, ReviewView, CardInfo, BadDataDialog, ClassSheet, TaskIndicator],
   templateUrl: './edit.html',
   styleUrl: './edit.css',
   host: {

@@ -186,10 +186,14 @@
 
 @if (editOpen()) {
   @let n = editCount();
-  <app-dialog labelledBy="be-title" (close)="closeEdit()">
+  @let applying = app.busy() === 'bulk_edit';
+  <!-- while the edit runs it can't be closed: the API answers once all files are written -->
+  <app-dialog labelledBy="be-title" [dismissable]="!applying" (close)="closeEdit()">
     <div class="modal-header">
       <h2 id="be-title" class="dlg-title">Edit {{ fmt(n) }} {{ n === 1 ? 'vehicle' : 'vehicles' }}</h2>
-      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeEdit()"><app-icon name="x" /></button>
+      @if (!applying) {
+        <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeEdit()"><app-icon name="x" /></button>
+      }
     </div>
     @if (result(); as r) {
       <div class="modal-body">
@@ -220,6 +224,18 @@
       </div>
       <div class="modal-footer">
         <button type="button" id="be-done" class="btn btn-sm btn-primary" data-autofocus (click)="closeEdit()">Done</button>
+      </div>
+    } @else if (applying) {
+      @let a = app.activity();
+      <div class="modal-body">
+        @if (a?.task === 'bulk_edit') {
+          <app-task-steps [activity]="a!" />
+        } @else {
+          <p class="wait-line"><span class="spinner" aria-hidden="true"></span>Applying the changes…</p>
+        }
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-primary" disabled>Applying…</button>
       </div>
     } @else {
       @let p = plan();
@@ -294,16 +310,14 @@
           </div>
         }
         <p class="small muted">Vehicles without a label file get one, as when you open them.</p>
+        @if (app.running()) {
+          <p class="wait-line small"><span class="spinner" aria-hidden="true"></span>{{ app.view()?.title ?? 'A task runs' }}.
+            The changes can be applied once it is done.</p>
+        }
       </div>
       <div class="modal-footer">
-        @if (app.status(); as st) {
-          <span class="task-status" [title]="st.steps"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
-            <span class="task-progress">{{ st.progress }}</span></span>
-        }
         <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeEdit()">Cancel</button>
-        <button type="button" class="btn btn-sm btn-primary" [disabled]="!edit() || app.running()" (click)="apply()">
-          {{ app.busy() === 'bulk_edit' ? 'Applying…' : 'Apply changes' }}
-        </button>
+        <button type="button" class="btn btn-sm btn-primary" [disabled]="!edit() || app.running()" (click)="apply()">Apply changes</button>
       </div>
     }
   </app-dialog>

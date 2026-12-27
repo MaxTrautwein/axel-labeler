@@ -254,11 +254,19 @@ export interface ExportResponse {
   manifest: AxelLabelsExport;
 }
 
-/** An export running in the API (`POST /api/export` starts it, `GET /api/export/{id}` tells how it went). */
-export interface ExportJob {
+/** The long tasks that run as a job in the API: the request that starts one answers at once. */
+export type JobKind = 'export' | 'import' | 'import_prelabels';
+
+/**
+ * A long task running in the API, independent of the request that started it (`GET /api/jobs/{id}`
+ * tells how it went). `result`: export → ExportResponse, import → ImportReport, import_prelabels →
+ * ImportResult.
+ */
+export interface Job {
   id: string;
+  kind: JobKind;
   state: 'running' | 'done' | 'failed';
-  result: ExportResponse | null;
+  result: ExportResponse | ImportReport | ImportResult | null;
   error: string | null;
 }
 

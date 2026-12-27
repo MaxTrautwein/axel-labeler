@@ -1,7 +1,6 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { AppState } from '../core/app-state';
 import { Icon } from '../core/icon';
 import {
   BUILTIN_SCOPES,
@@ -22,6 +21,7 @@ import {
 } from '../core/review';
 import { VehicleFilter, VehicleStore, facetCounts, filterToParams, matches, sameFilter } from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
+import { TaskIndicator } from '../task-indicator/task-indicator';
 import { PhoneTabs } from './phone-tabs';
 
 const MODES: { mode: GestureMode; text: string; hint: string }[] = [
@@ -39,13 +39,11 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
 /** Start of the scoped review: what to decide (the scope), on which vehicles, with which gestures. */
 @Component({
   selector: 'app-review-start',
-  imports: [Icon, FilterChips, PhoneTabs],
+  imports: [Icon, FilterChips, PhoneTabs, TaskIndicator],
   template: `
     <div class="page">
       <app-phone-tabs />
-      @if (app.status(); as st) {
-        <p class="task-status"><span class="spinner" aria-hidden="true"></span>{{ st.text }} {{ st.progress }}</p>
-      }
+      <app-task-indicator variant="line" />
 
       <section aria-labelledby="rs-scope">
         <h2 id="rs-scope">Verdicts</h2>
@@ -180,11 +178,9 @@ const MODES: { mode: GestureMode; text: string; hint: string }[] = [
       padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--bg-raised);
     }
     .foot .btn { min-height: 48px; padding: 0 24px; }
-    .task-status { margin: 0; }
   `,
 })
 export class ReviewStart {
-  readonly app = inject(AppState);
   readonly vehicles = inject(VehicleStore);
   private readonly session = inject(ReviewSession);
   private readonly router = inject(Router);

@@ -1,24 +1,22 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { AppState } from '../core/app-state';
 import { EDIT_SCOPES, EditScope, EditSession, findEditScope, loadEditPrefs, loadVibrate, saveEditPrefs, saveVibrate } from '../core/edit';
 import { Icon } from '../core/icon';
 import { orderQueue, scopeFilter } from '../core/review';
 import { VehicleFilter, VehicleStore, facetCounts, filterToParams, matches, sameFilter } from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
 import { PhoneTabs } from '../review/phone-tabs';
+import { TaskIndicator } from '../task-indicator/task-indicator';
 
 /** Start of the phone edit: what to fix (the scope) and on which vehicles. */
 @Component({
   selector: 'app-edit-start',
-  imports: [Icon, FilterChips, PhoneTabs],
+  imports: [Icon, FilterChips, PhoneTabs, TaskIndicator],
   template: `
     <div class="page">
       <app-phone-tabs />
-      @if (app.status(); as st) {
-        <p class="task-status"><span class="spinner" aria-hidden="true"></span>{{ st.text }} {{ st.progress }}</p>
-      }
+      <app-task-indicator variant="line" />
 
       <section aria-labelledby="es-scope">
         <h2 id="es-scope">What to fix</h2>
@@ -108,11 +106,9 @@ import { PhoneTabs } from '../review/phone-tabs';
       padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--bg-raised);
     }
     .foot .btn { min-height: 48px; padding: 0 24px; }
-    .task-status { margin: 0; }
   `,
 })
 export class EditStart {
-  readonly app = inject(AppState);
   readonly vehicles = inject(VehicleStore);
   private readonly session = inject(EditSession);
   private readonly router = inject(Router);

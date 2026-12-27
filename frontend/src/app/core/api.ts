@@ -9,11 +9,9 @@ import {
   Bounds,
   DepthFit,
   ExportInfo,
-  ExportJob,
   FrameSet,
   Health,
-  ImportReport,
-  ImportResult,
+  Job,
   LabelEdit,
   Points,
   ReviewStatus,
@@ -219,19 +217,19 @@ export class Api {
     return firstValueFrom(this.http.post<BulkResult>('/api/vehicles/bulk-edit', edit));
   }
 
-  /** `replaceUpdated`: also replace changed prelabels in label files nothing was done to by hand. */
-  importPrelabels(replaceUpdated: boolean): Promise<ImportResult> {
-    return firstValueFrom(this.http.post<ImportResult>('/api/prelabels/import', { replace_updated: replaceUpdated }));
+  /** Start importing the prelabels (a job). `replaceUpdated`: also replace changed prelabels in label files nothing was done to by hand. */
+  importPrelabels(replaceUpdated: boolean): Promise<Job> {
+    return firstValueFrom(this.http.post<Job>('/api/prelabels/import', { replace_updated: replaceUpdated }));
   }
 
-  /** Start an export in the API; it runs on if this page goes away. */
-  startExport(reviewStatuses: ReviewStatus[]): Promise<ExportJob> {
-    return firstValueFrom(this.http.post<ExportJob>('/api/export', { review_status: reviewStatuses }));
+  /** Start an export (a job); it runs on if this page goes away. */
+  startExport(reviewStatuses: ReviewStatus[]): Promise<Job> {
+    return firstValueFrom(this.http.post<Job>('/api/export', { review_status: reviewStatuses }));
   }
 
-  /** How the export `id` is going (404 if the API does not know it, e.g. after a restart). */
-  exportJob(id: string): Promise<ExportJob> {
-    return firstValueFrom(this.http.get<ExportJob>(`/api/export/${encodeURIComponent(id)}`).pipe(timeout(POLL_TIMEOUT_MS)));
+  /** How the job `id` is going (404 if the API does not know it, e.g. after a restart). */
+  job(id: string): Promise<Job> {
+    return firstValueFrom(this.http.get<Job>(`/api/jobs/${encodeURIComponent(id)}`).pipe(timeout(POLL_TIMEOUT_MS)));
   }
 
   /** The export folders in the export directory, newest first. */
@@ -239,8 +237,8 @@ export class Api {
     return firstValueFrom(this.http.get<ExportInfo[]>('/api/exports'));
   }
 
-  /** Take the export folder `name` over into the current labels folder. */
-  importExport(name: string): Promise<ImportReport> {
-    return firstValueFrom(this.http.post<ImportReport>(`/api/exports/${name.split('/').map(encodeURIComponent).join('/')}/import`, {}));
+  /** Start taking the export folder `name` over into the current labels folder (a job). */
+  importExport(name: string): Promise<Job> {
+    return firstValueFrom(this.http.post<Job>(`/api/exports/${name.split('/').map(encodeURIComponent).join('/')}/import`, {}));
   }
 }

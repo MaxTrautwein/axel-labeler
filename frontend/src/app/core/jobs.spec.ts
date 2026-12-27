@@ -2,13 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TimeoutError } from 'rxjs';
 import { vi } from 'vitest';
 
-import { nextPoll, waitForExport } from './export-job';
-import { ExportJob } from './models';
+import { JOB_KEY, forgetJob, nextPoll, saveJob, savedJob, waitForJob } from './jobs';
+import { Job } from './models';
 
-const job = (state: ExportJob['state']): ExportJob => ({ id: 'j1', state, result: null, error: null });
+const job = (state: Job['state']): Job => ({ id: 'j1', kind: 'export', state, result: null, error: null });
 
 /** A poll that answers with `answers` in turn (anything but a job is thrown; HttpErrorResponse is no Error). */
-function polls(answers: (ExportJob | HttpErrorResponse | Error)[]): () => Promise<ExportJob> {
+function polls(answers: (Job | HttpErrorResponse | Error)[]): () => Promise<Job> {
   let i = 0;
   return () => {
     const a = answers[Math.min(i++, answers.length - 1)];
@@ -16,8 +16,8 @@ function polls(answers: (ExportJob | HttpErrorResponse | Error)[]): () => Promis
   };
 }
 
-describe('waitForExport', () => {
-  it('asks again after a lost connection until the export has ended', async () => {
+describe('waitForJob', () => {
+  it('asks again after a lost connection until the job has ended', async () => {
     const lost: boolean[] = [];
     const poll = polls([
       job('running'),
@@ -27,17 +27,35 @@ describe('waitForExport', () => {
       job('running'),
       job('done'),
     ]);
-    expect((await waitForExport(poll, (l) => lost.push(l), 0)).state).toBe('done');
+    expect((await waitForJob(poll, (l) => lost.push(l), 0)).state).toBe('done');
     expect(lost).toEqual([false, true, true, true, false, false]);
   });
 
-  it('ends with a failed export', async () => {
-    expect((await waitForExport(polls([job('failed')]), () => {}, 0)).state).toBe('failed');
+  it('ends with a failed job', async () => {
+    expect((await waitForJob(polls([job('failed')]), () => {}, 0)).state).toBe('failed');
   });
 
-  it('ends on an export the API does not know', async () => {
+  it('ends on a job the API does not know', async () => {
     const poll = polls([new HttpErrorResponse({ status: 404 })]);
-    await expect(waitForExport(poll, () => {}, 0)).rejects.toBeInstanceOf(HttpErrorResponse);
+    await expect(waitForJob(poll, () => {}, 0)).rejects.toBeInstanceOf(HttpErrorResponse);
+  });
+});
+
+describe('saved job', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('outlives a reload, and is forgotten', () => {
+    saveJob({ id: 'j1', kind: 'import' });
+    expect(savedJob()).toEqual({ id: 'j1', kind: 'import' });
+    forgetJob();
+    expect(savedJob()).toBeNull();
+  });
+
+  it('is null when it cannot be read', () => {
+    for (const bad of ['j1', '{"id": "j1", "kind": "rescan"}', '{"kind": "export"}']) {
+      sessionStorage.setItem(JOB_KEY, bad);
+      expect(savedJob()).toBeNull();
+    }
   });
 });
 

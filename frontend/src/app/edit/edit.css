@@ -12,15 +12,12 @@
 .btn { min-height: 40px; }
 .spinner { display: inline-block; vertical-align: -2px; }
 
-.head { grid-area: head; display: flex; align-items: center; gap: 12px; padding-bottom: 8px; }
+.head { grid-area: head; position: relative; display: flex; align-items: center; gap: 12px; padding-bottom: 8px; }
 .head .ib { width: 40px; flex: none; }
 .prog { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .prog-line { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .n { flex: none; font-variant-numeric: tabular-nums; }
 .scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; }
-.bar { height: 4px; border-radius: 2px; background: var(--bg-hover); overflow: hidden; }
-.bar > span { display: block; height: 100%; background: var(--accent); }
-.head .task-status { flex: 0 1 auto; max-width: 40%; }
 /* Bad data: rare, so at the far end from Save + OK; the warning tone on icon and word only */
 .head .bad { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .head .bad:not(:disabled) { --bs-btn-color: var(--warn); --bs-btn-hover-color: var(--warn); --bs-btn-active-color: var(--warn); }

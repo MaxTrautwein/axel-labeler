@@ -30,15 +30,23 @@ fieldset.field legend { float: none; margin: 0 0 4px; font-size: inherit; }
 /* the review has its buttons at the bottom */
 .toasts.top { top: calc(16px + env(safe-area-inset-top, 0px)); bottom: auto; }
 .toast-msg { align-items: center; background: var(--bg-raised); box-shadow: var(--shadow-raised); }
-.topbar > .task-status { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
 
-/* a phone (core/media.ts PHONE_QUERY): name, spinner and More in the first row, the links in a row of their own that
+/* the startup page (stands in for the pages while the API builds its index): a card at the top */
+.startup {
+  height: 100%; overflow-y: auto; padding: var(--space-6) var(--space-4);
+  padding-top: max(var(--space-6), env(safe-area-inset-top, 0px));
+}
+.startup .panel { width: 480px; max-width: 100%; margin: 0 auto; gap: var(--space-3); }
+.su-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--fs-h1); line-height: var(--lh-h1); }
+
+/* a phone (core/media.ts PHONE_QUERY): name, task chip and More in the first row, the links in a row of their own that
    scrolls sideways, problems under them; the tasks are in the More menu */
 @media (max-width: 767px), (orientation: landscape) and (max-height: 500px) {
-  .topbar { gap: var(--space-1) var(--space-2); padding: var(--space-1) var(--space-2); }
-  /* in line with the text of the links under it */
-  .brand { margin-right: 0; padding-left: var(--space-2); }
-  .ver, .act, .task-text { display: none; }
+  /* the task popover spans the bar, under it */
+  .topbar { position: relative; gap: var(--space-1) var(--space-2); padding: var(--space-1) var(--space-2); --pop-inset: var(--space-2); }
+  /* in line with the text of the links under it; it takes the room left, so the chip and More sit at the right */
+  .brand { flex: 1 1 auto; margin-right: 0; padding-left: var(--space-2); }
+  .ver, .act { display: none; }
   .nav-main { order: 1; flex: 1 0 100%; min-width: 0; overflow-x: auto; gap: var(--space-1); }
   .nav-main a { flex: none; height: var(--touch-min); padding: 0 var(--space-2); }
   /* inside the link: the scrolling row would cut a ring around it */
@@ -46,7 +54,13 @@ fieldset.field legend { float: none; margin: 0 0 4px; font-size: inherit; }
   .problem { order: 2; flex: 1 1 100%; }
   .more .btn { width: var(--touch-min); min-height: var(--touch-min); }
 }
-/* a phone on its side: the links fit into the first row */
+/* a phone on its side: the links fit into the first row (and take the room left there) */
 @media (orientation: landscape) and (max-height: 500px) {
-  .nav-main { order: 0; flex: 0 1 auto; }
+  .brand { flex: none; }
+  .nav-main { order: 0; flex: 1 1 auto; }
+}
+/* a phone: the startup page in the phone's text size, over the whole width */
+@media (max-width: 767px) {
+  .startup { padding: var(--space-4); padding-top: max(var(--space-4), env(safe-area-inset-top, 0px)); font-size: 16px; line-height: 24px; }
+  .startup .panel { width: auto; }
 }

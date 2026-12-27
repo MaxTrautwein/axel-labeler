@@ -4,8 +4,8 @@ import contextlib
 import logging
 import threading
 import uuid
-from collections.abc import AsyncIterator
-from typing import Literal
+from collections.abc import AsyncIterator, Callable
+from typing import Any, Literal
 
 import numpy as np
 from fastapi import Body, FastAPI, Header, Request, Response
@@ -92,17 +92,24 @@ class ExportResponse(BaseModel):
     manifest: ExportManifest
 
 
-class ExportJob(BaseModel):
-    """An export running in the API, independent of the request that started it."""
+JobKind = Literal["export", "import", "import_prelabels"]
+
+
+class Job(BaseModel):
+    """A long task (export, import of an export, prelabel import) running in the API,
+    independent of the request that started it: a phone that locks or a VPN that reconnects
+    loses the request, not the task."""
 
     id: str
+    kind: JobKind
     state: Literal["running", "done", "failed"] = "running"
-    result: ExportResponse | None = None
+    # export: ExportResponse; import: ImportReport; import_prelabels: the counts of `import_all`
+    result: ExportResponse | ImportReport | dict[str, Any] | None = None
     error: str | None = None
 
 
-# the export jobs the API remembers (in memory: there is one worker process)
-EXPORT_JOBS_KEPT = 20
+# the jobs the API remembers (in memory: there is one worker process)
+JOBS_KEPT = 20
 
 
 def create_app(cfg: Config | None = None) -> FastAPI:
@@ -290,56 +297,64 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         key = make_key(day, vid)
         return vehicle_response(key, frame, store.accept_pcd(key, frame), response)
 
-    @app.post("/api/prelabels/import")
-    def import_prelabels(replace_updated: bool = Body(False, embed=True)) -> dict:
-        """`replace_updated`: also replace the label files whose prelabel file changed, if
-        nothing was done to them by hand."""
-        return store.import_all(replace_updated)
+    jobs: dict[str, Job] = {}
 
-    export_jobs: dict[str, ExportJob] = {}
-
-    def run_export_job(job: ExportJob, statuses: list[ReviewStatus]) -> None:
-        try:
-            manifest, _folder = run_export(store, statuses)
-            job.result = ExportResponse(folder=manifest.roots.export, manifest=manifest)
-            job.state = "done"
-        except StoreError as exc:
-            job.error, job.state = str(exc), "failed"
-        except Exception as exc:
-            log.exception("export %s failed", job.id)
-            job.error, job.state = f"{type(exc).__name__}: {exc}", "failed"
-
-    @app.post("/api/export", status_code=202)
-    def export(req: ExportRequest) -> ExportJob:
-        """Start an export; `GET /api/export/{id}` tells how it went. The export runs on when
-        the client goes away (a phone that locks, a VPN that reconnects); no proxy timeout ends
-        it."""
-        if cfg.export_dir is None:
-            raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
-        job = ExportJob(id=uuid.uuid4().hex)
-        export_jobs[job.id] = job
-        for old in list(export_jobs)[:-EXPORT_JOBS_KEPT]:
-            export_jobs.pop(old, None)
+    def start_job(kind: JobKind, work: Callable[[], Any]) -> Job:
+        """Run `work` in a thread of its own; `GET /api/jobs/{id}` tells how it went. It runs on
+        when the client goes away; no proxy timeout ends it."""
+        job = Job(id=uuid.uuid4().hex, kind=kind)
+        jobs[job.id] = job
+        for old in list(jobs)[:-JOBS_KEPT]:
+            jobs.pop(old, None)
         started = job.model_copy()  # the thread changes `job`, maybe before the answer is sent
-        args = (job, req.review_status)
-        threading.Thread(target=run_export_job, args=args, name="export", daemon=True).start()
+
+        def run() -> None:
+            try:
+                job.result = work()
+                job.state = "done"
+            except StoreError as exc:
+                job.error, job.state = str(exc), "failed"
+            except Exception as exc:
+                log.exception("%s job %s failed", kind, job.id)
+                job.error, job.state = f"{type(exc).__name__}: {exc}", "failed"
+
+        threading.Thread(target=run, name=kind, daemon=True).start()
         return started
 
-    @app.get("/api/export/{job_id}")
-    def export_job(job_id: str) -> ExportJob:
-        job = export_jobs.get(job_id)
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str) -> Job:
+        job = jobs.get(job_id)
         if job is None:
-            raise NotFoundError("unknown export job (did the API restart?)")
+            raise NotFoundError("unknown job (did the API restart?)")
         return job
+
+    @app.post("/api/prelabels/import", status_code=202)
+    def import_prelabels(replace_updated: bool = Body(False, embed=True)) -> Job:
+        """Start importing the prelabels (a job). `replace_updated`: also replace the label files
+        whose prelabel file changed, if nothing was done to them by hand."""
+        return start_job("import_prelabels", lambda: store.import_all(replace_updated))
+
+    @app.post("/api/export", status_code=202)
+    def export(req: ExportRequest) -> Job:
+        """Start an export (a job)."""
+        if cfg.export_dir is None:
+            raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
+
+        def work() -> ExportResponse:
+            manifest, _folder = run_export(store, req.review_status)
+            return ExportResponse(folder=manifest.roots.export, manifest=manifest)
+
+        return start_job("export", work)
 
     @app.get("/api/exports")
     def exports() -> list[ExportInfo]:
         return list_exports(store)
 
-    @app.post("/api/exports/{name:path}/import")
-    def import_export(name: str) -> ImportReport:
-        """Take the export folder `name` (`<timestamp>` or `<day>/<timestamp>`) over into the
-        current labels folder."""
-        return run_import(store, export_folder(store, name))
+    @app.post("/api/exports/{name:path}/import", status_code=202)
+    def import_export(name: str) -> Job:
+        """Start taking the export folder `name` (`<timestamp>` or `<day>/<timestamp>`) over into
+        the current labels folder (a job)."""
+        folder = export_folder(store, name)  # an unknown name is refused at once (404)
+        return start_job("import", lambda: run_import(store, folder))
 
     return app

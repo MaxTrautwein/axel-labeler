@@ -1,9 +1,12 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { Api } from './api';
-import { AppState, activityProgress, activitySteps, activityText, formatDuration, formatEta } from './app-state';
-import { Activity, Health } from './models';
+import { AppState } from './app-state';
+import { JOB_KEY, saveJob } from './jobs';
+import { Activity, Health, ImportReport, Job, VehicleSummary } from './models';
+import { VehicleStore } from './vehicles';
 
 /** A step of a task without a plan of steps. */
 const act = (a: Pick<Activity, 'task' | 'step' | 'done' | 'total' | 'seconds'>): Activity => ({
@@ -13,53 +16,6 @@ const act = (a: Pick<Activity, 'task' | 'step' | 'done' | 'total' | 'seconds'>):
 const health = (activity: Activity | null): Health => ({
   ok: true, version: '', pcd_dir: true, day_folders: 1, pcd_count: 1, labels_dir_writable: true, prelabel_dir: null,
   export_dir_writable: null, activity, last_rescan_s: 1.5,
-});
-
-describe('task texts', () => {
-  it('formats durations', () => {
-    expect(formatDuration(0.4)).toBe('0 s');
-    expect(formatDuration(59.4)).toBe('59 s');
-    expect(formatDuration(60)).toBe('1 min');
-    expect(formatDuration(100.2)).toBe('1 min 40 s');
-    expect(formatDuration(3599)).toBe('59 min 59 s');
-    expect(formatDuration(3600)).toBe('1 h');
-    expect(formatDuration(7530)).toBe('2 h 5 min');
-  });
-
-  it('rounds the time left to minutes', () => {
-    expect(formatEta(29)).toBe('< 1 min');
-    expect(formatEta(31)).toBe('~1 min');
-    expect(formatEta(14 * 60 + 10)).toBe('~14 min');
-    expect(formatEta(3600)).toBe('~1 h');
-    expect(formatEta(2 * 3600 + 5 * 60)).toBe('~2 h 5 min');
-  });
-
-  it('says what runs and how far it is', () => {
-    const a = act({ task: 'rescan', step: 'reading label files', done: 1200, total: 5000, seconds: 12 });
-    expect(activityText(a)).toBe('Rescanning · reading label files');
-    expect(activityProgress(a)).toBe('1,200 / 5,000 · 12 s');
-    expect(activityProgress({ ...a, total: 0 })).toBe('12 s');
-    expect(activitySteps(a)).toBe('');
-  });
-
-  it('numbers the step, tells the time left and lists the steps', () => {
-    const a: Activity = {
-      task: 'import_prelabels', step: 'importing prelabels', done: 1200, total: 9000, seconds: 192,
-      steps: ['listing PCD folders', 'checking label files', 'importing prelabels'], step_index: 2, eta_s: 840,
-    };
-    expect(activityText(a)).toBe('Importing prelabels · importing prelabels');
-    expect(activityProgress(a)).toBe('step 3/3 · 1,200 / 9,000 · 3 min 12 s · ~14 min left');
-    expect(activitySteps({ ...a, step_index: 1 }).split('\n')).toEqual([
-      '✓ listing PCD folders',
-      '▸ checking label files',
-      '· importing prelabels',
-      '',
-      'The time left is for the running step, at its speed so far.',
-    ]);
-    // a step outside the plan: no number, no list
-    expect(activityProgress({ ...a, step_index: null, eta_s: null })).toBe('1,200 / 9,000 · 3 min 12 s');
-    expect(activitySteps({ ...a, step_index: null })).toBe('');
-  });
 });
 
 describe('AppState.track', () => {
@@ -75,9 +31,9 @@ describe('AppState.track', () => {
     let finish!: () => void;
     const done = app.track('rescan', () => new Promise<void>((resolve) => (finish = resolve)));
     expect(app.busy()).toBe('rescan');
-    expect(app.status()).toEqual({ text: 'Rescanning…', progress: '', steps: '' });
+    expect(app.view()).toMatchObject({ state: 'running', title: 'Rescanning', detail: '' });
     await vi.advanceTimersByTimeAsync(600);
-    expect(app.status()).toEqual({ text: 'Rescanning · checking label files', progress: '3 / 9 · 2 s', steps: '' });
+    expect(app.view()).toMatchObject({ state: 'running', detail: 'checking label files', numbers: '3 / 9' });
     await vi.advanceTimersByTimeAsync(2000);
     const polls = api.health.mock.calls.length;
     expect(polls).toBeGreaterThanOrEqual(3);
@@ -85,7 +41,7 @@ describe('AppState.track', () => {
     finish();
     await done;
     expect(app.busy()).toBeNull();
-    expect(app.status()).toBeNull();
+    expect(app.view()).toBeNull();
     expect(app.health()?.activity).toBeNull();
     await vi.advanceTimersByTimeAsync(5000);
     expect(api.health.mock.calls.length).toBe(polls + 1); // the final check, then no more polls
@@ -99,14 +55,137 @@ describe('AppState.track', () => {
     await app.init();
     expect(app.busy()).toBeNull();
     expect(app.running()).toBe(true);
-    expect(app.status()).toEqual({ text: 'Starting up · reading prelabel files', progress: '120 / 1,465 · 12 s', steps: '' });
+    expect(app.view()).toMatchObject({ state: 'elsewhere', title: 'Starting up', detail: 'reading prelabel files' });
+    expect(app.startupPage()).toBe(true); // the list is not loaded yet
     await vi.advanceTimersByTimeAsync(3000);
     expect(api.health.mock.calls.length).toBe(4);
     current = null;
     await vi.advanceTimersByTimeAsync(1000);
     expect(app.running()).toBe(false);
-    expect(app.status()).toBeNull();
+    expect(app.view()).toBeNull();
+    expect(app.startupPage()).toBe(false);
     await vi.advanceTimersByTimeAsync(5000);
     expect(api.health.mock.calls.length).toBe(5);
+  });
+});
+
+describe('AppState jobs', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  const running = (kind: Job['kind']): Job => ({ id: 'j1', kind, state: 'running', result: null, error: null });
+
+  function setup(answers: (Job | HttpErrorResponse)[], current: () => Activity | null = () => null) {
+    let i = 0;
+    const api = {
+      health: vi.fn(async () => health(current())),
+      job: vi.fn(async () => {
+        const a = answers[Math.min(i++, answers.length - 1)];
+        if (a instanceof HttpErrorResponse) throw a;
+        return a;
+      }),
+      vehicles: vi.fn(async () => [] as VehicleSummary[]),
+    };
+    TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }] });
+    return { app: TestBed.inject(AppState), api };
+  }
+
+  it('waits for the job, keeps its outcome until it is acknowledged', async () => {
+    const result: ImportReport = { labels: 2, reviews: 0, skipped: [] };
+    const { app } = setup([running('import'), { ...running('import'), state: 'done', result }]);
+    const done = app.runJob('import', async () => running('import'));
+    expect(app.busy()).toBe('import');
+    expect(JSON.parse(sessionStorage.getItem(JOB_KEY) ?? 'null')).toBeNull(); // not started yet
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(sessionStorage.getItem(JOB_KEY) ?? 'null')).toEqual({ id: 'j1', kind: 'import' });
+    await vi.advanceTimersByTimeAsync(2000);
+    await done;
+    expect(app.busy()).toBeNull();
+    expect(app.job()?.state).toBe('done');
+    expect(app.view()).toMatchObject({ state: 'done', title: 'Import done', detail: '2 taken over' });
+    expect(sessionStorage.getItem(JOB_KEY)).toBeNull();
+    // the dialog shows the outcome: no chip
+    app.importOpen.set(true);
+    expect(app.chip()).toBeNull();
+    app.dismissJob();
+    expect(app.view()).toBeNull();
+  });
+
+  it('says the connection is lost only after a while, and goes on', async () => {
+    const lost = new HttpErrorResponse({ status: 0 });
+    const { app } = setup([running('export'), lost, lost, lost, lost, { ...running('export'), state: 'failed', error: 'disk full' }]);
+    const done = app.runJob('export', async () => running('export'));
+    await vi.advanceTimersByTimeAsync(1500); // the first poll got through, the second did not
+    expect(app.jobLost()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(app.jobLost()).toBe(true);
+    expect(app.view()?.state).toBe('lost');
+    await vi.advanceTimersByTimeAsync(5000);
+    await done;
+    expect(app.jobLost()).toBe(false);
+    expect(app.view()).toMatchObject({ state: 'failed', title: 'Export failed', detail: 'disk full' });
+  });
+
+  it('fails a job the API does not know, or one it refuses to start', async () => {
+    const { app } = setup([new HttpErrorResponse({ status: 404 })]);
+    await app.runJob('export', async () => running('export'));
+    expect(app.job()).toMatchObject({ state: 'failed' });
+    expect(app.job()?.error).toContain('did it restart?');
+    await app.runJob('import', () => Promise.reject(new HttpErrorResponse({ status: 400, error: { detail: 'no export directory' } })));
+    expect(app.job()).toMatchObject({ kind: 'import', state: 'failed', error: 'no export directory' });
+  });
+
+  it('resumes the wait after a reload', async () => {
+    saveJob({ id: 'j1', kind: 'export' });
+    const { app, api } = setup([running('export'), { ...running('export'), state: 'done' }]);
+    app.resumeJob();
+    expect(app.busy()).toBe('export');
+    expect(app.view()?.state).toBe('running');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(api.job).toHaveBeenCalled();
+    expect(app.busy()).toBeNull();
+    expect(app.job()?.state).toBe('done');
+  });
+
+  it('reads the vehicle list again when a task of another tab ends', async () => {
+    let current: Activity | null = act({ task: 'import_prelabels', step: 'importing prelabels', done: 1, total: 9, seconds: 3 });
+    const { app, api } = setup([], () => current);
+    const vehicles = TestBed.inject(VehicleStore);
+    vehicles.all.set([{ id: 'k' } as VehicleSummary]);
+    vehicles.loadedAt = Date.now();
+    await vi.advanceTimersByTimeAsync(10);
+    await app.checkHealth();
+    expect(app.view()?.state).toBe('elsewhere');
+    current = null;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(app.view()).toBeNull();
+    expect(api.vehicles).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read the list again after a rescan that answered with it', async () => {
+    let current: Activity | null = act({ task: 'rescan', step: 'listing PCD folders', done: 0, total: 0, seconds: 1 });
+    const { app, api } = setup([], () => current);
+    const vehicles = TestBed.inject(VehicleStore);
+    vehicles.all.set([{ id: 'k' } as VehicleSummary]);
+    await app.track('rescan', async () => {
+      await vi.advanceTimersByTimeAsync(600); // a poll sees the rescan
+      current = null;
+      await vehicles.refresh(true); // the rescan's answer
+    });
+    expect(api.vehicles).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the health when a request is slow, at most every few seconds', async () => {
+    const { app, api } = setup([]);
+    await app.checkHealth();
+    const calls = api.health.mock.calls.length;
+    app.noticeSlowRequest();
+    expect(api.health.mock.calls.length).toBe(calls); // just asked
+    await vi.advanceTimersByTimeAsync(6000);
+    app.noticeSlowRequest();
+    expect(api.health.mock.calls.length).toBe(calls + 1);
   });
 });

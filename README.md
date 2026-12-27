@@ -81,15 +81,18 @@ ignored. The app shows all days at once. The labels go to the day folder of thei
   - Nothing relies on file watching, locks or modification times; use **Rescan** after files change.
     A rescan reads every folder again and can take a while. Opening and saving wait until it is
     done. That is why **Rescan** and **Import prelabels** ask first and say how long the last rescan
-    took. While a rescan, import or export runs, the top bar shows its step, the step's number
-    (*step 6/10*), the progress and, once it can tell, the time left in that step at its speed so
-    far. Hovering over it lists all steps of the task; steps with nothing to do
-    (such as reading files that are cached) are passed over. `/api/health` reports the same. The
-    buttons that start another task are off meanwhile.
+    took. While a startup, rescan, import, export or bulk edit runs, a **task chip** in the top bar
+    (on the phone views: in their header) names it, with its step, its count and, once it can
+    tell, the time left in that step at its speed so far. A tap or click on the chip lists all
+    steps of the task; steps with nothing to do (such as reading files that are cached) are passed
+    over. `/api/health` reports the same. The chip also shows a task that another tab or device
+    started (*(another tab)*): a tab notices one when it comes to the front or a request takes
+    long. When such a task ends, the vehicle list is read again. The buttons that start another
+    task are off meanwhile.
   - The directory index is cached on a local volume. It is written at the end of every long task
     and otherwise at most every 30 s. After a start the API answers right away and builds the index
-    in the background: the top bar shows its progress (**Starting up**), and the vehicle list fills
-    in when it is done.
+    in the background: a **Starting up** page lists its steps and their progress, and the pages
+    and the vehicle list come when it is done.
 - The top bar shows problems such as a missing directory or missing write permission.
 
 ### Before the day folders
@@ -483,10 +486,13 @@ on a phone, use Review, Edit or Class. Table rows open in the viewer.
    decision on a vehicle you did not review for its axles is only exported with *Unreviewed*
    chosen as well.
 
-   The export runs on the server, not in the page. If the phone locks, the connection drops (a
-   VPN reconnecting) or the tab is reloaded, the dialog asks again and shows the result once it
-   gets through. While the export runs, a tap beside the dialog does not close it; ✕ only hides it,
-   and **Export…** then shows the result.
+   The export runs on the server as a job, not in the page; so do **Import…** and **Import
+   prelabels**. If the phone locks, the connection drops (a VPN reconnecting) or the tab is
+   reloaded, the page asks again until it gets through (the chip says *Connection lost* meanwhile)
+   and then shows the outcome. While the job runs, a tap beside its dialog does not close it;
+   **Hide** or ✕ only hides it. The chip then stays until you have seen the outcome: **Show
+   result** opens the dialog again, **Dismiss** clears it. The prelabel import shows its counts
+   and its first failures in the chip's panel.
 11. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
     new PCD, prelabel and label folders, and carry the old results over with an export:
     1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).

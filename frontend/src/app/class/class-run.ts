@@ -16,6 +16,7 @@ import { VehicleFilter, VehicleStore, filterFromParams, keepChoice, matches } fr
 import { CardInfo } from '../review/card-info';
 import { ClassPick, ClassPicker } from '../review/class-picker';
 import { ReviewView } from '../review/review-view';
+import { TaskIndicator } from '../task-indicator/task-indicator';
 
 /** A class counts once the open vehicle has been shown this long (ms), as a save in the phone edit: a double tap never decides on the next one unseen. */
 const PICK_GUARD_MS = 600;
@@ -27,7 +28,7 @@ const PICK_GUARD_MS = 600;
  */
 @Component({
   selector: 'app-class-run',
-  imports: [RouterLink, Icon, ReviewView, CardInfo, ClassPicker],
+  imports: [RouterLink, Icon, ReviewView, CardInfo, ClassPicker, TaskIndicator],
   templateUrl: './class-run.html',
   styleUrl: './class-run.css',
   host: {

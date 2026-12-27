@@ -2,7 +2,6 @@ import dataclasses
 import json
 import logging
 import threading
-import time
 
 import numpy as np
 import pytest
@@ -13,8 +12,10 @@ from conftest import (
     SELECTED,
     UNSELECTED,
     VID,
+    job_result,
     make_points,
     prelabel_doc,
+    run_job,
     selected_prelabel_doc,
     write_pcd,
 )
@@ -38,24 +39,11 @@ def client(cfg, prelabel):
     return TestClient(started(cfg))
 
 
-def export_job(client, body) -> dict:
-    """Start an export and wait for its job to end: the job."""
-    r = client.post("/api/export", json=body)
-    assert r.status_code == 202 and r.json()["state"] == "running"
-    url = f"/api/export/{r.json()['id']}"
-    deadline = time.monotonic() + 10
-    while (job := client.get(url).json())["state"] == "running":
-        assert time.monotonic() < deadline, "the export job still runs"
-        time.sleep(0.02)
-    return job
-
-
 def export(client, body) -> dict:
     """Run an export: its result (`folder`, `manifest`)."""
-    job = export_job(client, body)
-    assert job["state"] == "done" and job["error"] is None, job
-    assert job["result"]["folder"] == job["result"]["manifest"]["roots"]["export"]
-    return job["result"]
+    result = job_result(client, "/api/export", body)
+    assert result["folder"] == result["manifest"]["roots"]["export"]
+    return result
 
 
 def test_startup_logs(cfg, vehicle, caplog):
@@ -276,9 +264,9 @@ def test_export_needs_a_status(client):
     assert client.post("/api/export", json={"review_status": "ok"}).status_code == 422
 
 
-def test_export_job_unknown(client):
-    r = client.get("/api/export/nope")
-    assert r.status_code == 404 and "unknown export job" in r.json()["detail"]
+def test_job_unknown(client):
+    r = client.get("/api/jobs/nope")
+    assert r.status_code == 404 and "unknown job" in r.json()["detail"]
 
 
 def test_export_without_export_dir(cfg, prelabel):
@@ -292,16 +280,34 @@ def test_export_job_failed(client, monkeypatch, caplog):
         raise StoreError("the share is gone")
 
     monkeypatch.setattr(server_module, "run_export", fails)
-    job = export_job(client, {})
-    assert (job["state"], job["error"], job["result"]) == ("failed", "the share is gone", None)
+    job = run_job(client, "/api/export")
+    assert (job["kind"], job["state"], job["result"]) == ("export", "failed", None)
+    assert job["error"] == "the share is gone"
 
     def crashes(_store, _statuses):
         raise RuntimeError("bug")
 
     monkeypatch.setattr(server_module, "run_export", crashes)
-    job = export_job(client, {})
+    job = run_job(client, "/api/export")
     assert (job["state"], job["error"]) == ("failed", "RuntimeError: bug")
     assert "failed" in caplog.text
+
+
+def test_import_prelabels_job_failed(client, monkeypatch):
+    def fails(_replace_updated=False):
+        raise StoreError("the prelabel folder is gone")
+
+    monkeypatch.setattr(client.app.state.store, "import_all", fails)
+    job = run_job(client, "/api/prelabels/import")
+    assert (job["kind"], job["state"]) == ("import_prelabels", "failed")
+    assert job["error"] == "the prelabel folder is gone"
+
+
+def test_jobs_are_kept_up_to_a_limit(client, monkeypatch):
+    monkeypatch.setattr(server_module, "JOBS_KEPT", 2)
+    ids = [run_job(client, "/api/prelabels/import")["id"] for _ in range(3)]
+    assert client.get(f"/api/jobs/{ids[0]}").status_code == 404
+    assert all(client.get(f"/api/jobs/{i}").status_code == 200 for i in ids[1:])
 
 
 def test_export_keeps_the_order_in_parallel(client, dirs):
@@ -452,12 +458,13 @@ def test_reimport_checks_if_match(client, selected_frames, dirs):
 
 
 def test_import_prelabels(client, prelabel):
-    r = client.post("/api/prelabels/import", json={})
-    assert r.json() == {"imported": 1, "replaced": 0, "updated_left": 0, "failed": []}
+    url = "/api/prelabels/import"
+    r = job_result(client, url)
+    assert r == {"imported": 1, "replaced": 0, "updated_left": 0, "failed": []}
     newer = prelabel_doc(axle_space="0;410")
     newer["axles"] = newer["axles"][:2]
     prelabel.write_text(json.dumps(newer))
-    assert client.post("/api/prelabels/import", json={}).json()["updated_left"] == 1
-    r = client.post("/api/prelabels/import", json={"replace_updated": True})
-    assert r.json() == {"imported": 0, "replaced": 1, "updated_left": 0, "failed": []}
+    assert job_result(client, url)["updated_left"] == 1
+    r = job_result(client, url, {"replace_updated": True})
+    assert r == {"imported": 0, "replaced": 1, "updated_left": 0, "failed": []}
     assert len(client.get(f"/api/vehicles/{KEY}").json()["doc"]["axles"]) == 2

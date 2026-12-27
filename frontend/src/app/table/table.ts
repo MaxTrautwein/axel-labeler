@@ -25,6 +25,7 @@ import {
   uncertainText, uncertainTitle,
 } from '../core/vehicles';
 import { FilterChips } from '../filter-chips/filter-chips';
+import { TaskSteps } from '../task-indicator/task-steps';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -135,7 +136,7 @@ const FAILED_SHOWN = 20;
 /** All vehicles as a table: find them in steps, select, edit together, export as CSV or JSON. */
 @Component({
   selector: 'app-table',
-  imports: [RouterLink, Icon, FilterChips, DialogShell],
+  imports: [RouterLink, Icon, FilterChips, DialogShell, TaskSteps],
   templateUrl: './table.html',
   styleUrl: './table.css',
 })
