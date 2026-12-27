@@ -103,17 +103,23 @@ describe('vehicle filter', () => {
     const kept = vehicle('c', { vehicle_class: 'Lkw', vehicle_class_set: 'Lkw', vehicle_class_by: 'user', vehicle_class_proposal: 'Bus' });
     const phantom = vehicle('d', { vehicle_class: 'Pkw', vehicle_class_set: 'Phantom', vehicle_class_by: 'user' });
     const plain = vehicle('e', { vehicle_class: 'Bus' });
-    const all = [open, corrected, kept, phantom, plain];
+    const agrees = vehicle('f', { vehicle_class: 'Lkw', vehicle_class_proposal: 'Lkw' });
+    const all = [open, corrected, kept, phantom, plain, agrees];
     const ids = (p: Partial<VehicleFilter>) => all.filter((v) => matches(v, f(p))).map((v) => v.id);
     expect(effectiveClass(corrected)).toBe('LkwAnh');
     expect(ids({ class: ['LkwAnh'] })).toEqual(['b']);
-    expect(ids({ class: ['Lkw'] })).toEqual(['a', 'c']);
+    expect(ids({ class: ['Lkw'] })).toEqual(['a', 'c', 'f']);
     expect(ids({ class: ['none'] })).toEqual(['d']); // Phantom counts as unknown
-    expect(ids({ classCheck: ['undecided'] })).toEqual(['a', 'e']);
+    expect(ids({ classCheck: ['undecided'] })).toEqual(['a', 'e', 'f']);
     expect(ids({ classCheck: ['open'] })).toEqual(['a']);
-    expect(ids({ classCheck: ['differs'] })).toEqual(['a', 'b', 'c']);
     expect(ids({ classCheck: ['corrected'] })).toEqual(['b', 'd']);
     expect(ids({ classCheck: ['confirmed'] })).toEqual(['c']);
+    expect(ids({ proposal: ['agrees'] })).toEqual(['f']);
+    expect(ids({ proposal: ['differs'] })).toEqual(['a', 'b', 'c']);
+    expect(ids({ proposal: ['none'] })).toEqual(['d', 'e']);
+    // a group of its own: ANDed with the class check
+    expect(ids({ classCheck: ['undecided'], proposal: ['agrees'] })).toEqual(['f']);
+    expect(ids({ classCheck: ['undecided'], proposal: ['differs'] })).toEqual(['a']);
     expect(classTitle(corrected)).toContain('weighing station: Lkw, set by the accepted proposal');
     expect(filterFromParams((k) => (k === 'classCheck' ? 'open,nope' : null)).classCheck).toEqual(['open']);
   });
@@ -122,11 +128,15 @@ describe('vehicle filter', () => {
     const filter = f({ search: 'ab', review: ['unreviewed', 'not_ok'], flag: ['no_pcd'] });
     const params = filterToParams(filter);
     expect(params).toEqual({
-      search: 'ab', days: null, class: null, classCheck: null, review: 'unreviewed,not_ok', label: null, gt: null, flag: 'no_pcd',
+      search: 'ab', days: null, class: null, classCheck: null, proposal: null, review: 'unreviewed,not_ok', label: null, gt: null,
+      flag: 'no_pcd',
     });
     expect(filterFromParams((k) => params[k] ?? null)).toEqual(filter);
     const old = { label: 'labeled', gt: 'match,nope,match', review: '' } as Record<string, string>;
     expect(filterFromParams((k) => old[k] ?? null)).toEqual(f({ gt: ['match'] }));
+    // the class check `differs` moved to the proposal group
+    const moved = { classCheck: 'undecided,differs', proposal: 'differs' } as Record<string, string>;
+    expect(filterFromParams((k) => moved[k] ?? null)).toEqual(f({ classCheck: ['undecided'], proposal: ['differs'] }));
   });
 
   it('filters by day; the URL keeps only YYYY-MM-DD values', () => {

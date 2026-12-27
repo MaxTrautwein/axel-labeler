@@ -54,8 +54,9 @@ proposes the weighing station's own class is allowed; it is then not shown as an
 ## 3. What the labeler does with it
 
 - The vehicle list shows the proposal. It is **open** while it differs from the class in effect and
-  nobody has decided on it; the chip **Class check · Proposal open** finds such vehicles, and
-  **Proposal ≠ DB** finds those whose proposal differs from the weighing station's class.
+  nobody has decided on it; the chip **Class check · Proposal open** finds such vehicles. The chips
+  **Class proposal · Proposal = DB / Proposal ≠ DB / No proposal** compare it with the weighing
+  station's class (decided or not).
 - A person accepts the proposal, keeps the class in effect, or sets any other class. The decision is
   stored in the aggregate's label file as `vehicle_class_review`, with `by: "prelabeler"` when the
   proposal was accepted and a verbatim copy of the proposal file as it was then

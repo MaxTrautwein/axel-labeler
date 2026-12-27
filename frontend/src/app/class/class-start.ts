@@ -49,8 +49,8 @@ import { PhoneTabs } from '../review/phone-tabs';
             }
           </div>
         }
-        <p class="muted small">By default the vehicles nobody decided on yet (<b>Not decided</b>). The choice is kept per
-          browser. The queue is taken when you start, in the order of the list; the vehicles you skipped here come last.
+        <p class="muted small">By default the vehicles nobody decided on yet (<b>Not decided</b>); add <b>Proposal = DB</b> for
+          those quick to confirm. The choice is kept per browser. The queue is taken when you start, in the order of the list; the vehicles you skipped here come last.
           Opening a vehicle creates its label file and imports its prelabel, as in the labeling view.</p>
       </section>
 

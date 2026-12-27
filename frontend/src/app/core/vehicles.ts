@@ -93,19 +93,33 @@ export function classCorrected(v: VehicleSummary): boolean {
 
 /**
  * The checks of the vehicle class: `undecided` nobody decided on the class yet (neither kept nor
- * set); `open` a proposal differs from the class in effect and nobody decided on it; `differs` the
- * proposal differs from the weighing station's class (decided or not); `corrected` a person set
- * another class; `confirmed` a person kept the weighing station's.
+ * set); `open` a proposal differs from the class in effect and nobody decided on it; `corrected` a
+ * person set another class; `confirmed` a person kept the weighing station's.
  */
-export type ClassCheck = 'undecided' | 'open' | 'differs' | 'corrected' | 'confirmed';
+export type ClassCheck = 'undecided' | 'open' | 'corrected' | 'confirmed';
 
 function classCheckMatches(v: VehicleSummary, c: ClassCheck): boolean {
   switch (c) {
     case 'undecided': return v.vehicle_class_set === null;
     case 'open': return v.vehicle_class_proposal_open;
-    case 'differs': return v.vehicle_class_proposal !== null && v.vehicle_class_proposal !== v.vehicle_class;
     case 'corrected': return classCorrected(v);
     case 'confirmed': return v.vehicle_class_set !== null && v.vehicle_class_set === v.vehicle_class;
+  }
+}
+
+/**
+ * The class proposal against the weighing station's class (verbatim, decided or not): `agrees` it
+ * is the same, `differs` it is another, `none` there is no proposal. A group of its own, so it can
+ * be combined with a class check (Not decided and Proposal = DB).
+ */
+export type ProposalCheck = 'agrees' | 'differs' | 'none';
+
+function proposalMatches(v: VehicleSummary, p: ProposalCheck): boolean {
+  const proposal = v.vehicle_class_proposal;
+  switch (p) {
+    case 'agrees': return proposal !== null && proposal === v.vehicle_class;
+    case 'differs': return proposal !== null && proposal !== v.vehicle_class;
+    case 'none': return proposal === null;
   }
 }
 
@@ -215,6 +229,7 @@ export interface VehicleFilter {
   class: VehicleClass[];
   /** URL parameter `classCheck`. */
   classCheck: ClassCheck[];
+  proposal: ProposalCheck[];
   review: ReviewStatus[];
   label: LabelState[];
   gt: GtFilter[];
@@ -230,7 +245,8 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Allowed values per fixed category, in display order. */
 export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][number][] } = {
   class: [...VEHICLE_CLASSES, 'none'],
-  classCheck: ['undecided', 'open', 'differs', 'corrected', 'confirmed'],
+  classCheck: ['undecided', 'open', 'corrected', 'confirmed'],
+  proposal: ['agrees', 'differs', 'none'],
   review: ['unreviewed', 'ok', 'not_ok', 'bad_data'],
   label: ['prelabel_available', 'prelabeled', 'edited', 'none'],
   gt: ['match', 'mismatch', 'incorrect', 'missing', 'invalid'],
@@ -240,7 +256,7 @@ export const FILTER_OPTIONS: { [C in FixedCategory]: readonly VehicleFilter[C][n
 export const FILTER_CATEGORIES: FilterCategory[] = ['days', ...(Object.keys(FILTER_OPTIONS) as FixedCategory[])];
 
 export const EMPTY_FILTER: VehicleFilter = {
-  search: '', days: [], class: [], classCheck: [], review: [], label: [], gt: [], flag: [],
+  search: '', days: [], class: [], classCheck: [], proposal: [], review: [], label: [], gt: [], flag: [],
 };
 
 function gtMatches(v: VehicleSummary, g: GtFilter): boolean {
@@ -291,6 +307,7 @@ export function matches(v: VehicleSummary, f: VehicleFilter): boolean {
   if (f.days.length && !f.days.includes(v.day)) return false;
   if (f.class.length && !f.class.includes(classOf(v))) return false;
   if (f.classCheck.length && !f.classCheck.some((c) => classCheckMatches(v, c))) return false;
+  if (f.proposal.length && !f.proposal.some((p) => proposalMatches(v, p))) return false;
   if (f.review.length && !f.review.includes(v.review_status)) return false;
   if (f.label.length && !f.label.includes(v.label_state)) return false;
   if (f.gt.length && !f.gt.some((g) => gtMatches(v, g))) return false;
@@ -300,7 +317,7 @@ export function matches(v: VehicleSummary, f: VehicleFilter): boolean {
 
 /**
  * Filter from URL query parameters (comma-separated values; unknown values are dropped, the classes
- * Phantom and Sonstige become `none`).
+ * Phantom and Sonstige become `none`, the class check `differs` becomes the proposal's).
  */
 export function filterFromParams(get: (key: string) => string | null): VehicleFilter {
   const pick = <C extends FilterCategory>(c: C): VehicleFilter[C] => {
@@ -310,8 +327,11 @@ export function filterFromParams(get: (key: string) => string | null): VehicleFi
     const values = (get(c) ?? '').split(',').map(merged).filter(ok);
     return [...new Set(values)] as VehicleFilter[C];
   };
+  // `differs` was a class check before the proposal had a group of its own (old URLs, saved filters)
+  const moved: ProposalCheck[] = (get('classCheck') ?? '').split(',').includes('differs') ? ['differs'] : [];
   return {
     search: get('search') ?? '', days: pick('days'), class: pick('class'), classCheck: pick('classCheck'),
+    proposal: [...new Set([...pick('proposal'), ...moved])],
     review: pick('review'), label: pick('label'), gt: pick('gt'), flag: pick('flag'),
   };
 }

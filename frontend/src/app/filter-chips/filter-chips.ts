@@ -9,11 +9,13 @@ export interface Chip {
 }
 
 /** Filter groups in display order (Day only with more than one day). */
-export const CATEGORIES: readonly FilterCategory[] = ['days', 'review', 'label', 'gt', 'class', 'classCheck', 'flag'];
+export const CATEGORIES: readonly FilterCategory[] = [
+  'days', 'review', 'label', 'gt', 'class', 'classCheck', 'proposal', 'flag',
+];
 
 export const CATEGORY_LABEL: Record<FilterCategory, string> = {
   days: 'Day', review: 'Review', label: 'Labels', gt: 'Ground truth', class: 'Vehicle class', classCheck: 'Class check',
-  flag: 'Flags',
+  proposal: 'Class proposal', flag: 'Flags',
 };
 
 /** Filter chips, with the same words as the badges in the vehicle list. */
@@ -22,9 +24,11 @@ export const CHIPS: Record<string, Chip> = {
   'class:none': { text: 'Unknown', title: 'Phantom, Sonstige, or no vehicle class (unknown, or none in transform.json)' },
   'classCheck:undecided': { text: 'Not decided', title: 'Nobody kept or set the class yet (a proposal may be open)' },
   'classCheck:open': { text: 'Proposal open', title: 'A class proposal differs from the class in effect, and nobody decided on it yet' },
-  'classCheck:differs': { text: 'Proposal ≠ DB', title: "The class proposal differs from the weighing station's class (decided or not)" },
   'classCheck:corrected': { text: 'Corrected', title: "A person set another class than the weighing station's" },
   'classCheck:confirmed': { text: 'DB confirmed', title: "A person kept the weighing station's class" },
+  'proposal:agrees': { text: 'Proposal = DB', title: "The class proposal is the weighing station's class (decided or not)" },
+  'proposal:differs': { text: 'Proposal ≠ DB', title: "The class proposal differs from the weighing station's class (decided or not)" },
+  'proposal:none': { text: 'No proposal', title: 'No class proposal for this vehicle' },
   'review:unreviewed': { text: 'Unreviewed', title: 'Not reviewed yet' },
   'review:ok': { text: 'OK', title: 'Reviewed: the labels are correct' },
   'review:not_ok': { text: 'Not OK', title: 'Reviewed: the labels are wrong' },

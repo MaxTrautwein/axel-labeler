@@ -246,7 +246,7 @@ on a phone, use Review, Edit or Class. Table rows open in the viewer.
 
    **Filters** in the vehicle list unfolds chips for the day (when there is more than one day
    folder; the rows then show their day too), the review status, label state, ground-truth
-   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (the class in effect: a person's decision, else `vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown), class check (**Not decided**: nobody kept or set the class yet; **Proposal open**: a proposal differs from the class in effect and nobody decided on it yet; **Proposal ≠ DB**: it differs from the weighing station's class, decided or not; **Corrected**; **DB confirmed**)
+   match (**GT off**: count or gaps differ; **GT incorrect**: marked, see above), vehicle class (the class in effect: a person's decision, else `vehicle_class` of `<uuid>.transform.json`; **Unknown** = Phantom, Sonstige, none or unknown), class check (**Not decided**: nobody kept or set the class yet; **Proposal open**: a proposal differs from the class in effect and nobody decided on it yet; **Corrected**; **DB confirmed**), class proposal (against the weighing station's class, decided or not: **Proposal = DB**, **Proposal ≠ DB**, **No proposal**; a group of its own, so *Not decided* + *Proposal = DB* finds the vehicles that are quick to confirm)
    and flags (**Labeled frames**: vehicles with labeled single frames; the badge **N frames** counts
    them. **Uncertain axle**, **Uncertain lift**: vehicles with a marked axle, badge **N uncertain**;
    with *Unreviewed* they find the OKs a new mark reset. **Not checked for uncertain**: reviewed,
@@ -402,8 +402,9 @@ on a phone, use Review, Edit or Class. Table rows open in the viewer.
    class, one vehicle at a time and one tap per vehicle. It is made for a phone and works on a PC
    as well.
    - **Start.** Choose the vehicles with the filter chips. By default it takes those nobody decided
-     on yet (**Not decided**); the choice is kept per browser, and **Reset to default** brings the
-     default back.
+     on yet (**Not decided**); add **Proposal = DB** for those whose proposal agrees with the
+     weighing station (one **Keep** each). The choice is kept per browser, and **Reset to default**
+     brings the default back.
    - **The card** shows the side view of the whole vehicle with its axles and the GT guide (no
      close-ups), with **Aggregate | Selected frames** (`S`) as on the review card. Pinch zooms it,
      one finger pans it, a double tap fits it again. The info line shows the class in effect, the
