@@ -67,10 +67,12 @@
 </div>
 
 @if (exportOpen()) {
-  <app-dialog labelledBy="ex-title" (close)="closeExport()">
+  <!-- while the export runs, a stray tap on the backdrop must not hide it; the ✕ hides it on purpose -->
+  <app-dialog labelledBy="ex-title" [dismissable]="!exporting()" (close)="closeExport()">
     <div class="modal-header">
       <h2 id="ex-title" class="dlg-title">Export labels</h2>
-      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeExport()"><app-icon name="x" /></button>
+      <button type="button" class="btn btn-sm btn-outline-secondary ib ghost" aria-label="Close" (click)="closeExport()"
+        [title]="exporting() ? 'Hide: the export goes on, and Export… shows its result' : ''"><app-icon name="x" /></button>
     </div>
     @if (exportResult(); as r) {
       <div class="modal-body">
@@ -121,13 +123,25 @@
             <div class="c-alert__body">Your unsaved changes to {{ shortId(ed.id() ?? '') }} are saved first.</div>
           </div>
         }
+        @if (exportConnectionLost()) {
+          <div class="c-alert c-alert--warning" role="status">
+            <app-icon name="alert-triangle" [size]="20" />
+            <div class="c-alert__body">
+              <span class="c-alert__title">Connection lost</span>
+              The export goes on on the server. This page asks again until it gets through.
+            </div>
+          </div>
+        }
       </div>
       <div class="modal-footer">
         @if (app.status(); as st) {
           <span class="task-status" [title]="st.steps"><span class="spinner" aria-hidden="true"></span>{{ st.text }}
             <span class="task-progress">{{ st.progress }}</span></span>
         }
-        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>
+        <!-- nothing cancels a running export -->
+        @if (!exporting()) {
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeExport()">Cancel</button>
+        }
         <button type="button" class="btn btn-sm btn-primary" (click)="runExport()" [disabled]="busy() || !exportStatuses().length">
           <app-icon name="download" />{{ busy() ? 'Exporting…' : 'Export' }}
         </button>

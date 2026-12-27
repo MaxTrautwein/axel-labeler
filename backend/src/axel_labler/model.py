@@ -570,11 +570,14 @@ class ExportItem(Strict):
     )
 
 
+ExportSkipReason = Literal["stale_pcd", "missing_pcd", "invalid"]
+
+
 class ExportSkipped(Strict):
     vehicle_id: str
     day: str
     frame_index: int | None = None
-    reason: Literal["stale_pcd", "missing_pcd", "invalid"]
+    reason: ExportSkipReason
 
 
 class ExportManifest(Strict):

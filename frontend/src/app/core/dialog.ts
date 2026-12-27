@@ -17,7 +17,8 @@ const FOCUSABLE =
 /**
  * Modal dialog frame (Bootstrap modal markup, no Bootstrap JS). Focus moves into the dialog (to the
  * element marked `data-autofocus`, else the first control), Tab stays inside, Escape and a click on
- * the backdrop emit `close`, and focus goes back to where it was when the dialog closes.
+ * the backdrop emit `close` (unless `dismissable` is off), and focus goes back to where it was when
+ * the dialog closes.
  */
 @Component({
   selector: 'app-dialog',
@@ -25,7 +26,7 @@ const FOCUSABLE =
   template: `
     <div class="modal-backdrop show"></div>
     <div class="modal d-block" tabindex="-1" [attr.role]="role()" aria-modal="true" [attr.aria-labelledby]="labelledBy()"
-      [attr.aria-describedby]="describedBy()" (click)="close.emit()">
+      [attr.aria-describedby]="describedBy()" (click)="dismiss()">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" [class.modal-lg]="wide()">
         <div class="modal-content" (click)="$event.stopPropagation()"><ng-content /></div>
       </div>
@@ -37,6 +38,8 @@ export class DialogShell implements OnDestroy {
   readonly labelledBy = input.required<string>();
   readonly describedBy = input<string | null>(null);
   readonly wide = input(false);
+  /** Escape and a click on the backdrop close the dialog (off: only its own buttons do, e.g. while a task runs). */
+  readonly dismissable = input(true);
   readonly close = output<void>();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly previous = document.activeElement as HTMLElement | null;
@@ -51,13 +54,17 @@ export class DialogShell implements OnDestroy {
     (el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>(FOCUSABLE))?.focus();
   }
 
+  dismiss(): void {
+    if (this.dismissable()) this.close.emit();
+  }
+
   key(e: KeyboardEvent): void {
     const dialogs = document.querySelectorAll('app-dialog');
     if (dialogs[dialogs.length - 1] !== this.host.nativeElement) return; // only the topmost dialog
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      this.close.emit();
+      this.dismiss();
       return;
     }
     if (e.key !== 'Tab') return;

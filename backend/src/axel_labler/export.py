@@ -4,6 +4,8 @@ manifest.json; an import takes an export folder over into the current labels fol
 import json
 import os
 import posixpath
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ from axel_labler.model import (
     ExportManifest,
     ExportRoots,
     ExportSkipped,
+    ExportSkipReason,
     ImportReport,
     ImportSkipped,
     ImportSkipReason,
@@ -30,7 +33,9 @@ from axel_labler.model import (
 from axel_labler.store import (
     DAY_RE,
     ID_RE,
+    READ_THREADS,
     InvalidError,
+    Key,
     NotFoundError,
     Store,
     StoreError,
@@ -48,10 +53,24 @@ def _host(configured: str | None, actual: Path) -> str:
     return (configured or str(actual.resolve())).rstrip("/") or "/"
 
 
+@dataclass
+class _Copied:
+    """What the export did with one label file (worker result)."""
+
+    doc: LabelDoc | None  # None: the label file is missing or invalid
+    pcd: Path | None = None  # set when the label file was copied
+    skip: ExportSkipReason | None = None
+
+
 def run_export(
     store: Store, review_statuses: list[ReviewStatus] | None = None
 ) -> tuple[ExportManifest, Path]:
-    """Export the label files with one of `review_statuses` (default: ok)."""
+    """Export the label files with one of `review_statuses` (default: ok).
+
+    The file work of the items (read the label file, hash its PCD, write the copy) runs in
+    parallel: on the share each step is a round trip. The workers only touch files, never the
+    store's lock, which this thread holds for the whole export.
+    """
     cfg = store.cfg
     if cfg.export_dir is None:
         raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
@@ -68,54 +87,65 @@ def run_export(
         pcd_root = _host(cfg.pcd_dir_host, cfg.pcd_dir)
         export_root = posixpath.join(_host(cfg.export_dir_host, cfg.export_dir), folder.name)
 
-        items: list[ExportItem] = []
-        skipped: list[ExportSkipped] = []
-        # aggregates and single frames alike; each item has its own review
-        keys = store.label_keys(set(statuses))
-        # the class decision of each vehicle (its aggregate's label file), for its frames too
-        class_reviews: dict[str, VehicleClassReview | None] = {}
-
-        def class_review(key: str) -> VehicleClassReview | None:
-            if key not in class_reviews:
-                try:
-                    agg = store.read_doc(key)
-                except StoreError:
-                    agg = None
-                class_reviews[key] = agg.vehicle_class_review if agg else None
-            return class_reviews[key]
-
-        act.step_to(EXPORT_STEP, len(keys))
-        for key, frame in keys:
-            act.done += 1
-            day, vid = split_key(key)
+        def copy(item: Key) -> _Copied:
+            key, frame = item
             path = store.label_path(key, frame)
             try:
                 raw = path.read_bytes()
                 doc = LabelDoc.model_validate_json(raw)
             except (OSError, ValidationError):
-                skipped.append(
-                    ExportSkipped(vehicle_id=vid, day=day, frame_index=frame, reason="invalid")
-                )
-                continue
+                return _Copied(None, skip="invalid")
             if doc.review.status not in statuses:
-                continue
-            if frame is None:
-                class_reviews[key] = doc.vehicle_class_review
+                return _Copied(doc)
             pcd = store.pcd_path(key, frame)
             if not pcd.exists():
-                skipped.append(
-                    ExportSkipped(vehicle_id=vid, day=day, frame_index=frame, reason="missing_pcd")
-                )
-                continue
+                return _Copied(doc, skip="missing_pcd")
             if sha256_file(pcd) != doc.pcd.sha256:
-                skipped.append(
-                    ExportSkipped(vehicle_id=vid, day=day, frame_index=frame, reason="stale_pcd")
-                )
-                continue
-            rel_label = path.relative_to(cfg.labels_dir).as_posix()
-            target = folder / "labels" / rel_label
+                return _Copied(doc, skip="stale_pcd")
+            target = folder / "labels" / path.relative_to(cfg.labels_dir)
             target.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_bytes(target, raw)
+            return _Copied(doc, pcd=pcd)
+
+        def read_class_review(key: str) -> VehicleClassReview | None:
+            try:
+                agg = store.read_doc(key)
+            except (OSError, StoreError):
+                return None
+            return agg.vehicle_class_review if agg else None
+
+        # aggregates and single frames alike; each item has its own review
+        keys = store.label_keys(set(statuses))
+        act.step_to(EXPORT_STEP, len(keys))
+        copied: list[_Copied] = []
+        with ThreadPoolExecutor(max_workers=READ_THREADS) as pool:
+            for result in pool.map(copy, keys):  # in the order of `keys`
+                copied.append(result)
+                act.done += 1
+            # the class decision of each vehicle (its aggregate's label file), for its frames too
+            class_reviews = {
+                key: c.doc.vehicle_class_review if c.doc else None
+                for (key, frame), c in zip(keys, copied, strict=True)
+                if frame is None
+            }
+            missing = sorted(
+                {key for (key, frame), c in zip(keys, copied, strict=True) if c.pcd}
+                - class_reviews.keys()
+            )
+            class_reviews |= dict(zip(missing, pool.map(read_class_review, missing), strict=True))
+
+        items: list[ExportItem] = []
+        skipped: list[ExportSkipped] = []
+        for (key, frame), c in zip(keys, copied, strict=True):
+            day, vid = split_key(key)
+            if c.skip is not None:
+                skipped.append(
+                    ExportSkipped(vehicle_id=vid, day=day, frame_index=frame, reason=c.skip)
+                )
+            if c.doc is None or c.pcd is None:
+                continue
+            doc = c.doc
+            rel_label = store.label_path(key, frame).relative_to(cfg.labels_dir).as_posix()
             sf = doc.single_frame
             vehicle = store.summary(key)
             items.append(
@@ -124,14 +154,14 @@ def run_export(
                     frame_index=sf.frame_index if sf else None,
                     selected=sf.selected if sf else None,
                     day=day,
-                    pcd=posixpath.join(pcd_root, pcd.relative_to(cfg.pcd_dir).as_posix()),
+                    pcd=posixpath.join(pcd_root, c.pcd.relative_to(cfg.pcd_dir).as_posix()),
                     labels=posixpath.join(export_root, "labels", rel_label),
                     review_status=doc.review.status,
                     axle_count=sum(1 for a in doc.axles if a.type == "axle"),
                     lift_axle_count=sum(1 for a in doc.axles if a.type == "lift_axle"),
                     reviewed_at=doc.review.reviewed_at,
                     vehicle_class=vehicle.vehicle_class if vehicle else None,
-                    vehicle_class_review=class_review(key),
+                    vehicle_class_review=class_reviews.get(key),
                 )
             )
         manifest = ExportManifest(

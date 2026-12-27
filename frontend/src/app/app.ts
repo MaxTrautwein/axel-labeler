@@ -3,13 +3,14 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 
-import { Api, errorMessage } from './core/api';
+import { Api, errorMessage, isNotFound } from './core/api';
 import { Icon } from './core/icon';
 import { itemCommands, shortId } from './core/keys';
 import { AppState, formatDuration } from './core/app-state';
 import { ConfirmDialog, ConfirmService, DialogShell } from './core/dialog';
 import { EditorStore } from './core/editor';
-import { ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
+import { EXPORT_JOB_KEY, waitForExport } from './core/export-job';
+import { ExportJob, ExportResponse, REVIEW_STATUSES, REVIEW_STATUS_TEXT, ReviewStatus } from './core/models';
 import { ImportDialog } from './import-dialog/import-dialog';
 import { PHONE_QUERY, mediaSignal } from './core/media';
 import { Notify } from './core/notify';
@@ -48,6 +49,10 @@ export class App {
   /** The review statuses to export, in the order of `statuses`. */
   readonly exportStatuses = signal<ReviewStatus[]>(['ok']);
   readonly exportResult = signal<ExportResponse | null>(null);
+  /** This tab waits for its export (it runs in the API): the dialog is only hidden, not closed. */
+  readonly exporting = computed(() => this.app.busy() === 'export');
+  /** The API is not reachable while the export runs (it goes on there): asked again until it is. */
+  readonly exportConnectionLost = signal(false);
   readonly shortId = shortId;
   readonly skipReason: Record<string, string> = {
     stale_pcd: 'the PCD changed since it was labeled',
@@ -110,6 +115,12 @@ export class App {
   constructor() {
     inject(SettingsStore); // applies the theme on every page
     void this.app.init();
+    // the tab was reloaded while it waited for an export: wait on
+    const job = sessionStorage.getItem(EXPORT_JOB_KEY);
+    if (job) {
+      this.exportOpen.set(true);
+      void this.app.track('export', () => this.waitExport(job));
+    }
   }
 
   /** `The last rescan took 1 min 40 s.` (empty if none ran yet). */
@@ -166,13 +177,43 @@ export class App {
   async runExport(): Promise<void> {
     if (!(await this.ed.save())) return;
     await this.app.track('export', async () => {
+      let job: ExportJob;
       try {
-        this.exportResult.set(await this.api.export(this.exportStatuses()));
-        setTimeout(() => document.getElementById('ex-done')?.focus()); // the Export button is gone
+        job = await this.api.startExport(this.exportStatuses());
       } catch (err) {
         this.notify.error(`Export failed: ${errorMessage(err)}`);
+        return;
       }
+      sessionStorage.setItem(EXPORT_JOB_KEY, job.id);
+      await this.waitExport(job.id);
     });
+  }
+
+  /** Wait for the export `id` to end (it runs in the API) and show how it went. */
+  private async waitExport(id: string): Promise<void> {
+    try {
+      const job = await waitForExport(() => this.api.exportJob(id), (lost) => this.exportConnectionLost.set(lost));
+      if (job.state === 'done' && job.result) this.showExportResult(job.result);
+      else this.notify.error(`Export failed: ${job.error ?? 'unknown error'}`);
+    } catch (err) {
+      const why = isNotFound(err)
+        ? 'the API does not know it any more (did it restart?). A finished export is listed under Import…'
+        : errorMessage(err);
+      this.notify.error(`Export failed: ${why}`);
+    } finally {
+      this.exportConnectionLost.set(false);
+      sessionStorage.removeItem(EXPORT_JOB_KEY);
+    }
+  }
+
+  private showExportResult(r: ExportResponse): void {
+    this.exportResult.set(r);
+    if (this.exportOpen()) {
+      setTimeout(() => document.getElementById('ex-done')?.focus()); // the Export button is gone
+    } else {
+      const n = r.manifest.count;
+      this.notify.info(`Export done: ${n} ${n === 1 ? 'file' : 'files'}. Export… shows the folder.`);
+    }
   }
 
   toggleExportStatus(status: ReviewStatus, on: boolean): void {
@@ -197,9 +238,10 @@ export class App {
     }
   }
 
+  /** While the export runs, the dialog is only hidden: its result shows when it is opened again. */
   closeExport(): void {
     this.exportOpen.set(false);
-    this.exportResult.set(null);
+    if (!this.exporting()) this.exportResult.set(null);
   }
 
   /** Close the More menu; the focus goes back to its button (so a dialog opened from the menu returns it there). */

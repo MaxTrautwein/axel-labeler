@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 
 import {
   AppConfig,
@@ -9,7 +9,7 @@ import {
   Bounds,
   DepthFit,
   ExportInfo,
-  ExportResponse,
+  ExportJob,
   FrameSet,
   Health,
   ImportReport,
@@ -48,6 +48,17 @@ export function isConflict(err: unknown): boolean {
 export function isNotFound(err: unknown): boolean {
   return err instanceof HttpErrorResponse && err.status === 404;
 }
+
+/**
+ * The API could not be reached: no connection (a locked phone, a VPN reconnecting), a proxy that
+ * lost it, or no answer in time (a request through a tunnel that is gone may hang instead of failing).
+ */
+export function isConnectionLost(err: unknown): boolean {
+  return err instanceof TimeoutError || (err instanceof HttpErrorResponse && [0, 502, 503, 504].includes(err.status));
+}
+
+/** How long a poll of a running job waits for its answer before it counts as a lost connection. */
+const POLL_TIMEOUT_MS = 10_000;
 
 export function computeBounds(data: Float32Array): Bounds {
   const b: Bounds = {
@@ -213,10 +224,14 @@ export class Api {
     return firstValueFrom(this.http.post<ImportResult>('/api/prelabels/import', { replace_updated: replaceUpdated }));
   }
 
-  export(reviewStatuses: ReviewStatus[]): Promise<ExportResponse> {
-    return firstValueFrom(
-      this.http.post<ExportResponse>('/api/export', { review_status: reviewStatuses }),
-    );
+  /** Start an export in the API; it runs on if this page goes away. */
+  startExport(reviewStatuses: ReviewStatus[]): Promise<ExportJob> {
+    return firstValueFrom(this.http.post<ExportJob>('/api/export', { review_status: reviewStatuses }));
+  }
+
+  /** How the export `id` is going (404 if the API does not know it, e.g. after a restart). */
+  exportJob(id: string): Promise<ExportJob> {
+    return firstValueFrom(this.http.get<ExportJob>(`/api/export/${encodeURIComponent(id)}`).pipe(timeout(POLL_TIMEOUT_MS)));
   }
 
   /** The export folders in the export directory, newest first. */

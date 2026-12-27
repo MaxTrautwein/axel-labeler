@@ -254,6 +254,14 @@ export interface ExportResponse {
   manifest: AxelLabelsExport;
 }
 
+/** An export running in the API (`POST /api/export` starts it, `GET /api/export/{id}` tells how it went). */
+export interface ExportJob {
+  id: string;
+  state: 'running' | 'done' | 'failed';
+  result: ExportResponse | null;
+  error: string | null;
+}
+
 /** An export folder in the export directory, from its manifest (version 1 or 2). */
 export interface ExportInfo {
   name: string;

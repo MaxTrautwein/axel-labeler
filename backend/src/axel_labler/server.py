@@ -2,7 +2,10 @@
 
 import contextlib
 import logging
+import threading
+import uuid
 from collections.abc import AsyncIterator
+from typing import Literal
 
 import numpy as np
 from fastapi import Body, FastAPI, Header, Request, Response
@@ -26,7 +29,15 @@ from axel_labler.model import (
     VehicleClassEdit,
     VehicleSummary,
 )
-from axel_labler.store import NEW_ETAG, OpenResult, Store, StoreError, etag, make_key
+from axel_labler.store import (
+    NEW_ETAG,
+    NotFoundError,
+    OpenResult,
+    Store,
+    StoreError,
+    etag,
+    make_key,
+)
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +90,19 @@ class ExportRequest(BaseModel):
 class ExportResponse(BaseModel):
     folder: str
     manifest: ExportManifest
+
+
+class ExportJob(BaseModel):
+    """An export running in the API, independent of the request that started it."""
+
+    id: str
+    state: Literal["running", "done", "failed"] = "running"
+    result: ExportResponse | None = None
+    error: str | None = None
+
+
+# the export jobs the API remembers (in memory: there is one worker process)
+EXPORT_JOBS_KEPT = 20
 
 
 def create_app(cfg: Config | None = None) -> FastAPI:
@@ -272,10 +296,41 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         nothing was done to them by hand."""
         return store.import_all(replace_updated)
 
-    @app.post("/api/export")
-    def export(req: ExportRequest) -> ExportResponse:
-        manifest, _folder = run_export(store, req.review_status)
-        return ExportResponse(folder=manifest.roots.export, manifest=manifest)
+    export_jobs: dict[str, ExportJob] = {}
+
+    def run_export_job(job: ExportJob, statuses: list[ReviewStatus]) -> None:
+        try:
+            manifest, _folder = run_export(store, statuses)
+            job.result = ExportResponse(folder=manifest.roots.export, manifest=manifest)
+            job.state = "done"
+        except StoreError as exc:
+            job.error, job.state = str(exc), "failed"
+        except Exception as exc:
+            log.exception("export %s failed", job.id)
+            job.error, job.state = f"{type(exc).__name__}: {exc}", "failed"
+
+    @app.post("/api/export", status_code=202)
+    def export(req: ExportRequest) -> ExportJob:
+        """Start an export; `GET /api/export/{id}` tells how it went. The export runs on when
+        the client goes away (a phone that locks, a VPN that reconnects); no proxy timeout ends
+        it."""
+        if cfg.export_dir is None:
+            raise StoreError("no export directory configured (AXEL_EXPORT_DIR)")
+        job = ExportJob(id=uuid.uuid4().hex)
+        export_jobs[job.id] = job
+        for old in list(export_jobs)[:-EXPORT_JOBS_KEPT]:
+            export_jobs.pop(old, None)
+        started = job.model_copy()  # the thread changes `job`, maybe before the answer is sent
+        args = (job, req.review_status)
+        threading.Thread(target=run_export_job, args=args, name="export", daemon=True).start()
+        return started
+
+    @app.get("/api/export/{job_id}")
+    def export_job(job_id: str) -> ExportJob:
+        job = export_jobs.get(job_id)
+        if job is None:
+            raise NotFoundError("unknown export job (did the API restart?)")
+        return job
 
     @app.get("/api/exports")
     def exports() -> list[ExportInfo]:

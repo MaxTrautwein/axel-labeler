@@ -482,6 +482,11 @@ on a phone, use Review, Edit or Class. Table rows open in the viewer.
    (`vehicle_class`) and the vehicle's decision (`vehicle_class_review`, for its frames too). A
    decision on a vehicle you did not review for its axles is only exported with *Unreviewed*
    chosen as well.
+
+   The export runs on the server, not in the page. If the phone locks, the connection drops (a
+   VPN reconnecting) or the tab is reloaded, the dialog asks again and shows the result once it
+   gets through. While the export runs, a tap beside the dialog does not close it; ✕ only hides it,
+   and **Export…** then shows the result.
 11. **Switching to fresh folders.** When the preprocessing or the labeling changes, start over in
     new PCD, prelabel and label folders, and carry the old results over with an export:
     1. In the old setup, export **Bad data** (and OK / Not OK / Unreviewed if you want them too).

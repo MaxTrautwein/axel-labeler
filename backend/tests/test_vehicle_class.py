@@ -258,6 +258,16 @@ def test_export_names_the_class_and_the_decision(store, prelabel, dirs, lkw, fra
     assert copy.vehicle_class_review == decided and copy.frame.transform["vehicle_class"] == "Lkw"
 
 
+def test_export_gives_a_frame_the_decision_of_its_vehicle(store, prelabel, dirs, lkw, frames):
+    """The aggregate itself is not exported: its decision is read for the frame."""
+    review(store, KEY, "ok", SELECTED)
+    decided = set_class(store, "Bus").vehicle_class_review
+    manifest, _folder = run_export(store, ["ok"])
+    assert [(i.frame_index, i.vehicle_class_review) for i in manifest.items] == [
+        (SELECTED, decided)
+    ]
+
+
 def test_take_over_carries_the_decision(cfg, store, prelabel, dirs, lkw, tmp_path):
     write_pcd(dirs["pcd"] / f"{OTHER}.pcd", make_points(seed=2))
     store.rescan()

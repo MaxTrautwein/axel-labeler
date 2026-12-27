@@ -1,7 +1,33 @@
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { ConfirmDialog, ConfirmService } from './dialog';
+import { ConfirmDialog, ConfirmService, DialogShell } from './dialog';
+
+@Component({
+  imports: [DialogShell],
+  template: `<app-dialog labelledBy="t" [dismissable]="dismissable()" (close)="closed = closed + 1"><h2 id="t">T</h2></app-dialog>`,
+})
+class Host {
+  readonly dismissable = signal(true);
+  closed = 0;
+}
+
+describe('DialogShell', () => {
+  function setup(dismissable: boolean) {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.dismissable.set(dismissable);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    el.querySelector<HTMLElement>('.modal')!.click(); // the backdrop
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    el.querySelector<HTMLElement>('.modal-content')!.click(); // inside: never
+    return fixture.componentInstance.closed;
+  }
+
+  it('closes on the backdrop and Escape', () => expect(setup(true)).toBe(2));
+
+  it('stays open while not dismissable', () => expect(setup(false)).toBe(0));
+});
 
 describe('ConfirmService', () => {
   it('resolves with the answer and closes', async () => {

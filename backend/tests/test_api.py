@@ -1,6 +1,8 @@
+import dataclasses
 import json
 import logging
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -18,8 +20,10 @@ from conftest import (
 )
 from fastapi.testclient import TestClient
 
+from axel_labler import server as server_module
 from axel_labler import store as store_module
 from axel_labler.server import create_app
+from axel_labler.store import StoreError
 
 
 def started(cfg):
@@ -32,6 +36,26 @@ def started(cfg):
 @pytest.fixture
 def client(cfg, prelabel):
     return TestClient(started(cfg))
+
+
+def export_job(client, body) -> dict:
+    """Start an export and wait for its job to end: the job."""
+    r = client.post("/api/export", json=body)
+    assert r.status_code == 202 and r.json()["state"] == "running"
+    url = f"/api/export/{r.json()['id']}"
+    deadline = time.monotonic() + 10
+    while (job := client.get(url).json())["state"] == "running":
+        assert time.monotonic() < deadline, "the export job still runs"
+        time.sleep(0.02)
+    return job
+
+
+def export(client, body) -> dict:
+    """Run an export: its result (`folder`, `manifest`)."""
+    job = export_job(client, body)
+    assert job["state"] == "done" and job["error"] is None, job
+    assert job["result"]["folder"] == job["result"]["manifest"]["roots"]["export"]
+    return job["result"]
 
 
 def test_startup_logs(cfg, vehicle, caplog):
@@ -141,9 +165,7 @@ def test_export(client, dirs):
         assert r.json()["summary"]["uncertain_checked"] is True
     write_pcd(dirs["pcd"] / "veh-0002.pcd", make_points(seed=3))  # now stale
 
-    r = client.post("/api/export", json={"review_status": ["ok"]})
-    assert r.status_code == 200
-    manifest = r.json()["manifest"]
+    manifest = export(client, {"review_status": ["ok"]})["manifest"]
     assert manifest["format_version"] == 2 and manifest["filter"] == {"review_status": ["ok"]}
     assert manifest["count"] == 1
     item = manifest["items"][0]
@@ -224,7 +246,7 @@ def test_export_with_frames(client, frames, dirs):
         assert r.status_code == 200
     write_pcd(frames / f"frame_{UNSELECTED}.pcd", make_points(seed=9))  # now stale
 
-    manifest = client.post("/api/export", json={"review_status": ["ok"]}).json()["manifest"]
+    manifest = export(client, {"review_status": ["ok"]})["manifest"]
     assert manifest["count"] == 1  # the frame of a bad-data aggregate is exported on its own
     item = manifest["items"][0]
     assert (item["vehicle_id"], item["frame_index"], item["selected"]) == (VID, SELECTED, True)
@@ -239,11 +261,11 @@ def test_export_with_frames(client, frames, dirs):
         copied.read_bytes() == (dirs["labels"] / VID / f"frame_{SELECTED}.axles.json").read_bytes()
     )
 
-    bad = client.post("/api/export", json={"review_status": ["bad_data"]}).json()["manifest"]
+    bad = export(client, {"review_status": ["bad_data"]})["manifest"]
     assert [(i["vehicle_id"], i["frame_index"]) for i in bad["items"]] == [(VID, None)]
 
     both = {"review_status": ["bad_data", "ok"]}
-    mixed = client.post("/api/export", json=both).json()["manifest"]
+    mixed = export(client, both)["manifest"]
     assert mixed["filter"] == both
     items = [(i["vehicle_id"], i["frame_index"], i["review_status"]) for i in mixed["items"]]
     assert items == [(VID, None, "bad_data"), (VID, SELECTED, "ok")]
@@ -252,6 +274,63 @@ def test_export_with_frames(client, frames, dirs):
 def test_export_needs_a_status(client):
     assert client.post("/api/export", json={"review_status": []}).status_code == 422
     assert client.post("/api/export", json={"review_status": "ok"}).status_code == 422
+
+
+def test_export_job_unknown(client):
+    r = client.get("/api/export/nope")
+    assert r.status_code == 404 and "unknown export job" in r.json()["detail"]
+
+
+def test_export_without_export_dir(cfg, prelabel):
+    client = TestClient(started(dataclasses.replace(cfg, export_dir=None)))
+    r = client.post("/api/export", json={})
+    assert r.status_code == 400 and "AXEL_EXPORT_DIR" in r.json()["detail"]
+
+
+def test_export_job_failed(client, monkeypatch, caplog):
+    def fails(_store, _statuses):
+        raise StoreError("the share is gone")
+
+    monkeypatch.setattr(server_module, "run_export", fails)
+    job = export_job(client, {})
+    assert (job["state"], job["error"], job["result"]) == ("failed", "the share is gone", None)
+
+    def crashes(_store, _statuses):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(server_module, "run_export", crashes)
+    job = export_job(client, {})
+    assert (job["state"], job["error"]) == ("failed", "RuntimeError: bug")
+    assert "failed" in caplog.text
+
+
+def test_export_keeps_the_order_in_parallel(client, dirs):
+    """More items than worker threads: the manifest lists them sorted, skips included."""
+    vids = [f"veh-{n:04d}" for n in range(2, 2 + 2 * store_module.READ_THREADS)]
+    for n, vid in enumerate(vids):
+        write_pcd(dirs["pcd"] / f"{vid}.pcd", make_points(seed=n + 10))
+    client.get("/api/vehicles", params={"rescan": True})
+    for vid in vids:
+        r = client.get(f"/api/vehicles/{DAY}/{vid}")
+        edit = {"axles": r.json()["doc"]["axles"], "review": {"status": "ok", "comment": ""}}
+        r = client.put(
+            f"/api/vehicles/{DAY}/{vid}", json=edit, headers={"If-Match": r.headers["etag"]}
+        )
+        assert r.status_code == 200
+    stale, missing = vids[3], vids[7]
+    write_pcd(dirs["pcd"] / f"{stale}.pcd", make_points(seed=99))
+    (dirs["pcd"] / f"{missing}.pcd").unlink()
+
+    manifest = export(client, {"review_status": ["ok"]})["manifest"]
+    assert [i["vehicle_id"] for i in manifest["items"]] == [
+        v for v in vids if v not in (stale, missing)
+    ]
+    assert [(s["vehicle_id"], s["reason"]) for s in manifest["skipped"]] == [
+        (stale, "stale_pcd"),
+        (missing, "missing_pcd"),
+    ]
+    folder = next(dirs["export"].iterdir())
+    assert len(list((folder / "labels" / DAY).iterdir())) == len(vids) - 2
 
 
 def test_export_spans_the_days(client, roots, dirs):
@@ -265,7 +344,7 @@ def test_export_spans_the_days(client, roots, dirs):
         edit = {"axles": r.json()["doc"]["axles"], "review": {"status": "ok", "comment": ""}}
         r = client.put(f"/api/vehicles/{key}", json=edit, headers={"If-Match": r.headers["etag"]})
         assert r.status_code == 200
-    manifest = client.post("/api/export", json={}).json()["manifest"]
+    manifest = export(client, {})["manifest"]
     assert [(i["day"], i["vehicle_id"]) for i in manifest["items"]] == [
         (DAY, VID),
         ("2000-01-02", VID),
